@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { combine, type BooleanOp } from './boolean'
+import { bridge, combine, type BooleanOp } from './boolean'
 import { EMPTY, parseKey, type Selection } from './Canvas'
 import { boundsOf, joinEnds, mapPoints, snapShapes, type EndRef } from './geometry'
 import type { Shape } from './model'
@@ -206,8 +206,10 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll }: Props) {
   const canCombine = selected.length >= 2 && !hasOpen
   const canConnect = findEnds(shapes, sel) !== null
 
-  const runCombine = (op: BooleanOp) => {
-    const made = combine(selected, op)
+  const runCombine = (op: BooleanOp | 'bridge') => {
+    if (op === 'bridge' && selected.length !== 2) return say('Select exactly two shapes to bridge.')
+    const made = op === 'bridge' ? bridge(selected) : combine(selected, op)
+    if (!made && op === 'bridge') return say('One shape hides the other, so there is nothing to bridge.')
     if (!made) return say('That would leave nothing, so the shapes were kept.')
     const firstIndex = shapes.findIndex((s) => sel.shapes.includes(s.id))
     ed.editShapes((all) => {
@@ -311,13 +313,26 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll }: Props) {
                   {label}
                 </button>
               ))}
+              <button
+                className="wide"
+                title="Join two shapes with straight sides, like a neck between a head and shoulders. Then use Edit points and drag a side to curve it."
+                disabled={!canCombine || selected.length !== 2}
+                onClick={() => runCombine('bridge')}
+              >
+                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                  <path d="M5 1A3.5 3.5 0 0 1 7.6 6.8L11 10H15V15H1V10H5L1.9 6.8A3.5 3.5 0 0 1 5 1Z" fill="currentColor" />
+                </svg>
+                Bridge
+              </button>
             </div>
             <p className="status">
               {hasOpen
                 ? 'Open lines can’t be combined. Close them first with Connect ends.'
                 : selected.length < 2
                   ? 'Shift-click another shape to combine them.'
-                  : 'The result is flattened into one path.'}
+                  : selected.length === 2
+                    ? 'The result is flattened into one path. Bridge fills the gap between the two.'
+                    : 'The result is flattened into one path.'}
             </p>
           </section>
 

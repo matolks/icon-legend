@@ -377,6 +377,41 @@ export function nearestOnShape(s: Shape, p: Pt): Hit | null {
   return best
 }
 
+/** The point a hit from `nearestOnShape` refers to. */
+export function pointOnShape(s: Shape, h: Hit): Pt {
+  return pointAt(contourSegs(s.contours[h.c])[h.seg], h.t)
+}
+
+/**
+ * Bend one side so the spot grabbed at `t` follows the cursor by `delta`.
+ * A straight side becomes a curve; a curved side changes its curve.
+ */
+export function bendSegment(c: Contour, segIndex: number, t: number, delta: Pt): Contour {
+  const n = c.nodes.length
+  const bIndex = (segIndex + 1) % n
+  const a = c.nodes[segIndex]
+  const b = c.nodes[bIndex]
+  const g = segOf(a, b)
+  const c1 = g.line ? lerp(g.p0, g.p1, 1 / 3) : g.c1
+  const c2 = g.line ? lerp(g.p0, g.p1, 2 / 3) : g.c2
+  // Moving both handles by v moves the point at t by 3t(1-t)·v.
+  const tt = Math.min(0.85, Math.max(0.15, t))
+  const v = mul(delta, 1 / (3 * tt * (1 - tt)))
+  const nodes = [...c.nodes]
+  nodes[segIndex] = { ...a, out: add(c1, v) }
+  nodes[bIndex] = { ...nodes[bIndex], in: add(c2, v) }
+  return { ...c, nodes }
+}
+
+/** Points along every outline of a shape, rounded corners included. */
+export function sampleShape(s: Shape, perSeg = 48): Pt[] {
+  const pts: Pt[] = []
+  for (const c of s.contours)
+    for (const g of contourSegs(bakeContour(c)))
+      for (let i = 0; i < perSeg; i++) pts.push(pointAt(g, i / perSeg))
+  return pts
+}
+
 export function insertNode(c: Contour, segIndex: number, t: number): Contour {
   const n = c.nodes.length
   const a = c.nodes[segIndex]

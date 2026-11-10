@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPE } from 'react'
 import {
+  bendSegment,
   boundsOf,
+  dist,
   insertNode,
   joinEnds,
   makeEllipse,
@@ -10,6 +12,7 @@ import {
   mapPoints,
   measureGaps,
   nearestOnShape,
+  pointOnShape,
   reverseContour,
   shapeD,
   toggleSmooth,
@@ -41,6 +44,7 @@ type Drag = { moved: boolean; start: Pt } & (
   | { kind: 'bez'; orig: Shape[]; key: string; which: 'in' | 'out' }
   | { kind: 'create'; orig: Shape[]; tool: 'rect' | 'ellipse' | 'line'; id: string }
   | { kind: 'penHandle'; shape: string; c: number; n: number }
+  | { kind: 'bend'; orig: Shape[]; shape: string; c: number; seg: number; t: number }
 )
 
 type Props = {
@@ -55,6 +59,7 @@ type Props = {
 }
 
 const CENTER_PULL_PX = 5
+const SQUARE_PULL_PX = 6
 
 const isEnd = (nodes: PathNode[], n: number) => n === 0 || n === nodes.length - 1
 
@@ -67,6 +72,7 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
   const [marquee, setMarquee] = useState<Box | null>(null)
   const [magnet, setMagnet] = useState<Pt | null>(null)
   const [centered, setCentered] = useState({ x: false, y: false })
+  const [even, setEven] = useState<{ at: Pt; label: string } | null>(null)
   const [hover, setHover] = useState<Pt | null>(null)
   const [pen, setPen] = useState<{ shape: string; c: number } | null>(null)
 
@@ -117,8 +123,15 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
   const q = (v: number) => (step > 0 ? Math.round(v / step) * step : Math.round(v * 100) / 100)
   const grid = (p: Pt): Pt => ({ x: q(p.x), y: q(p.y) })
 
-  /** Snap to another point first, because that is how shapes get connected. Then the grid. */
-  const snapPoint = (p: Pt, skip: (h: NodeHit) => boolean): { pt: Pt; hit: NodeHit | null } => {
+  /**
+   * Snap to another point first, because that is how shapes get connected. Then onto the
+   * edge of another shape, so a line can start or end on it. Then the grid.
+   */
+  const snapPoint = (
+    p: Pt,
+    skip: (h: NodeHit) => boolean,
+    skipEdges: (id: string) => boolean = () => false,
+  ): { pt: Pt; hit: NodeHit | null; edge: boolean } => {
     let best: NodeHit | null = null
     let bestD = 8 * u
     shapes.forEach((s) =>
@@ -134,7 +147,33 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
       ),
     )
     const found = best as NodeHit | null
-    return found ? { pt: found.pt, hit: found } : { pt: grid(p), hit: null }
+    if (found) return { pt: found.pt, hit: found, edge: false }
+    let onEdge: Pt | null = null
+    let edgeD = 6 * u
+    for (const s of shapes) {
+      if (skipEdges(s.id)) continue
+      const h = nearestOnShape(s, p)
+      if (!h || h.d >= edgeD) continue
+      // nearestOnShape samples coarsely, so refine around the best sample.
+      let t = h.t
+      for (let span = 1 / 32; span > 1e-4; span /= 2)
+        for (const tt of [t - span, t + span]) {
+          if (tt < 0 || tt > 1) continue
+          if (dist(pointOnShape(s, { ...h, t: tt }), p) < dist(pointOnShape(s, { ...h, t }), p)) t = tt
+        }
+      const pt = pointOnShape(s, { ...h, t })
+      edgeD = dist(pt, p)
+      onEdge = { x: Math.round(pt.x * 1000) / 1000, y: Math.round(pt.y * 1000) / 1000 }
+    }
+    return onEdge ? { pt: onEdge, hit: null, edge: true } : { pt: grid(p), hit: null, edge: false }
+  }
+
+  /** Pull width and height together when they are nearly equal, for circles and squares. */
+  const evenUp = (w: number, h: number, bypass: boolean): [number, number, boolean] => {
+    if (bypass || !w || !h) return [w, h, false]
+    if (Math.abs(Math.abs(w) - Math.abs(h)) >= SQUARE_PULL_PX * u) return [w, h, false]
+    const k = Math.max(Math.abs(w), Math.abs(h))
+    return [Math.sign(w) * k, Math.sign(h) * k, true]
   }
 
   const clampIds = (ids: string[]) => ids.filter((id) => shapes.some((s) => s.id === id))
@@ -150,7 +189,7 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
   }
 
   const penDown = (p: Pt) => {
-    const { pt, hit } = snapPoint(p, () => false)
+    const { pt, hit } = snapPoint(p, () => false, (id) => id === pen?.shape)
     const hitShape = hit && shapes.find((s) => s.id === hit.shape)
     const hitContour = hit && hitShape ? hitShape.contours[hit.c] : null
     const openEnd = hit && hitContour && !hitContour.closed && isEnd(hitContour.nodes, hit.n)
@@ -213,7 +252,8 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
     if (tool === 'pen') return penDown(p)
 
     if (tool === 'rect' || tool === 'ellipse' || tool === 'line') {
-      drag.current = { kind: 'create', moved: false, start: grid(p), orig: shapes, tool, id: '' }
+      const start = tool === 'line' ? snapPoint(p, () => false).pt : grid(p)
+      drag.current = { kind: 'create', moved: false, start, orig: shapes, tool, id: '' }
       return
     }
 
@@ -241,6 +281,12 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
       }
       if (data.shape) {
         setSel({ shapes: [data.shape], nodes: [] })
+        // Grabbing a side (not the inside of a filled shape) bends it.
+        const s = shapes.find((x) => x.id === data.shape)!
+        const h = nearestOnShape(s, p)
+        if (h && h.d <= Math.max(strokeWidth / 2, 6 * u) + u) {
+          drag.current = { kind: 'bend', moved: false, start: p, orig: shapes, shape: s.id, c: h.c, seg: h.seg, t: h.t }
+        }
         return
       }
       setSel(EMPTY)
@@ -270,9 +316,29 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
 
   const onMove = (e: RPE<SVGSVGElement>) => {
     const p = toPt(e)
-    if (tool === 'pen' && pen) setHover(snapPoint(p, () => false).pt)
+    if (tool === 'pen' && !drag.current) {
+      const snap = snapPoint(p, () => false, (id) => id === pen?.shape)
+      if (pen) setHover(snap.pt)
+      setMagnet(snap.hit || snap.edge ? snap.pt : null)
+    }
     const d = drag.current
     if (!d) return
+
+    if (d.kind === 'bend') {
+      if (!d.moved && dist(p, d.start) < 2 * u) return
+      touch(d)
+      const delta = { x: p.x - d.start.x, y: p.y - d.start.y }
+      ed.editShapes(
+        () =>
+          d.orig.map((s) =>
+            s.id !== d.shape
+              ? s
+              : { ...s, contours: s.contours.map((c, ci) => (ci === d.c ? bendSegment(c, d.seg, d.t, delta) : c)) },
+          ),
+        true,
+      )
+      return
+    }
 
     if (d.kind === 'marquee') {
       d.moved = true
@@ -326,6 +392,20 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
         sx = Math.sign(sx || 1) * k
         sy = Math.sign(sy || 1) * k
       }
+      let locked = false
+      if (!e.shiftKey && !e.metaKey && !e.ctrlKey && b.w > 0.01 && b.h > 0.01) {
+        let w = b.w * sx
+        let h = b.h * sy
+        if (hx && hy) [w, h, locked] = evenUp(w, h, false)
+        else if (Math.abs(Math.abs(w) - Math.abs(h)) < SQUARE_PULL_PX * u) {
+          if (hx) w = Math.sign(w || 1) * Math.abs(h)
+          else h = Math.sign(h || 1) * Math.abs(w)
+          locked = true
+        }
+        sx = w / b.w
+        sy = h / b.h
+      }
+      setEven(locked ? { at: { x: ax + (cx - ax) * sx, y: ay + (cy - ay) * sy }, label: 'W = H' } : null)
       ed.editShapes(
         () => d.orig.map((s) => (d.ids.has(s.id) ? mapPoints(s, (a) => ({ x: ax + (a.x - ax) * sx, y: ay + (a.y - ay) * sy })) : s)),
         true,
@@ -335,12 +415,16 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
 
     if (d.kind === 'nodes') {
       const target = { x: d.grabbed.x + p.x - d.start.x, y: d.grabbed.y + p.y - d.start.y }
-      const { pt, hit } = snapPoint(target, (h) => d.keys.has(nodeKey(h.shape, h.c, h.n)))
+      const { pt, hit, edge } = snapPoint(
+        target,
+        (h) => d.keys.has(nodeKey(h.shape, h.c, h.n)),
+        (id) => [...d.keys].some((k) => k.startsWith(`${id}:`)),
+      )
       const dx = pt.x - d.grabbed.x
       const dy = pt.y - d.grabbed.y
       if (!d.moved && !dx && !dy) return
       touch(d)
-      setMagnet(hit ? pt : null)
+      setMagnet(hit || edge ? pt : null)
       const mv = (a: Pt) => ({ x: a.x + dx, y: a.y + dy })
       ed.editShapes(
         () =>
@@ -429,6 +513,21 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
         w = Math.sign(w || 1) * k
         h = Math.sign(h || 1) * k
       }
+      if (d.tool !== 'line') {
+        const [ew, eh, locked] = evenUp(w, h, e.shiftKey || e.metaKey || e.ctrlKey)
+        w = ew
+        h = eh
+        setEven(locked ? { at: { x: d.start.x + w, y: d.start.y + h }, label: d.tool === 'ellipse' ? 'Circle' : 'Square' } : null)
+      }
+      if (d.tool === 'line' && !e.shiftKey) {
+        const snapped = snapPoint(p, (hh) => hh.shape === d.id, (id) => id === d.id)
+        const nodeOrEdge = snapped.hit || snapped.edge
+        setMagnet(nodeOrEdge ? snapped.pt : null)
+        if (nodeOrEdge) {
+          w = snapped.pt.x - d.start.x
+          h = snapped.pt.y - d.start.y
+        }
+      }
       if (e.shiftKey && d.tool === 'line') {
         if (Math.abs(w) > Math.abs(h) * 2) h = 0
         else if (Math.abs(h) > Math.abs(w) * 2) w = 0
@@ -451,6 +550,7 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
     const d = drag.current
     drag.current = null
     setMagnet(null)
+    setEven(null)
     setCentered({ x: false, y: false })
     svgRef.current?.releasePointerCapture?.(e.pointerId)
     if (!d) return
@@ -663,6 +763,11 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
 
         {penLast && hover && <line className="rubber" x1={penLast.x} y1={penLast.y} x2={hover.x} y2={hover.y} />}
         {magnet && <circle className="magnet" cx={magnet.x} cy={magnet.y} r={9 * u} />}
+        {even && (
+          <text className="gap-label" x={even.at.x + 14 * u} y={even.at.y + 14 * u} fontSize={11 * u} strokeWidth={3 * u}>
+            {even.label}
+          </text>
+        )}
         {marquee && <rect className="marquee" x={marquee.x} y={marquee.y} width={marquee.w} height={marquee.h} />}
       </svg>
       {shapes.length === 0 && (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { combine, simplifyContour } from './boolean'
+import { bridge, combine, simplifyContour } from './boolean'
 import { boundsOf, contourD, makeEllipse, makeRect, shapeD } from './geometry'
 import type { Contour } from './model'
 
@@ -69,5 +69,27 @@ describe('cleaning up points', () => {
 
   it('keeps a point where the line doubles back', () => {
     expect(simplifyContour(contour([[0, 0], [10, 0], [5, 0]], false)).nodes).toHaveLength(3)
+  })
+})
+
+describe('bridging two shapes', () => {
+  it('joins a head and shoulders into one outline with straight sides between them', () => {
+    const head = makeEllipse({ x: 8, y: 2, w: 8, h: 8 })
+    const shoulders = makeRect({ x: 4, y: 16, w: 16, h: 6 })
+    const out = bridge([head, shoulders])!
+    expect(out.contours).toHaveLength(1)
+    const b = boundsOf([out])!
+    expect(b.x).toBeCloseTo(4)
+    expect(b.y).toBeCloseTo(2)
+    expect(b.w).toBeCloseTo(16)
+    expect(b.h).toBeCloseTo(20)
+    // Head curves and shoulder corners stay, without a pile of extra points.
+    expect(out.contours[0].nodes.length).toBeLessThanOrEqual(12)
+    // The gap at the neck is now filled.
+    expect(shapeD(out)).not.toBe('')
+  })
+
+  it('gives up when one shape hides the other', () => {
+    expect(bridge([makeRect({ x: 0, y: 0, w: 20, h: 20 }), makeRect({ x: 5, y: 5, w: 4, h: 4 })])).toBeNull()
   })
 })

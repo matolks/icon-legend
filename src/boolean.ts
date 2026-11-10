@@ -1,6 +1,6 @@
 import paper from 'paper/dist/paper-core'
-import { bakeContour } from './geometry'
-import { uid, type Contour, type PathNode, type Shape } from './model'
+import { bakeContour, boundsOf, sampleShape } from './geometry'
+import { uid, type Contour, type PathNode, type Pt, type Shape } from './model'
 
 export type BooleanOp = 'unite' | 'subtract' | 'intersect' | 'exclude'
 
@@ -103,4 +103,61 @@ export function combine(selected: Shape[], op: BooleanOp): Shape | null {
   if (!contours.length) return null
   // Outlining what's left of an exclude redraws the same lines, so the cut only shows when filled.
   return { id: uid(), contours, fill: op === 'exclude' || selected[0].fill, stroke: selected[0].stroke }
+}
+
+type Tagged = Pt & { from: 0 | 1 }
+
+function hull(points: Tagged[]): Tagged[] {
+  const pts = [...points].sort((a, b) => a.x - b.x || a.y - b.y)
+  const cross = (o: Pt, a: Pt, b: Pt) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+  const half = (list: Tagged[]) => {
+    const out: Tagged[] = []
+    for (const p of list) {
+      while (out.length >= 2 && cross(out[out.length - 2], out[out.length - 1], p) <= 1e-9) out.pop()
+      out.push(p)
+    }
+    out.pop()
+    return out
+  }
+  return [...half(pts), ...half([...pts].reverse())]
+}
+
+/**
+ * Join two closed shapes with straight sides that just touch each one, like a neck between
+ * a head and shoulders, and flatten everything into one shape. Returns null when one shape
+ * hides the other, so there is nothing to bridge.
+ */
+export function bridge(selected: Shape[]): Shape | null {
+  if (selected.length !== 2) return null
+  const [a, b] = selected
+  const tagged = (s: Shape, from: 0 | 1) => sampleShape(s).map((p) => ({ ...p, from }))
+  const h = hull([...tagged(a, 0), ...tagged(b, 1)])
+  const crossings = h.flatMap((p, i) => {
+    const q = h[(i + 1) % h.length]
+    return p.from !== q.from ? [[p, q]] : []
+  })
+  if (crossings.length !== 2) return null
+
+  // Tuck each corner a hair inside its shape so the sides cross the outline cleanly.
+  const centers = selected.map((s) => {
+    const bx = boundsOf([s])!
+    return { x: bx.x + bx.w / 2, y: bx.y + bx.h / 2 }
+  })
+  const tuck = (p: Tagged): PathNode => {
+    // A sharp corner already meets the side cleanly; tucking it would leave a tiny step.
+    const corner = selected[p.from].contours.some((c) => c.nodes.some((n) => n.r === 0 && n.x === p.x && n.y === p.y))
+    if (corner) return { x: p.x, y: p.y, r: 0 }
+    const c = centers[p.from]
+    const d = Math.hypot(c.x - p.x, c.y - p.y) || 1
+    const k = Math.min(0.02, d) / d
+    return { x: p.x + (c.x - p.x) * k, y: p.y + (c.y - p.y) * k, r: 0 }
+  }
+  const [[p1, q1], [p2, q2]] = crossings
+  const quad: Shape = {
+    id: uid(),
+    contours: [{ closed: true, nodes: [p1, q1, p2, q2].map(tuck) }],
+    fill: a.fill,
+    stroke: a.stroke,
+  }
+  return combine([a, quad, b], 'unite')
 }

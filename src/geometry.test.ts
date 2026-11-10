@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bakeContour, boundsOf, contourD, joinEnds, makeLine, makeRect, measureGaps } from './geometry'
+import { bakeContour, bendSegment, boundsOf, contourD, joinEnds, makeLine, makeRect, measureGaps, nearestOnShape } from './geometry'
 import { defaultStroke, newIcon, shapesFor } from './model'
 
 describe('corner rounding', () => {
@@ -99,5 +99,17 @@ describe('sizes', () => {
     icon.variants[24].shapes = [makeRect({ x: 0, y: 0, w: 24, h: 24 })]
     icon.variants[16].shapes = [makeRect({ x: 3, y: 3, w: 10, h: 10 })]
     expect(boundsOf(shapesFor(icon, 16))).toEqual({ x: 3, y: 3, w: 10, h: 10 })
+  })
+})
+
+describe('bending a side', () => {
+  it('curves a straight side so the grabbed spot follows the cursor', () => {
+    const c = makeRect({ x: 0, y: 0, w: 10, h: 10 }).contours[0]
+    const bent = bendSegment(c, 0, 0.5, { x: 0, y: 3 })
+    const hit = nearestOnShape({ id: 's', contours: [bent], fill: false, stroke: true }, { x: 5, y: 3 })!
+    expect(hit.d).toBeLessThan(0.05)
+    expect(bent.nodes[0].out).toBeDefined()
+    expect(bent.nodes[1].in).toBeDefined()
+    expect(bent.nodes[2]).toEqual(c.nodes[2])
   })
 })
