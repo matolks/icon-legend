@@ -1,0 +1,418 @@
+import { uid, type Contour, type PathNode, type Pt, type Shape } from './model'
+
+const KAPPA = 0.5522847498
+
+export type Box = { x: number; y: number; w: number; h: number }
+type Seg = { p0: Pt; c1: Pt; c2: Pt; p1: Pt; line: boolean }
+
+const sub = (a: Pt, b: Pt): Pt => ({ x: a.x - b.x, y: a.y - b.y })
+const add = (a: Pt, b: Pt): Pt => ({ x: a.x + b.x, y: a.y + b.y })
+const mul = (a: Pt, k: number): Pt => ({ x: a.x * k, y: a.y * k })
+const lerp = (a: Pt, b: Pt, t: number): Pt => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
+const xy = (p: Pt): Pt => ({ x: p.x, y: p.y })
+export const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y)
+const norm = (a: Pt): Pt => {
+  const l = Math.hypot(a.x, a.y) || 1
+  return { x: a.x / l, y: a.y / l }
+}
+
+function segOf(a: PathNode, b: PathNode): Seg {
+  return { p0: xy(a), c1: xy(a.out ?? a), c2: xy(b.in ?? b), p1: xy(b), line: !a.out && !b.in }
+}
+
+function pointAt(s: Seg, t: number): Pt {
+  if (s.line) return lerp(s.p0, s.p1, t)
+  const ab = lerp(s.p0, s.c1, t)
+  const bc = lerp(s.c1, s.c2, t)
+  const cd = lerp(s.c2, s.p1, t)
+  return lerp(lerp(ab, bc, t), lerp(bc, cd, t), t)
+}
+
+function startDir(s: Seg): Pt {
+  for (const q of [s.c1, s.c2, s.p1]) if (dist(q, s.p0) > 1e-6) return norm(sub(q, s.p0))
+  return { x: 1, y: 0 }
+}
+
+function endDir(s: Seg): Pt {
+  for (const q of [s.c2, s.c1, s.p0]) if (dist(q, s.p1) > 1e-6) return norm(sub(s.p1, q))
+  return { x: 1, y: 0 }
+}
+
+function segLength(s: Seg): number {
+  if (s.line) return dist(s.p0, s.p1)
+  let total = 0
+  let prev = s.p0
+  for (let i = 1; i <= 48; i++) {
+    const p = pointAt(s, i / 48)
+    total += dist(prev, p)
+    prev = p
+  }
+  return total
+}
+
+/** The t value that lies `d` along the segment, measured from its start. */
+function tAtDistance(s: Seg, d: number): number {
+  const L = segLength(s)
+  if (L <= 1e-9) return 0
+  if (s.line) return Math.min(1, d / L)
+  let walked = 0
+  let prev = s.p0
+  for (let i = 1; i <= 48; i++) {
+    const p = pointAt(s, i / 48)
+    const step = dist(prev, p)
+    if (walked + step >= d) return (i - 1 + (d - walked) / (step || 1)) / 48
+    walked += step
+    prev = p
+  }
+  return 1
+}
+
+function splitSeg(s: Seg, t: number): [Seg, Seg] {
+  if (s.line) {
+    const m = lerp(s.p0, s.p1, t)
+    return [
+      { p0: s.p0, c1: s.p0, c2: m, p1: m, line: true },
+      { p0: m, c1: m, c2: s.p1, p1: s.p1, line: true },
+    ]
+  }
+  const ab = lerp(s.p0, s.c1, t)
+  const bc = lerp(s.c1, s.c2, t)
+  const cd = lerp(s.c2, s.p1, t)
+  const abc = lerp(ab, bc, t)
+  const bcd = lerp(bc, cd, t)
+  const m = lerp(abc, bcd, t)
+  return [
+    { p0: s.p0, c1: ab, c2: abc, p1: m, line: s.line },
+    { p0: m, c1: bcd, c2: cd, p1: s.p1, line: s.line },
+  ]
+}
+
+function subSeg(s: Seg, t0: number, t1: number): Seg {
+  const left = t1 < 1 ? splitSeg(s, t1)[0] : s
+  return t0 > 0 ? splitSeg(left, t0 / (t1 || 1))[1] : left
+}
+
+/** Replace every rounded corner with real curve geometry. Works on lines and curves. */
+export function bakeContour(c: Contour): Contour {
+  const ns = c.nodes
+  const n = ns.length
+  if (n < 3 || !ns.some((x) => x.r > 0)) return c
+  const segCount = c.closed ? n : n - 1
+  const segs = Array.from({ length: segCount }, (_, i) => segOf(ns[i], ns[(i + 1) % n]))
+  const lengths = segs.map(segLength)
+  const want = new Array<number>(n).fill(0)
+  const theta = new Array<number>(n).fill(0)
+
+  for (let i = 0; i < n; i++) {
+    if (ns[i].r <= 0 || (!c.closed && (i === 0 || i === n - 1))) continue
+    const dIn = endDir(segs[(i - 1 + n) % n])
+    const dOut = startDir(segs[i])
+    const cos = Math.max(-1, Math.min(1, -(dIn.x * dOut.x + dIn.y * dOut.y)))
+    const a = Math.acos(cos)
+    if (a < 0.02 || a > Math.PI - 0.04) continue // already smooth or folded back
+    theta[i] = a
+    want[i] = ns[i].r / Math.tan(a / 2)
+  }
+
+  // Adjacent corners share the segment between them.
+  const factor = new Array<number>(n).fill(1)
+  segs.forEach((_, i) => {
+    const a = i
+    const b = (i + 1) % n
+    const total = want[a] + want[b]
+    if (total > lengths[i] && total > 0) {
+      const f = lengths[i] / total
+      factor[a] = Math.min(factor[a], f)
+      factor[b] = Math.min(factor[b], f)
+    }
+  })
+  const d = want.map((w, i) => w * factor[i])
+
+  const trimmed = segs.map((s, i) => {
+    const b = (i + 1) % n
+    const t0 = d[i] > 0 ? tAtDistance(s, d[i]) : 0
+    const t1 = d[b] > 0 ? tAtDistance(s, lengths[i] - d[b]) : 1
+    return subSeg(s, t0, Math.max(t0, t1))
+  })
+
+  const out: PathNode[] = []
+  for (let i = 0; i < n; i++) {
+    const before = c.closed || i > 0 ? trimmed[(i - 1 + n) % n] : undefined
+    const after = c.closed || i < n - 1 ? trimmed[i] : undefined
+    const inH = before && !before.line ? xy(before.c2) : undefined
+    const outH = after && !after.line ? xy(after.c1) : undefined
+    if (d[i] > 0 && before && after) {
+      const radius = d[i] * Math.tan(theta[i] / 2)
+      const h = (4 / 3) * Math.tan((Math.PI - theta[i]) / 4) * radius
+      const a = before.p1
+      const b = after.p0
+      out.push({ ...a, in: inH, out: add(a, mul(endDir(before), h)), r: 0 })
+      out.push({ ...b, in: sub(b, mul(startDir(after), h)), out: outH, r: 0 })
+    } else {
+      out.push({ ...xy(ns[i]), in: inH, out: outH, r: 0 })
+    }
+  }
+  return { closed: c.closed, nodes: out }
+}
+
+const fmt = (v: number) => String(Math.round(v * 1000) / 1000)
+
+export function contourD(raw: Contour): string {
+  const c = bakeContour(raw)
+  const ns = c.nodes
+  if (!ns.length) return ''
+  const parts = [`M${fmt(ns[0].x)} ${fmt(ns[0].y)}`]
+  const seg = (a: PathNode, b: PathNode, closing: boolean) => {
+    if (a.out || b.in) {
+      const p = a.out ?? a
+      const q = b.in ?? b
+      parts.push(`C${fmt(p.x)} ${fmt(p.y)} ${fmt(q.x)} ${fmt(q.y)} ${fmt(b.x)} ${fmt(b.y)}`)
+    } else if (!closing) {
+      parts.push(`L${fmt(b.x)} ${fmt(b.y)}`)
+    }
+  }
+  for (let i = 1; i < ns.length; i++) seg(ns[i - 1], ns[i], false)
+  if (c.closed) {
+    seg(ns[ns.length - 1], ns[0], true)
+    parts.push('Z')
+  }
+  return parts.join('')
+}
+
+export const shapeD = (s: Shape) => s.contours.map(contourD).join('')
+
+function contourSegs(c: Contour): Seg[] {
+  const n = c.nodes.length
+  const count = c.closed ? n : n - 1
+  return Array.from({ length: Math.max(0, count) }, (_, i) => segOf(c.nodes[i], c.nodes[(i + 1) % n]))
+}
+
+export function boundsOf(shapes: Shape[]): Box | null {
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  const take = (p: Pt) => {
+    x0 = Math.min(x0, p.x)
+    y0 = Math.min(y0, p.y)
+    x1 = Math.max(x1, p.x)
+    y1 = Math.max(y1, p.y)
+  }
+  for (const s of shapes)
+    for (const c of s.contours) {
+      c.nodes.forEach(take)
+      for (const g of contourSegs(c)) if (!g.line) for (let i = 1; i < 16; i++) take(pointAt(g, i / 16))
+    }
+  return x0 === Infinity ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+}
+
+export type Gap = { axis: 'x' | 'y'; from: number; to: number; at: number; wall: boolean }
+export type Measured = { box: Box; pad: number }
+
+/**
+ * The visible space on each side of a selection: to the nearest shape, else to the canvas wall.
+ * `pad` is how far ink extends past the path (half the stroke). A shape that encloses the
+ * selection is measured to its inner edge. A negative gap means the selection is past the wall.
+ */
+export function measureGaps(sel: Box, pad: number, others: Measured[], size: number): Gap[] {
+  const gaps: Gap[] = []
+  const len = (b: Box, a: 'x' | 'y') => (a === 'x' ? b.w : b.h)
+
+  for (const axis of ['x', 'y'] as const) {
+    const cross = axis === 'x' ? 'y' : 'x'
+    const lo = sel[axis] - pad
+    const hi = sel[axis] + len(sel, axis) + pad
+    const crossLo = sel[cross]
+    const crossHi = sel[cross] + len(sel, cross)
+
+    let before: { edge: number; at: number } | null = null
+    let after: { edge: number; at: number } | null = null
+    for (const o of others) {
+      const oCrossLo = o.box[cross]
+      const oCrossHi = o.box[cross] + len(o.box, cross)
+      const from = Math.max(crossLo, oCrossLo)
+      const to = Math.min(crossHi, oCrossHi)
+      if (from > to) continue
+      const at = (from + to) / 2
+
+      const oLo = o.box[axis]
+      const oHi = o.box[axis] + len(o.box, axis)
+      const encloses = oLo + o.pad <= lo && oHi - o.pad >= hi
+      const left = oHi + o.pad <= lo ? oHi + o.pad : encloses ? oLo + o.pad : null
+      const right = oLo - o.pad >= hi ? oLo - o.pad : encloses ? oHi - o.pad : null
+      if (left !== null && (!before || left > before.edge)) before = { edge: left, at }
+      if (right !== null && (!after || right < after.edge)) after = { edge: right, at }
+    }
+
+    const middle = (crossLo + crossHi) / 2
+    gaps.push({ axis, from: before?.edge ?? 0, to: lo, at: before?.at ?? middle, wall: !before })
+    gaps.push({ axis, from: hi, to: after?.edge ?? size, at: after?.at ?? middle, wall: !after })
+  }
+  return gaps.filter((g) => Math.abs(g.to - g.from) >= 0.005)
+}
+
+export function mapPoints(s: Shape, f: (p: Pt) => Pt): Shape {
+  return {
+    ...s,
+    contours: s.contours.map((c) => ({
+      ...c,
+      nodes: c.nodes.map((n) => ({
+        ...n,
+        ...f(n),
+        in: n.in ? f(n.in) : undefined,
+        out: n.out ? f(n.out) : undefined,
+      })),
+    })),
+  }
+}
+
+export function snapShapes(shapes: Shape[], step: number): Shape[] {
+  const q = (v: number) => Math.round(v / step) * step
+  return shapes.map((s) => mapPoints(s, (p) => ({ x: q(p.x), y: q(p.y) })))
+}
+
+/* ---------- Shape factories ---------- */
+
+const shape = (contours: Contour[]): Shape => ({ id: uid(), contours, fill: false, stroke: true })
+
+export function makeRect(b: Box, r = 0): Shape {
+  const pts = [
+    [b.x, b.y],
+    [b.x + b.w, b.y],
+    [b.x + b.w, b.y + b.h],
+    [b.x, b.y + b.h],
+  ]
+  return shape([{ closed: true, nodes: pts.map(([x, y]) => ({ x, y, r })) }])
+}
+
+export function makeEllipse(b: Box): Shape {
+  const rx = b.w / 2
+  const ry = b.h / 2
+  const cx = b.x + rx
+  const cy = b.y + ry
+  const kx = rx * KAPPA
+  const ky = ry * KAPPA
+  return shape([
+    {
+      closed: true,
+      nodes: [
+        { x: cx, y: cy - ry, in: { x: cx - kx, y: cy - ry }, out: { x: cx + kx, y: cy - ry }, r: 0 },
+        { x: cx + rx, y: cy, in: { x: cx + rx, y: cy - ky }, out: { x: cx + rx, y: cy + ky }, r: 0 },
+        { x: cx, y: cy + ry, in: { x: cx + kx, y: cy + ry }, out: { x: cx - kx, y: cy + ry }, r: 0 },
+        { x: cx - rx, y: cy, in: { x: cx - rx, y: cy + ky }, out: { x: cx - rx, y: cy - ky }, r: 0 },
+      ],
+    },
+  ])
+}
+
+export function makeLine(a: Pt, b: Pt): Shape {
+  return shape([{ closed: false, nodes: [{ ...a, r: 0 }, { ...b, r: 0 }] }])
+}
+
+export function makePath(p: Pt): Shape {
+  return shape([{ closed: false, nodes: [{ ...p, r: 0 }] }])
+}
+
+/* ---------- Connecting ends ---------- */
+
+export type EndRef = { shape: string; c: number; atStart: boolean }
+
+export function reverseContour(c: Contour): Contour {
+  return {
+    closed: c.closed,
+    nodes: [...c.nodes].reverse().map((n) => ({ ...n, in: n.out, out: n.in })),
+  }
+}
+
+function fuse(a: PathNode[], b: PathNode[]): PathNode[] {
+  const tail = a[a.length - 1]
+  if (dist(tail, b[0]) > 0.01) return [...a, ...b]
+  return [...a.slice(0, -1), { ...tail, out: b[0].out }, ...b.slice(1)]
+}
+
+function closeContour(c: Contour): Contour {
+  const ns = c.nodes
+  const first = ns[0]
+  const last = ns[ns.length - 1]
+  if (ns.length > 2 && dist(first, last) <= 0.01)
+    return { closed: true, nodes: [{ ...first, in: last.in }, ...ns.slice(1, -1)] }
+  return { closed: true, nodes: ns }
+}
+
+/** Join two open ends. Two ends of one contour close it. */
+export function joinEnds(shapes: Shape[], a: EndRef, b: EndRef): Shape[] {
+  const sa = shapes.find((s) => s.id === a.shape)
+  const sb = shapes.find((s) => s.id === b.shape)
+  if (!sa || !sb) return shapes
+  if (a.shape === b.shape && a.c === b.c) {
+    return shapes.map((s) =>
+      s.id === a.shape ? { ...s, contours: s.contours.map((c, i) => (i === a.c ? closeContour(c) : c)) } : s,
+    )
+  }
+  const head = a.atStart ? reverseContour(sa.contours[a.c]) : sa.contours[a.c]
+  const tail = b.atStart ? sb.contours[b.c] : reverseContour(sb.contours[b.c])
+  const merged: Contour = { closed: false, nodes: fuse(head.nodes, tail.nodes) }
+  const keep = sa.contours.map((c, i) => (i === a.c ? merged : c)).filter((_, i) => !(a.shape === b.shape && i === b.c))
+  const extra = a.shape === b.shape ? [] : sb.contours.filter((_, i) => i !== b.c)
+  return shapes
+    .filter((s) => s.id !== b.shape || a.shape === b.shape)
+    .map((s) => (s.id === a.shape ? { ...s, contours: [...keep, ...extra] } : s))
+}
+
+/* ---------- Node editing ---------- */
+
+export type Hit = { c: number; seg: number; t: number; d: number }
+
+export function nearestOnShape(s: Shape, p: Pt): Hit | null {
+  let best: Hit | null = null
+  s.contours.forEach((c, ci) =>
+    contourSegs(c).forEach((g, si) => {
+      for (let i = 0; i <= 32; i++) {
+        const t = i / 32
+        const d = dist(pointAt(g, t), p)
+        if (!best || d < best.d) best = { c: ci, seg: si, t, d }
+      }
+    }),
+  )
+  return best
+}
+
+export function insertNode(c: Contour, segIndex: number, t: number): Contour {
+  const n = c.nodes.length
+  const a = c.nodes[segIndex]
+  const bIndex = (segIndex + 1) % n
+  const b = c.nodes[bIndex]
+  const g = segOf(a, b)
+  const [l, r] = splitSeg(g, t)
+  const nodes = [...c.nodes]
+  if (g.line) {
+    nodes.splice(segIndex + 1, 0, { ...xy(r.p0), r: 0 })
+    return { ...c, nodes }
+  }
+  nodes[segIndex] = { ...a, out: l.c1 }
+  nodes[bIndex] = { ...b, in: r.c2 }
+  nodes.splice(segIndex + 1, 0, { ...xy(r.p0), in: l.c2, out: r.c1, r: 0 })
+  return { ...c, nodes }
+}
+
+/** Curved points become sharp. Sharp points get smooth handles from their neighbours. */
+export function toggleSmooth(c: Contour, i: number): Contour {
+  const n = c.nodes.length
+  const node = c.nodes[i]
+  let next: PathNode
+  if (node.in || node.out) {
+    next = { x: node.x, y: node.y, r: node.r }
+  } else {
+    const prev = c.closed || i > 0 ? c.nodes[(i - 1 + n) % n] : undefined
+    const after = c.closed || i < n - 1 ? c.nodes[(i + 1) % n] : undefined
+    const dir = norm(sub(after ?? node, prev ?? node))
+    next = {
+      x: node.x,
+      y: node.y,
+      r: 0,
+      in: prev ? sub(node, mul(dir, dist(node, prev) / 3)) : undefined,
+      out: after ? add(node, mul(dir, dist(node, after) / 3)) : undefined,
+    }
+  }
+  return { ...c, nodes: c.nodes.map((x, k) => (k === i ? next : x)) }
+}

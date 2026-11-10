@@ -1,0 +1,357 @@
+import { useRef, useState, type ReactNode } from 'react'
+import { combine, type BooleanOp } from './boolean'
+import { EMPTY, parseKey, type Selection } from './Canvas'
+import { boundsOf, joinEnds, mapPoints, snapShapes, type EndRef } from './geometry'
+import type { Shape } from './model'
+import type { Editor } from './store'
+
+const COMBINE_OPS: { op: BooleanOp; label: string; title: string; glyph: ReactNode }[] = [
+  {
+    op: 'unite',
+    label: 'Merge',
+    title: 'Join the shapes into one outline',
+    glyph: <path d="M1 1H10V6H15V15H6V10H1Z" fill="currentColor" />,
+  },
+  {
+    op: 'subtract',
+    label: 'Cut out',
+    title: 'Cut the top shapes out of the bottom shape',
+    glyph: <><path d="M1 1H10V6H6V10H1Z" fill="currentColor" /><rect x="6.5" y="6.5" width="8" height="8" fill="none" stroke="currentColor" strokeDasharray="1.5 1.5" /></>,
+  },
+  {
+    op: 'intersect',
+    label: 'Keep overlap',
+    title: 'Keep only the area where the shapes overlap',
+    glyph: <><path d="M6 6H10V10H6Z" fill="currentColor" /><path d="M1.5 1.5H9.5V9.5H1.5ZM6.5 6.5H14.5V14.5H6.5Z" fill="none" stroke="currentColor" strokeDasharray="1.5 1.5" /></>,
+  },
+  {
+    op: 'exclude',
+    label: 'Cut overlap',
+    title: 'Cut away the area where the shapes overlap and keep the rest',
+    glyph: <path d="M1 1H10V6H6V10H1ZM10 6H15V15H6V10H10Z" fill="currentColor" />,
+  },
+]
+
+function Num({
+  value, min, max, step, onBegin, onChange, label, slider,
+}: {
+  value: number
+  min?: number
+  max?: number
+  step: number
+  onBegin: () => void
+  onChange: (v: number) => void
+  label: string
+  slider?: boolean
+}) {
+  const started = useRef(false)
+  const [draft, setDraft] = useState<string | null>(null)
+  const apply = (raw: string) => {
+    const v = Number(raw)
+    if (raw === '' || Number.isNaN(v)) return
+    if (!started.current) {
+      started.current = true
+      onBegin()
+    }
+    onChange(v)
+  }
+  const end = () => {
+    started.current = false
+    setDraft(null)
+  }
+  const shown = Math.round(value * 100) / 100
+  return (
+    <div className={slider ? 'num num-wide' : 'num'}>
+      <label>
+        <span>{label}</span>
+        <input
+          type="number"
+          value={draft ?? shown}
+          min={min}
+          max={max}
+          step={step}
+          onChange={(e) => {
+            setDraft(e.target.value)
+            apply(e.target.value)
+          }}
+          onBlur={end}
+        />
+      </label>
+      {slider && (
+        <input
+          type="range"
+          aria-label={label}
+          value={shown}
+          min={min}
+          max={max}
+          step={step}
+          onChange={(e) => apply(e.target.value)}
+          onPointerUp={end}
+          onKeyUp={end}
+        />
+      )}
+    </div>
+  )
+}
+
+/** Work out which two open ends the current selection is asking to connect. */
+function findEnds(shapes: Shape[], sel: Selection): [EndRef, EndRef] | null {
+  const endOf = (key: string): EndRef | null => {
+    const r = parseKey(key)
+    const c = shapes.find((s) => s.id === r.shape)?.contours[r.c]
+    if (!c || c.closed || (r.n !== 0 && r.n !== c.nodes.length - 1)) return null
+    return { shape: r.shape, c: r.c, atStart: r.n === 0 }
+  }
+  if (sel.nodes.length === 2) {
+    const a = endOf(sel.nodes[0])
+    const b = endOf(sel.nodes[1])
+    return a && b ? [a, b] : null
+  }
+  if (sel.nodes.length) return null
+  const open = shapes
+    .filter((s) => sel.shapes.includes(s.id))
+    .flatMap((s) => s.contours.map((c, i) => ({ s, c, i })).filter((x) => !x.c.closed && x.c.nodes.length > 1))
+  if (open.length === 1) {
+    const { s, i } = open[0]
+    return [{ shape: s.id, c: i, atStart: false }, { shape: s.id, c: i, atStart: true }]
+  }
+  if (open.length !== 2) return null
+  let best: [EndRef, EndRef] | null = null
+  let bestD = Infinity
+  for (const aStart of [true, false])
+    for (const bStart of [true, false]) {
+      const pa = aStart ? open[0].c.nodes[0] : open[0].c.nodes[open[0].c.nodes.length - 1]
+      const pb = bStart ? open[1].c.nodes[0] : open[1].c.nodes[open[1].c.nodes.length - 1]
+      const d = Math.hypot(pa.x - pb.x, pa.y - pb.y)
+      if (d < bestD) {
+        bestD = d
+        best = [
+          { shape: open[0].s.id, c: open[0].i, atStart: aStart },
+          { shape: open[1].s.id, c: open[1].i, atStart: bStart },
+        ]
+      }
+    }
+  return best
+}
+
+export function connectSelection(ed: Editor, sel: Selection, setSel: (s: Selection) => void): boolean {
+  const ends = findEnds(ed.shapes, sel)
+  if (!ends) return false
+  ed.editShapes((all) => joinEnds(all, ends[0], ends[1]))
+  setSel({ shapes: [ends[0].shape], nodes: [] })
+  return true
+}
+
+type Props = {
+  ed: Editor
+  sel: Selection
+  setSel: (s: Selection) => void
+  step: number
+  say: (m: string) => void
+  onSelectAll: () => void
+}
+
+export function Inspector({ ed, sel, setSel, step, say, onSelectAll }: Props) {
+  const { size, shapes, icon, variant } = ed
+  const selected = shapes.filter((s) => sel.shapes.includes(s.id))
+  const box = boundsOf(selected)
+  const isSource = size === icon.source
+  const follows = variant.shapes === null
+
+  const nodeSet = new Set(sel.nodes)
+  const radiusTargets = selected.flatMap((s) =>
+    s.contours.flatMap((c, ci) =>
+      c.nodes.flatMap((n, ni) => (nodeSet.size === 0 || nodeSet.has(`${s.id}:${ci}:${ni}`) ? [n.r] : [])),
+    ),
+  )
+  const radius = radiusTargets.length ? Math.max(...radiusTargets) : 0
+
+  const setRadius = (r: number) =>
+    ed.editShapes(
+      (all) =>
+        all.map((s) =>
+          !sel.shapes.includes(s.id)
+            ? s
+            : {
+                ...s,
+                contours: s.contours.map((c, ci) => ({
+                  ...c,
+                  nodes: c.nodes.map((n, ni) => (nodeSet.size === 0 || nodeSet.has(`${s.id}:${ci}:${ni}`) ? { ...n, r } : n)),
+                })),
+              },
+        ),
+      true,
+    )
+
+  const setBox = (key: 'x' | 'y' | 'w' | 'h', v: number) => {
+    if (!box) return
+    const next = { ...box, [key]: key === 'w' || key === 'h' ? Math.max(0.01, v) : v }
+    const sx = box.w ? next.w / box.w : 1
+    const sy = box.h ? next.h / box.h : 1
+    ed.editShapes(
+      (all) =>
+        all.map((s) =>
+          sel.shapes.includes(s.id)
+            ? mapPoints(s, (p) => ({ x: next.x + (p.x - box.x) * sx, y: next.y + (p.y - box.y) * sy }))
+            : s,
+        ),
+      true,
+    )
+  }
+
+  const setPaint = (key: 'fill' | 'stroke', on: boolean) =>
+    ed.editShapes((all) => all.map((s) => (sel.shapes.includes(s.id) ? { ...s, [key]: on } : s)))
+
+  const hasOpen = selected.some((s) => s.contours.some((c) => !c.closed))
+  const canCombine = selected.length >= 2 && !hasOpen
+  const canConnect = findEnds(shapes, sel) !== null
+
+  const runCombine = (op: BooleanOp) => {
+    const made = combine(selected, op)
+    if (!made) return say('That would leave nothing, so the shapes were kept.')
+    const firstIndex = shapes.findIndex((s) => sel.shapes.includes(s.id))
+    ed.editShapes((all) => {
+      const rest = all.filter((s) => !sel.shapes.includes(s.id))
+      const at = all.slice(0, firstIndex).filter((s) => !sel.shapes.includes(s.id)).length
+      return [...rest.slice(0, at), made, ...rest.slice(at)]
+    })
+    setSel({ shapes: [made.id], nodes: [] })
+  }
+
+  const reorder = (dir: 1 | -1) =>
+    ed.editShapes((all) => {
+      const next = [...all]
+      const order = dir === 1 ? [...next.keys()].reverse() : [...next.keys()]
+      for (const i of order) {
+        const j = i + dir
+        if (sel.shapes.includes(next[i].id) && next[j] && !sel.shapes.includes(next[j].id)) {
+          ;[next[i], next[j]] = [next[j], next[i]]
+        }
+      }
+      return next
+    })
+
+  return (
+    <aside className="inspector" aria-label="Properties">
+      <section>
+        <h2>{size} px version</h2>
+        <Num
+          label="Stroke width"
+          slider
+          value={variant.strokeWidth}
+          min={0.25}
+          max={Math.max(4, size / 8)}
+          step={0.25}
+          onBegin={ed.checkpoint}
+          onChange={(v) => ed.setStroke(v, true)}
+        />
+        <p className="status">
+          {isSource
+            ? 'Other sizes follow this drawing until you edit them.'
+            : follows
+              ? `Follows the ${icon.source} px drawing. Editing here gives this size its own drawing.`
+              : 'Has its own drawing.'}
+        </p>
+        <div className="row">
+          {!isSource && !follows && (
+            <button onClick={ed.followSource}>Follow {icon.source} px</button>
+          )}
+          {!isSource && follows && <button onClick={ed.detach}>Draw separately</button>}
+          {!isSource && <button onClick={ed.useAsSource}>Make source</button>}
+          <button title="Select every shape (⌘A), then drag inside the box to move them" onClick={onSelectAll} disabled={!shapes.length}>
+            Select all
+          </button>
+          <button
+            title={`Move every point onto the ${step || 0.25} px grid`}
+            onClick={() => ed.editShapes((all) => snapShapes(all, step || 0.25))}
+            disabled={!shapes.length}
+          >
+            Snap to grid
+          </button>
+        </div>
+      </section>
+
+      {selected.length > 0 && box ? (
+        <>
+          <section>
+            <h2>{sel.nodes.length ? `${sel.nodes.length} ${sel.nodes.length === 1 ? 'point' : 'points'}` : selected.length === 1 ? 'Shape' : `${selected.length} shapes`}</h2>
+            <Num
+              label="Corner radius"
+              slider
+              value={radius}
+              min={0}
+              max={size / 2}
+              step={0.25}
+              onBegin={ed.checkpoint}
+              onChange={setRadius}
+            />
+            <div className="grid2">
+              {(['x', 'y', 'w', 'h'] as const).map((k) => (
+                <Num key={k} label={k.toUpperCase()} value={box[k]} step={step || 0.25} onBegin={ed.checkpoint} onChange={(v) => setBox(k, v)} />
+              ))}
+            </div>
+            <div className="row">
+              <label className="check">
+                <input type="checkbox" checked={selected.every((s) => s.stroke)} onChange={(e) => setPaint('stroke', e.target.checked)} />
+                Stroke
+              </label>
+              <label className="check">
+                <input type="checkbox" checked={selected.every((s) => s.fill)} onChange={(e) => setPaint('fill', e.target.checked)} />
+                Fill
+              </label>
+            </div>
+          </section>
+
+          <section>
+            <h2>Combine</h2>
+            <div className="combine">
+              {COMBINE_OPS.map(({ op, label, title, glyph }) => (
+                <button key={op} title={title} disabled={!canCombine} onClick={() => runCombine(op)}>
+                  <svg viewBox="0 0 16 16" width="16" height="16" fillRule="evenodd" aria-hidden="true">{glyph}</svg>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="status">
+              {hasOpen
+                ? 'Open lines can’t be combined. Close them first with Connect ends.'
+                : selected.length < 2
+                  ? 'Shift-click another shape to combine them.'
+                  : 'The result is flattened into one path.'}
+            </p>
+          </section>
+
+          <section>
+            <h2>Connect</h2>
+            <div className="row">
+              <button disabled={!canConnect} title="Join open ends into one path (J)" onClick={() => connectSelection(ed, sel, setSel)}>
+                Connect ends
+              </button>
+            </div>
+          </section>
+
+          <section>
+            <h2>Arrange</h2>
+            <div className="row">
+              <button onClick={() => reorder(1)}>Forward</button>
+              <button onClick={() => reorder(-1)}>Backward</button>
+              <button
+                onClick={() => {
+                  ed.editShapes((all) => all.filter((s) => !sel.shapes.includes(s.id)))
+                  setSel(EMPTY)
+                }}
+              >
+                Delete
+              </button>
+            </div>
+          </section>
+        </>
+      ) : (
+        <section>
+          <h2>Selection</h2>
+          <p className="status">Select a shape to set its corners or change its size. Shift-click or drag around several to merge or cut them.</p>
+        </section>
+      )}
+    </aside>
+  )
+}

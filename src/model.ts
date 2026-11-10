@@ -1,0 +1,49 @@
+export type Pt = { x: number; y: number }
+
+/** A path point. Handles are absolute coordinates. `r` is the corner radius. */
+export type PathNode = { x: number; y: number; in?: Pt; out?: Pt; r: number }
+export type Contour = { closed: boolean; nodes: PathNode[] }
+export type Shape = { id: string; contours: Contour[]; fill: boolean; stroke: boolean }
+
+/** `shapes: null` means this size follows the source size automatically. */
+export type Variant = { strokeWidth: number; shapes: Shape[] | null }
+export type Icon = { id: string; name: string; source: number; variants: Record<number, Variant> }
+export type Library = { icons: Icon[] }
+
+export const DEFAULT_SIZES = [16, 20, 24, 32, 48]
+
+export const uid = () => Math.random().toString(36).slice(2, 10)
+
+/** Larger icons get a heavier stroke: 16 -> 1.25, 24 -> 1.75, 48 -> 3. */
+export function defaultStroke(size: number): number {
+  const raw = 1.25 + (size - 16) * 0.0547
+  return Math.max(0.25, Math.round(raw * 4) / 4)
+}
+
+export function newIcon(name = 'Untitled'): Icon {
+  const variants: Record<number, Variant> = {}
+  for (const s of DEFAULT_SIZES) variants[s] = { strokeWidth: defaultStroke(s), shapes: null }
+  variants[24].shapes = []
+  return { id: uid(), name, source: 24, variants }
+}
+
+export function sizesOf(icon: Icon): number[] {
+  return Object.keys(icon.variants).map(Number).sort((a, b) => a - b)
+}
+
+export function scaleShapes(shapes: Shape[], k: number): Shape[] {
+  const p = (q?: Pt) => (q ? { x: q.x * k, y: q.y * k } : undefined)
+  return shapes.map((s) => ({
+    ...s,
+    contours: s.contours.map((c) => ({
+      ...c,
+      nodes: c.nodes.map((n) => ({ x: n.x * k, y: n.y * k, in: p(n.in), out: p(n.out), r: n.r * k })),
+    })),
+  }))
+}
+
+export function shapesFor(icon: Icon, size: number): Shape[] {
+  const own = icon.variants[size]?.shapes
+  if (own) return own
+  return scaleShapes(icon.variants[icon.source].shapes ?? [], size / icon.source)
+}

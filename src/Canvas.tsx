@@ -1,0 +1,673 @@
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPE } from 'react'
+import {
+  boundsOf,
+  insertNode,
+  joinEnds,
+  makeEllipse,
+  makeLine,
+  makePath,
+  makeRect,
+  mapPoints,
+  measureGaps,
+  nearestOnShape,
+  reverseContour,
+  shapeD,
+  toggleSmooth,
+  type Box,
+} from './geometry'
+import type { PathNode, Pt, Shape } from './model'
+import type { Editor } from './store'
+
+export type Tool = 'select' | 'node' | 'rect' | 'ellipse' | 'line' | 'pen'
+export type Selection = { shapes: string[]; nodes: string[] }
+export const EMPTY: Selection = { shapes: [], nodes: [] }
+
+export const nodeKey = (id: string, c: number, n: number) => `${id}:${c}:${n}`
+export function parseKey(k: string) {
+  const [shape, c, n] = k.split(':')
+  return { shape, c: Number(c), n: Number(n) }
+}
+
+const HANDLES: Record<string, [number, number]> = {
+  nw: [-1, -1], n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0],
+}
+
+type NodeHit = { shape: string; c: number; n: number; pt: Pt }
+type Drag = { moved: boolean; start: Pt } & (
+  | { kind: 'move'; orig: Shape[]; ids: Set<string>; box: Box | null; clearOnClick: boolean }
+  | { kind: 'resize'; orig: Shape[]; ids: Set<string>; box: Box; handle: string }
+  | { kind: 'marquee'; additive: boolean }
+  | { kind: 'nodes'; orig: Shape[]; keys: Set<string>; grabbed: Pt }
+  | { kind: 'bez'; orig: Shape[]; key: string; which: 'in' | 'out' }
+  | { kind: 'create'; orig: Shape[]; tool: 'rect' | 'ellipse' | 'line'; id: string }
+  | { kind: 'penHandle'; shape: string; c: number; n: number }
+)
+
+type Props = {
+  ed: Editor
+  tool: Tool
+  setTool: (t: Tool) => void
+  sel: Selection
+  setSel: (s: Selection) => void
+  step: number
+  centerSnap: boolean
+  showGaps: boolean
+}
+
+const CENTER_PULL_PX = 5
+
+const isEnd = (nodes: PathNode[], n: number) => n === 0 || n === nodes.length - 1
+
+export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showGaps }: Props) {
+  const { size, shapes } = ed
+  const strokeWidth = ed.variant.strokeWidth
+  const svgRef = useRef<SVGSVGElement>(null)
+  const drag = useRef<Drag | null>(null)
+  const [px, setPx] = useState(600)
+  const [marquee, setMarquee] = useState<Box | null>(null)
+  const [magnet, setMagnet] = useState<Pt | null>(null)
+  const [centered, setCentered] = useState({ x: false, y: false })
+  const [hover, setHover] = useState<Pt | null>(null)
+  const [pen, setPen] = useState<{ shape: string; c: number } | null>(null)
+
+  const margin = size / 8
+  const extent = size + margin * 2
+  const u = extent / px // icon units per screen pixel
+
+  useLayoutEffect(() => {
+    const el = svgRef.current!
+    const ro = new ResizeObserver(() => {
+      const r = el.getBoundingClientRect()
+      setPx(Math.max(1, Math.min(r.width, r.height)))
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  const finishPen = () => {
+    if (!pen) return
+    const s = shapes.find((x) => x.id === pen.shape)
+    if (s && s.contours[pen.c]?.nodes.length < 2) {
+      ed.editShapes((all) => all.filter((x) => x.id !== pen.shape), true)
+      setSel(EMPTY)
+    }
+    setPen(null)
+    setHover(null)
+  }
+
+  useEffect(() => {
+    if (tool !== 'pen') finishPen()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tool, size, ed.icon.id])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (pen && (e.key === 'Escape' || e.key === 'Enter')) finishPen()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  const toPt = (e: { clientX: number; clientY: number }): Pt => {
+    const m = svgRef.current!.getScreenCTM()!.inverse()
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m)
+    return { x: p.x, y: p.y }
+  }
+
+  const q = (v: number) => (step > 0 ? Math.round(v / step) * step : Math.round(v * 100) / 100)
+  const grid = (p: Pt): Pt => ({ x: q(p.x), y: q(p.y) })
+
+  /** Snap to another point first, because that is how shapes get connected. Then the grid. */
+  const snapPoint = (p: Pt, skip: (h: NodeHit) => boolean): { pt: Pt; hit: NodeHit | null } => {
+    let best: NodeHit | null = null
+    let bestD = 8 * u
+    shapes.forEach((s) =>
+      s.contours.forEach((c, ci) =>
+        c.nodes.forEach((n, ni) => {
+          const h = { shape: s.id, c: ci, n: ni, pt: { x: n.x, y: n.y } }
+          const d = Math.hypot(n.x - p.x, n.y - p.y)
+          if (d < bestD && !skip(h)) {
+            best = h
+            bestD = d
+          }
+        }),
+      ),
+    )
+    const found = best as NodeHit | null
+    return found ? { pt: found.pt, hit: found } : { pt: grid(p), hit: null }
+  }
+
+  const clampIds = (ids: string[]) => ids.filter((id) => shapes.some((s) => s.id === id))
+  const selectedIds = new Set(clampIds(sel.shapes))
+  const selected = shapes.filter((s) => selectedIds.has(s.id))
+  const box = boundsOf(selected)
+
+  const touch = (d: Drag) => {
+    if (!d.moved) {
+      d.moved = true
+      ed.checkpoint()
+    }
+  }
+
+  const penDown = (p: Pt) => {
+    const { pt, hit } = snapPoint(p, () => false)
+    const hitShape = hit && shapes.find((s) => s.id === hit.shape)
+    const hitContour = hit && hitShape ? hitShape.contours[hit.c] : null
+    const openEnd = hit && hitContour && !hitContour.closed && isEnd(hitContour.nodes, hit.n)
+
+    if (pen) {
+      const cur = shapes.find((s) => s.id === pen.shape)!.contours[pen.c]
+      if (hit && hit.shape === pen.shape && hit.c === pen.c) {
+        if (hit.n === cur.nodes.length - 1) return finishPen()
+        if (hit.n === 0 && cur.nodes.length > 2) {
+          ed.editShapes((all) => joinEnds(all, { shape: pen.shape, c: pen.c, atStart: false }, { shape: pen.shape, c: pen.c, atStart: true }))
+          setPen(null)
+          setHover(null)
+          return
+        }
+      } else if (hit && openEnd) {
+        ed.editShapes((all) => joinEnds(all, { shape: pen.shape, c: pen.c, atStart: false }, { shape: hit.shape, c: hit.c, atStart: hit.n === 0 }))
+        setPen(null)
+        setHover(null)
+        return
+      }
+      const n = cur.nodes.length
+      ed.editShapes((all) =>
+        all.map((s) =>
+          s.id !== pen.shape
+            ? s
+            : { ...s, contours: s.contours.map((c, i) => (i === pen.c ? { ...c, nodes: [...c.nodes, { ...pt, r: 0 }] } : c)) },
+        ),
+      )
+      drag.current = { kind: 'penHandle', moved: true, start: pt, shape: pen.shape, c: pen.c, n }
+      return
+    }
+
+    if (hit && openEnd) {
+      // Continue drawing from an existing open end.
+      if (hit.n === 0) {
+        ed.editShapes((all) =>
+          all.map((s) =>
+            s.id !== hit.shape ? s : { ...s, contours: s.contours.map((c, i) => (i === hit.c ? reverseContour(c) : c)) },
+          ),
+        )
+      }
+      setPen({ shape: hit.shape, c: hit.c })
+      setSel({ shapes: [hit.shape], nodes: [] })
+      return
+    }
+
+    const s = makePath(pt)
+    ed.editShapes((all) => [...all, s])
+    setPen({ shape: s.id, c: 0 })
+    setSel({ shapes: [s.id], nodes: [] })
+    drag.current = { kind: 'penHandle', moved: true, start: pt, shape: s.id, c: 0, n: 0 }
+  }
+
+  const onDown = (e: RPE<SVGSVGElement>) => {
+    if (e.button !== 0) return
+    svgRef.current!.setPointerCapture(e.pointerId)
+    const p = toPt(e)
+    const data = (e.target as SVGElement).dataset
+
+    if (tool === 'pen') return penDown(p)
+
+    if (tool === 'rect' || tool === 'ellipse' || tool === 'line') {
+      drag.current = { kind: 'create', moved: false, start: grid(p), orig: shapes, tool, id: '' }
+      return
+    }
+
+    if (data.bbox && box) {
+      drag.current = { kind: 'resize', moved: false, start: p, orig: shapes, ids: selectedIds, box, handle: data.bbox }
+      return
+    }
+
+    if (tool === 'node') {
+      if (data.bez) {
+        const [shape, c, n, which] = data.bez.split(':')
+        drag.current = { kind: 'bez', moved: false, start: p, orig: shapes, key: nodeKey(shape, +c, +n), which: which as 'in' | 'out' }
+        return
+      }
+      if (data.node) {
+        const key = data.node
+        let keys = sel.nodes
+        if (e.shiftKey) keys = keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key]
+        else if (!keys.includes(key)) keys = [key]
+        setSel({ ...sel, nodes: keys })
+        const r = parseKey(key)
+        const n = shapes.find((s) => s.id === r.shape)!.contours[r.c].nodes[r.n]
+        drag.current = { kind: 'nodes', moved: false, start: p, orig: shapes, keys: new Set(keys), grabbed: { x: n.x, y: n.y } }
+        return
+      }
+      if (data.shape) {
+        setSel({ shapes: [data.shape], nodes: [] })
+        return
+      }
+      setSel(EMPTY)
+      drag.current = { kind: 'marquee', moved: false, start: p, additive: false }
+      return
+    }
+
+    if (data.shape) {
+      const id = data.shape
+      let ids = [...selectedIds]
+      if (e.shiftKey) ids = ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]
+      else if (!ids.includes(id)) ids = [id]
+      setSel({ shapes: ids, nodes: [] })
+      const moving = shapes.filter((s) => ids.includes(s.id))
+      drag.current = { kind: 'move', moved: false, start: p, orig: shapes, ids: new Set(ids), box: boundsOf(moving), clearOnClick: false }
+      return
+    }
+
+    if (data.selbody && !e.shiftKey) {
+      drag.current = { kind: 'move', moved: false, start: p, orig: shapes, ids: selectedIds, box, clearOnClick: true }
+      return
+    }
+
+    if (!e.shiftKey) setSel(EMPTY)
+    drag.current = { kind: 'marquee', moved: false, start: p, additive: e.shiftKey }
+  }
+
+  const onMove = (e: RPE<SVGSVGElement>) => {
+    const p = toPt(e)
+    if (tool === 'pen' && pen) setHover(snapPoint(p, () => false).pt)
+    const d = drag.current
+    if (!d) return
+
+    if (d.kind === 'marquee') {
+      d.moved = true
+      setMarquee({
+        x: Math.min(d.start.x, p.x),
+        y: Math.min(d.start.y, p.y),
+        w: Math.abs(p.x - d.start.x),
+        h: Math.abs(p.y - d.start.y),
+      })
+      return
+    }
+
+    if (d.kind === 'move') {
+      const rawX = p.x - d.start.x
+      const rawY = p.y - d.start.y
+      let dx = q(rawX)
+      let dy = q(rawY)
+      const lock = { x: false, y: false }
+      if (centerSnap && d.box && !e.metaKey && !e.ctrlKey) {
+        const pull = CENTER_PULL_PX * u
+        const toX = size / 2 - (d.box.x + d.box.w / 2)
+        const toY = size / 2 - (d.box.y + d.box.h / 2)
+        if (Math.abs(rawX - toX) < pull) {
+          dx = toX
+          lock.x = true
+        }
+        if (Math.abs(rawY - toY) < pull) {
+          dy = toY
+          lock.y = true
+        }
+      }
+      setCentered(lock)
+      if (!d.moved && !dx && !dy) return
+      touch(d)
+      ed.editShapes(() => d.orig.map((s) => (d.ids.has(s.id) ? mapPoints(s, (a) => ({ x: a.x + dx, y: a.y + dy })) : s)), true)
+      return
+    }
+
+    if (d.kind === 'resize') {
+      touch(d)
+      const [hx, hy] = HANDLES[d.handle]
+      const b = d.box
+      const ax = hx < 0 ? b.x + b.w : b.x
+      const ay = hy < 0 ? b.y + b.h : b.y
+      const cx = hx < 0 ? b.x : b.x + b.w
+      const cy = hy < 0 ? b.y : b.y + b.h
+      let sx = hx && cx !== ax ? (q(p.x) - ax) / (cx - ax) : 1
+      let sy = hy && cy !== ay ? (q(p.y) - ay) / (cy - ay) : 1
+      if (e.shiftKey && hx && hy) {
+        const k = Math.max(Math.abs(sx), Math.abs(sy))
+        sx = Math.sign(sx || 1) * k
+        sy = Math.sign(sy || 1) * k
+      }
+      ed.editShapes(
+        () => d.orig.map((s) => (d.ids.has(s.id) ? mapPoints(s, (a) => ({ x: ax + (a.x - ax) * sx, y: ay + (a.y - ay) * sy })) : s)),
+        true,
+      )
+      return
+    }
+
+    if (d.kind === 'nodes') {
+      const target = { x: d.grabbed.x + p.x - d.start.x, y: d.grabbed.y + p.y - d.start.y }
+      const { pt, hit } = snapPoint(target, (h) => d.keys.has(nodeKey(h.shape, h.c, h.n)))
+      const dx = pt.x - d.grabbed.x
+      const dy = pt.y - d.grabbed.y
+      if (!d.moved && !dx && !dy) return
+      touch(d)
+      setMagnet(hit ? pt : null)
+      const mv = (a: Pt) => ({ x: a.x + dx, y: a.y + dy })
+      ed.editShapes(
+        () =>
+          d.orig.map((s) => ({
+            ...s,
+            contours: s.contours.map((c, ci) => ({
+              ...c,
+              nodes: c.nodes.map((n, ni) =>
+                d.keys.has(nodeKey(s.id, ci, ni))
+                  ? { ...n, ...mv(n), in: n.in && mv(n.in), out: n.out && mv(n.out) }
+                  : n,
+              ),
+            })),
+          })),
+        true,
+      )
+      return
+    }
+
+    if (d.kind === 'bez') {
+      touch(d)
+      const r = parseKey(d.key)
+      const pt = grid(p)
+      ed.editShapes(
+        () =>
+          d.orig.map((s) =>
+            s.id !== r.shape
+              ? s
+              : {
+                  ...s,
+                  contours: s.contours.map((c, ci) =>
+                    ci !== r.c
+                      ? c
+                      : {
+                          ...c,
+                          nodes: c.nodes.map((n, ni) => {
+                            if (ni !== r.n) return n
+                            const other = d.which === 'in' ? 'out' : 'in'
+                            const mirror = e.altKey || !n[other] ? n[other] : { x: 2 * n.x - pt.x, y: 2 * n.y - pt.y }
+                            return { ...n, [d.which]: pt, [other]: mirror }
+                          }),
+                        },
+                  ),
+                },
+          ),
+        true,
+      )
+      return
+    }
+
+    if (d.kind === 'penHandle') {
+      if (Math.hypot(p.x - d.start.x, p.y - d.start.y) < 4 * u) return
+      const a = d.start
+      ed.editShapes(
+        (all) =>
+          all.map((s) =>
+            s.id !== d.shape
+              ? s
+              : {
+                  ...s,
+                  contours: s.contours.map((c, ci) =>
+                    ci !== d.c
+                      ? c
+                      : {
+                          ...c,
+                          nodes: c.nodes.map((n, ni) =>
+                            ni === d.n ? { ...n, out: grid(p), in: d.n === 0 ? undefined : { x: 2 * a.x - q(p.x), y: 2 * a.y - q(p.y) } } : n,
+                          ),
+                        },
+                  ),
+                },
+          ),
+        true,
+      )
+      return
+    }
+
+    if (d.kind === 'create') {
+      const end = grid(p)
+      if (end.x === d.start.x && end.y === d.start.y && !d.moved) return
+      touch(d)
+      let w = end.x - d.start.x
+      let h = end.y - d.start.y
+      if (e.shiftKey && d.tool !== 'line') {
+        const k = Math.max(Math.abs(w), Math.abs(h))
+        w = Math.sign(w || 1) * k
+        h = Math.sign(h || 1) * k
+      }
+      if (e.shiftKey && d.tool === 'line') {
+        if (Math.abs(w) > Math.abs(h) * 2) h = 0
+        else if (Math.abs(h) > Math.abs(w) * 2) w = 0
+        else h = Math.sign(h || 1) * Math.abs(w)
+      }
+      const rect: Box = { x: Math.min(d.start.x, d.start.x + w), y: Math.min(d.start.y, d.start.y + h), w: Math.abs(w), h: Math.abs(h) }
+      const made =
+        d.tool === 'rect'
+          ? makeRect(rect)
+          : d.tool === 'ellipse'
+            ? makeEllipse(rect)
+            : makeLine(d.start, { x: d.start.x + w, y: d.start.y + h })
+      if (d.id) made.id = d.id
+      else d.id = made.id
+      ed.editShapes(() => [...d.orig, made], true)
+    }
+  }
+
+  const onUp = (e: RPE<SVGSVGElement>) => {
+    const d = drag.current
+    drag.current = null
+    setMagnet(null)
+    setCentered({ x: false, y: false })
+    svgRef.current?.releasePointerCapture?.(e.pointerId)
+    if (!d) return
+    if (d.kind === 'move' && d.clearOnClick && !d.moved) setSel(EMPTY)
+    if (d.kind === 'marquee' && d.moved && marquee) {
+      const inside = (b: Box) =>
+        b.x <= marquee.x + marquee.w && b.x + b.w >= marquee.x && b.y <= marquee.y + marquee.h && b.y + b.h >= marquee.y
+      if (tool === 'node') {
+        const nodes: string[] = []
+        const ids = new Set<string>()
+        shapes.forEach((s) =>
+          s.contours.forEach((c, ci) =>
+            c.nodes.forEach((n, ni) => {
+              if (inside({ x: n.x, y: n.y, w: 0, h: 0 })) {
+                nodes.push(nodeKey(s.id, ci, ni))
+                ids.add(s.id)
+              }
+            }),
+          ),
+        )
+        setSel({ shapes: [...ids], nodes })
+      } else {
+        const hits = shapes.filter((s) => {
+          const b = boundsOf([s])
+          return b && inside(b)
+        })
+        const ids = hits.map((s) => s.id)
+        setSel({ shapes: d.additive ? [...new Set([...selectedIds, ...ids])] : ids, nodes: [] })
+      }
+    }
+    setMarquee(null)
+    if (d.kind === 'create' && d.id) {
+      setSel({ shapes: [d.id], nodes: [] })
+      setTool('select')
+    }
+  }
+
+  const onDouble = (e: React.MouseEvent<SVGSVGElement>) => {
+    // Pointer capture retargets the event, so look up what is really under the cursor.
+    const el = document.elementFromPoint(e.clientX, e.clientY) as SVGElement | null
+    const data = el?.dataset ?? {}
+    if (tool === 'select' && data.shape) {
+      setSel({ shapes: [data.shape], nodes: [] })
+      setTool('node')
+      return
+    }
+    if (tool !== 'node') return
+    if (data.node) {
+      const r = parseKey(data.node)
+      ed.editShapes((all) =>
+        all.map((s) =>
+          s.id !== r.shape ? s : { ...s, contours: s.contours.map((c, i) => (i === r.c ? toggleSmooth(c, r.n) : c)) },
+        ),
+      )
+      return
+    }
+    if (data.shape) {
+      const s = shapes.find((x) => x.id === data.shape)
+      const hit = s && nearestOnShape(s, toPt(e))
+      if (!s || !hit) return
+      ed.editShapes((all) =>
+        all.map((x) =>
+          x.id !== s.id ? x : { ...x, contours: x.contours.map((c, i) => (i === hit.c ? insertNode(c, hit.seg, hit.t) : c)) },
+        ),
+      )
+      setSel({ shapes: [s.id], nodes: [] })
+    }
+  }
+
+  const lines = []
+  for (let i = 0; i <= size; i++) {
+    const major = i % (size >= 32 ? 8 : 4) === 0
+    const cls = major ? 'grid-major' : 'grid-minor'
+    lines.push(<line key={`v${i}`} className={cls} x1={i} y1={0} x2={i} y2={size} />)
+    lines.push(<line key={`h${i}`} className={cls} x1={0} y1={i} x2={size} y2={i} />)
+  }
+
+  const penContour = pen && shapes.find((s) => s.id === pen.shape)?.contours[pen.c]
+  const penLast = penContour && penContour.nodes[penContour.nodes.length - 1]
+  const nodeR = 4.5 * u
+  const inkPad = (s: Shape) => (s.stroke ? strokeWidth / 2 : 0)
+  const gaps =
+    tool === 'select' && showGaps && box
+      ? measureGaps(
+          box,
+          Math.max(...selected.map(inkPad)),
+          shapes
+            .filter((s) => !selectedIds.has(s.id))
+            .flatMap((s) => {
+              const b = boundsOf([s])
+              return b ? [{ box: b, pad: inkPad(s) }] : []
+            }),
+          size,
+        )
+      : []
+  const crop = margin * 0.55
+  const corners: [number, number, number, number][] = [
+    [0, 0, -1, -1], [size, 0, 1, -1], [size, size, 1, 1], [0, size, -1, 1],
+  ]
+
+  return (
+    <div className="sheet">
+      <svg
+        ref={svgRef}
+        className={`board tool-${tool}`}
+        viewBox={`${-margin} ${-margin} ${extent} ${extent}`}
+        role="application"
+        aria-label={`Drawing area for the ${size} pixel version`}
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+        onPointerCancel={onUp}
+        onDoubleClick={onDouble}
+      >
+        <rect className="paper" width={size} height={size} />
+        {lines}
+        {corners.map(([x, y, a, b]) => (
+          <path key={`${x}${y}`} className="crop" d={`M${x + (a * margin) / 6} ${y}h${a * crop}M${x} ${y + (b * margin) / 6}v${b * crop}`} />
+        ))}
+
+        {shapes.map((s) => (
+          <path
+            key={s.id}
+            className="ink"
+            d={shapeD(s)}
+            fill={s.fill ? 'currentColor' : 'none'}
+            fillRule="evenodd"
+            stroke={s.stroke ? 'currentColor' : 'none'}
+            strokeWidth={strokeWidth}
+          />
+        ))}
+        {tool === 'select' && box && (
+          <rect data-selbody="1" className="selbody" x={box.x} y={box.y} width={box.w} height={box.h} />
+        )}
+        {shapes.map((s) => (
+          <path
+            key={s.id}
+            data-shape={s.id}
+            className="hit"
+            d={shapeD(s)}
+            fill="none"
+            strokeWidth={Math.max(strokeWidth, 12 * u)}
+            pointerEvents={s.fill ? 'all' : 'stroke'}
+          />
+        ))}
+
+        {selected.map((s) => (
+          <path key={s.id} className="outline" d={shapeD(s)} />
+        ))}
+
+        {centered.x && <line className="center-guide" x1={size / 2} y1={0} x2={size / 2} y2={size} />}
+        {centered.y && <line className="center-guide" x1={0} y1={size / 2} x2={size} y2={size / 2} />}
+
+        {gaps.map((g) => {
+          const mid = (g.from + g.to) / 2
+          const [x1, y1, x2, y2, lx, ly] =
+            g.axis === 'x' ? [g.from, g.at, g.to, g.at, mid, g.at] : [g.at, g.from, g.at, g.to, g.at, mid]
+          return (
+            <g key={`${g.axis}${g.from}${g.to}`} className="gap">
+              <line className={g.wall ? 'gap-line wall' : 'gap-line'} x1={x1} y1={y1} x2={x2} y2={y2} />
+              <text className="gap-label" x={lx} y={ly} fontSize={11 * u} strokeWidth={3 * u}>
+                {Math.round((g.to - g.from) * 100) / 100}
+              </text>
+            </g>
+          )
+        })}
+
+        {tool === 'select' && box && (
+          <g>
+            <rect className="selbox" x={box.x} y={box.y} width={box.w} height={box.h} />
+            {Object.entries(HANDLES).map(([name, [hx, hy]]) => {
+              const x = box.x + ((hx + 1) / 2) * box.w
+              const y = box.y + ((hy + 1) / 2) * box.h
+              const s = 8 * u
+              return <rect key={name} data-bbox={name} className={`grip grip-${name}`} x={x - s / 2} y={y - s / 2} width={s} height={s} />
+            })}
+          </g>
+        )}
+
+        {tool !== 'select' &&
+          selected.map((s) =>
+            s.contours.map((c, ci) =>
+              c.nodes.map((n, ni) => {
+                const key = nodeKey(s.id, ci, ni)
+                const on = sel.nodes.includes(key)
+                return (
+                  <g key={key}>
+                    {on &&
+                      (['in', 'out'] as const).map((w) =>
+                        n[w] ? (
+                          <g key={w}>
+                            <line className="bez-arm" x1={n.x} y1={n.y} x2={n[w]!.x} y2={n[w]!.y} />
+                            <circle data-bez={`${key}:${w}`} className="bez" cx={n[w]!.x} cy={n[w]!.y} r={nodeR * 0.8} />
+                          </g>
+                        ) : null,
+                      )}
+                    <rect
+                      data-node={key}
+                      className={on ? 'node on' : 'node'}
+                      x={n.x - nodeR}
+                      y={n.y - nodeR}
+                      width={nodeR * 2}
+                      height={nodeR * 2}
+                    />
+                  </g>
+                )
+              }),
+            ),
+          )}
+
+        {penLast && hover && <line className="rubber" x1={penLast.x} y1={penLast.y} x2={hover.x} y2={hover.y} />}
+        {magnet && <circle className="magnet" cx={magnet.x} cy={magnet.y} r={9 * u} />}
+        {marquee && <rect className="marquee" x={marquee.x} y={marquee.y} width={marquee.w} height={marquee.h} />}
+      </svg>
+      {shapes.length === 0 && (
+        <p className="empty">Drag with Rectangle, Ellipse or Line to start the {size} px version.</p>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,179 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { defaultStroke, newIcon, shapesFor, type Icon, type Library, type Shape } from './model'
+
+const KEY = 'icon-legend.library.v1'
+
+function load(): Library {
+  try {
+    const raw = localStorage.getItem(KEY)
+    if (raw) {
+      const lib = JSON.parse(raw) as Library
+      if (lib.icons?.length) return lib
+    }
+  } catch {
+    /* fall through to a fresh library */
+  }
+  return { icons: [newIcon()] }
+}
+
+export function useEditor() {
+  const [library, setLibrary] = useState<Library>(load)
+  const [activeId, setActiveId] = useState(library.icons[0].id)
+  const [requestedSize, setSize] = useState(24)
+  const libRef = useRef(library)
+  const past = useRef<Library[]>([])
+  const future = useRef<Library[]>([])
+
+  const icon = library.icons.find((i) => i.id === activeId) ?? library.icons[0]
+  const size = icon.variants[requestedSize] ? requestedSize : icon.source
+  const iconId = icon.id
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try {
+        localStorage.setItem(KEY, JSON.stringify(library))
+      } catch {
+        /* storage full or blocked: the session keeps working */
+      }
+    }, 200)
+    return () => clearTimeout(t)
+  }, [library])
+
+  const commit = useCallback((next: Library) => {
+    libRef.current = next
+    setLibrary(next)
+  }, [])
+
+  const checkpoint = useCallback(() => {
+    past.current.push(libRef.current)
+    if (past.current.length > 200) past.current.shift()
+    future.current = []
+  }, [])
+
+  const update = useCallback(
+    (fn: (l: Library) => Library, transient = false) => {
+      if (!transient) checkpoint()
+      commit(fn(libRef.current))
+    },
+    [checkpoint, commit],
+  )
+
+  const undo = useCallback(() => {
+    const prev = past.current.pop()
+    if (!prev) return
+    future.current.push(libRef.current)
+    commit(prev)
+  }, [commit])
+
+  const redo = useCallback(() => {
+    const next = future.current.pop()
+    if (!next) return
+    past.current.push(libRef.current)
+    commit(next)
+  }, [commit])
+
+  const editIcon = useCallback(
+    (fn: (i: Icon) => Icon, transient = false) => {
+      update((l) => ({ icons: l.icons.map((i) => (i.id === iconId ? fn(i) : i)) }), transient)
+    },
+    [update, iconId],
+  )
+
+  const editShapes = useCallback(
+    (fn: (s: Shape[]) => Shape[], transient = false) => {
+      editIcon(
+        (i) => ({
+          ...i,
+          variants: { ...i.variants, [size]: { ...i.variants[size], shapes: fn(shapesFor(i, size)) } },
+        }),
+        transient,
+      )
+    },
+    [editIcon, size],
+  )
+
+  const setStroke = useCallback(
+    (w: number, transient = false) => {
+      editIcon((i) => ({ ...i, variants: { ...i.variants, [size]: { ...i.variants[size], strokeWidth: w } } }), transient)
+    },
+    [editIcon, size],
+  )
+
+  const followSource = useCallback(() => {
+    editIcon((i) => ({ ...i, variants: { ...i.variants, [size]: { ...i.variants[size], shapes: null } } }))
+  }, [editIcon, size])
+
+  const detach = useCallback(() => editShapes((s) => s), [editShapes])
+
+  const useAsSource = useCallback(() => {
+    editIcon((i) => ({
+      ...i,
+      source: size,
+      variants: { ...i.variants, [size]: { ...i.variants[size], shapes: shapesFor(i, size) } },
+    }))
+  }, [editIcon, size])
+
+  const addSize = useCallback(
+    (s: number) => {
+      editIcon((i) => (i.variants[s] ? i : { ...i, variants: { ...i.variants, [s]: { strokeWidth: defaultStroke(s), shapes: null } } }))
+      setSize(s)
+    },
+    [editIcon],
+  )
+
+  const removeSize = useCallback(
+    (s: number) => {
+      editIcon((i) => {
+        if (s === i.source) return i
+        const variants = { ...i.variants }
+        delete variants[s]
+        return { ...i, variants }
+      })
+    },
+    [editIcon],
+  )
+
+  const rename = useCallback((name: string) => editIcon((i) => ({ ...i, name }), true), [editIcon])
+
+  const addIcon = useCallback(() => {
+    const icon = newIcon(`Untitled ${libRef.current.icons.length + 1}`)
+    update((l) => ({ icons: [...l.icons, icon] }))
+    setActiveId(icon.id)
+    setSize(24)
+  }, [update])
+
+  const removeIcon = useCallback(
+    (id: string) => {
+      update((l) => {
+        const icons = l.icons.filter((i) => i.id !== id)
+        return { icons: icons.length ? icons : [newIcon()] }
+      })
+    },
+    [update],
+  )
+
+  return {
+    library,
+    icon,
+    size,
+    shapes: shapesFor(icon, size),
+    variant: icon.variants[size],
+    setActiveId,
+    setSize,
+    checkpoint,
+    undo,
+    redo,
+    editShapes,
+    setStroke,
+    followSource,
+    detach,
+    useAsSource,
+    addSize,
+    removeSize,
+    rename,
+    addIcon,
+    removeIcon,
+  }
+}
+
+export type Editor = ReturnType<typeof useEditor>
