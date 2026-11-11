@@ -305,6 +305,71 @@ export function makeEllipse(b: Box): Shape {
   ])
 }
 
+/** Stretch points so their bounds fill the box exactly. */
+function fitTo(pts: Pt[], b: Box): Pt[] {
+  const xs = pts.map((p) => p.x)
+  const ys = pts.map((p) => p.y)
+  const x0 = Math.min(...xs)
+  const y0 = Math.min(...ys)
+  const w = Math.max(...xs) - x0 || 1
+  const h = Math.max(...ys) - y0 || 1
+  const r = (v: number) => Math.round(v * 1000) / 1000
+  return pts.map((p) => ({ x: r(b.x + ((p.x - x0) / w) * b.w), y: r(b.y + ((p.y - y0) / h) * b.h) }))
+}
+
+/**
+ * A regular polygon with a point at the top, stretched to fill the box: 3 sides is a
+ * triangle, 4 a diamond, 6 a hexagon. `inner` turns it into a star with that inner radius.
+ */
+export function makePolygon(b: Box, sides: number, inner?: number): Shape {
+  const n = Math.max(3, Math.round(sides))
+  const count = inner ? n * 2 : n
+  const pts = Array.from({ length: count }, (_, i) => {
+    const a = -Math.PI / 2 + (i * 2 * Math.PI) / count
+    const k = inner && i % 2 ? inner : 1
+    return { x: Math.cos(a) * k, y: Math.sin(a) * k }
+  })
+  return shape([{ closed: true, nodes: fitTo(pts, b).map((p) => ({ ...p, r: 0 })) }])
+}
+
+/** Inner radius that gives a classic star: straight lines from point to point. */
+export const starInner = (points: number) => (points <= 4 ? 0.42 : Math.cos(Math.PI / points * 2) / Math.cos(Math.PI / points))
+
+/* ---------- Transforms ---------- */
+
+export function rotateShapes(shapes: Shape[], c: Pt, deg: number): Shape[] {
+  const a = (deg * Math.PI) / 180
+  const cos = Math.cos(a)
+  const sin = Math.sin(a)
+  const r = (v: number) => Math.round(v * 1000) / 1000
+  return shapes.map((s) =>
+    mapPoints(s, (p) => ({ x: r(c.x + (p.x - c.x) * cos - (p.y - c.y) * sin), y: r(c.y + (p.x - c.x) * sin + (p.y - c.y) * cos) })),
+  )
+}
+
+export function flipShapes(shapes: Shape[], c: Pt, axis: 'x' | 'y'): Shape[] {
+  return shapes.map((s) => mapPoints(s, (p) => (axis === 'x' ? { x: 2 * c.x - p.x, y: p.y } : { x: p.x, y: 2 * c.y - p.y })))
+}
+
+/** Slant sideways by an angle, keeping the middle row still: a rectangle becomes a parallelogram. */
+export function skewShapes(shapes: Shape[], c: Pt, deg: number): Shape[] {
+  const t = Math.tan((deg * Math.PI) / 180)
+  const r = (v: number) => Math.round(v * 1000) / 1000
+  return shapes.map((s) => mapPoints(s, (p) => ({ x: r(p.x - (p.y - c.y) * t), y: p.y })))
+}
+
+/**
+ * Move a four-point outline's corners to the middle of each side of its bounds, so a
+ * rectangle becomes a rhombus that fills the same box.
+ */
+export function toDiamond(s: Shape): Shape | null {
+  if (s.contours.length !== 1 || !s.contours[0].closed || s.contours[0].nodes.length !== 4) return null
+  const b = boundsOf([s])!
+  const made = makePolygon(b, 4)
+  const r = s.contours[0].nodes[0].r
+  return { ...s, contours: [{ closed: true, nodes: made.contours[0].nodes.map((n) => ({ ...n, r })) }] }
+}
+
 export function makeLine(a: Pt, b: Pt): Shape {
   return shape([{ closed: false, nodes: [{ ...a, r: 0 }, { ...b, r: 0 }] }])
 }

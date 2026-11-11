@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { bridge, combine, type BooleanOp } from './boolean'
 import { EMPTY, parseKey, type Selection } from './Canvas'
-import { boundsOf, joinEnds, mapPoints, snapShapes, type EndRef } from './geometry'
+import { boundsOf, flipShapes, joinEnds, mapPoints, rotateShapes, skewShapes, snapShapes, toDiamond, type EndRef } from './geometry'
 import type { Shape } from './model'
 import type { Editor } from './store'
 
@@ -202,6 +202,15 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll }: Props) {
   const setPaint = (key: 'fill' | 'stroke', on: boolean) =>
     ed.editShapes((all) => all.map((s) => (sel.shapes.includes(s.id) ? { ...s, [key]: on } : s)))
 
+  /** Apply a transform to the selected shapes around the centre of the selection. */
+  const transform = (fn: (shapes: Shape[], c: { x: number; y: number }) => Shape[]) => {
+    if (!box) return
+    const c = { x: box.x + box.w / 2, y: box.y + box.h / 2 }
+    const done = new Map(fn(selected, c).map((s) => [s.id, s]))
+    ed.editShapes((all) => all.map((s) => done.get(s.id) ?? s))
+  }
+  const diamondable = selected.length > 0 && selected.every((s) => toDiamond(s))
+
   const hasOpen = selected.some((s) => s.contours.some((c) => !c.closed))
   const canCombine = selected.length >= 2 && !hasOpen
   const canConnect = findEnds(shapes, sel) !== null
@@ -302,6 +311,33 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll }: Props) {
                 Fill
               </label>
             </div>
+          </section>
+
+          <section>
+            <h2>Transform</h2>
+            <div className="row">
+              {[-90, -45, 45, 90].map((deg) => (
+                <button key={deg} title={`Rotate ${Math.abs(deg)}° ${deg < 0 ? 'left' : 'right'}`} onClick={() => transform((sh, c) => rotateShapes(sh, c, deg))}>
+                  {deg < 0 ? '↺' : '↻'} {Math.abs(deg)}°
+                </button>
+              ))}
+            </div>
+            <div className="row">
+              <button title="Flip left to right" onClick={() => transform((sh, c) => flipShapes(sh, c, 'x'))}>Flip ↔</button>
+              <button title="Flip top to bottom" onClick={() => transform((sh, c) => flipShapes(sh, c, 'y'))}>Flip ↕</button>
+              <button title="Slant the top to the left by 15°" onClick={() => transform((sh, c) => skewShapes(sh, c, -15))}>Slant ⟍</button>
+              <button title="Slant the top to the right by 15°" onClick={() => transform((sh, c) => skewShapes(sh, c, 15))}>Slant ⟋</button>
+            </div>
+            <div className="row">
+              <button
+                disabled={!diamondable}
+                title="Move each corner to the middle of a side, so a rectangle becomes a rhombus filling the same box"
+                onClick={() => transform((sh) => sh.map((s) => toDiamond(s) ?? s))}
+              >
+                Make diamond
+              </button>
+            </div>
+            <p className="status">Or drag the round handle above the selection to rotate. Shift turns in 15° steps.</p>
           </section>
 
           <section>

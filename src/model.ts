@@ -10,21 +10,29 @@ export type Variant = { strokeWidth: number; shapes: Shape[] | null }
 export type Icon = { id: string; name: string; source: number; variants: Record<number, Variant> }
 export type Library = { icons: Icon[] }
 
-export const DEFAULT_SIZES = [16, 20, 24, 32, 48]
+/**
+ * Two masters cover every size the app draws: 16 is scaled for 9–19 pt and
+ * 24 for 20–30 pt, so neither is stretched by much more than 25%.
+ */
+export const DEFAULT_SIZES = [16, 24]
+export const DEFAULT_SOURCE = 16
 
 export const uid = () => Math.random().toString(36).slice(2, 10)
 
-/** Larger icons get a heavier stroke: 16 -> 1.25, 24 -> 1.75, 48 -> 3. */
+/**
+ * Larger icons get a heavier stroke, but proportionally lighter so they don't look
+ * bold: 16 -> 1.5 (9.4%), 24 -> 2 (8.3%), 48 -> 3.5.
+ */
 export function defaultStroke(size: number): number {
-  const raw = 1.25 + (size - 16) * 0.0547
+  const raw = 1.5 + (size - 16) * 0.0625
   return Math.max(0.25, Math.round(raw * 4) / 4)
 }
 
 export function newIcon(name = 'Untitled'): Icon {
   const variants: Record<number, Variant> = {}
   for (const s of DEFAULT_SIZES) variants[s] = { strokeWidth: defaultStroke(s), shapes: null }
-  variants[24].shapes = []
-  return { id: uid(), name, source: 24, variants }
+  variants[DEFAULT_SOURCE].shapes = []
+  return { id: uid(), name, source: DEFAULT_SOURCE, variants }
 }
 
 export function sizesOf(icon: Icon): number[] {

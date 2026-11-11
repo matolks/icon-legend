@@ -8,20 +8,25 @@ import {
   makeEllipse,
   makeLine,
   makePath,
+  makePolygon,
   makeRect,
   mapPoints,
   measureGaps,
   nearestOnShape,
   pointOnShape,
   reverseContour,
+  rotateShapes,
   shapeD,
+  starInner,
   toggleSmooth,
   type Box,
 } from './geometry'
 import type { PathNode, Pt, Shape } from './model'
 import type { Editor } from './store'
 
-export type Tool = 'select' | 'node' | 'rect' | 'ellipse' | 'line' | 'pen'
+export type Tool = 'select' | 'node' | 'rect' | 'ellipse' | 'triangle' | 'diamond' | 'polygon' | 'star' | 'line' | 'pen'
+type BoxTool = 'rect' | 'ellipse' | 'triangle' | 'diamond' | 'polygon' | 'star'
+const BOX_TOOLS: Tool[] = ['rect', 'ellipse', 'triangle', 'diamond', 'polygon', 'star']
 export type Selection = { shapes: string[]; nodes: string[] }
 export const EMPTY: Selection = { shapes: [], nodes: [] }
 
@@ -42,7 +47,8 @@ type Drag = { moved: boolean; start: Pt } & (
   | { kind: 'marquee'; additive: boolean }
   | { kind: 'nodes'; orig: Shape[]; keys: Set<string>; grabbed: Pt }
   | { kind: 'bez'; orig: Shape[]; key: string; which: 'in' | 'out' }
-  | { kind: 'create'; orig: Shape[]; tool: 'rect' | 'ellipse' | 'line'; id: string }
+  | { kind: 'create'; orig: Shape[]; tool: BoxTool | 'line'; id: string }
+  | { kind: 'rotate'; orig: Shape[]; ids: Set<string>; center: Pt; a0: number }
   | { kind: 'penHandle'; shape: string; c: number; n: number }
   | { kind: 'bend'; orig: Shape[]; shape: string; c: number; seg: number; t: number }
 )
@@ -56,14 +62,17 @@ type Props = {
   step: number
   centerSnap: boolean
   showGaps: boolean
+  /** Sides for the polygon tool and points for the star tool. */
+  sides: { polygon: number; star: number }
 }
 
 const CENTER_PULL_PX = 5
 const SQUARE_PULL_PX = 6
+const ANGLE_PULL_DEG = 3
 
 const isEnd = (nodes: PathNode[], n: number) => n === 0 || n === nodes.length - 1
 
-export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showGaps }: Props) {
+export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showGaps, sides }: Props) {
   const { size, shapes } = ed
   const strokeWidth = ed.variant.strokeWidth
   const svgRef = useRef<SVGSVGElement>(null)
@@ -73,6 +82,7 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
   const [magnet, setMagnet] = useState<Pt | null>(null)
   const [centered, setCentered] = useState({ x: false, y: false })
   const [even, setEven] = useState<{ at: Pt; label: string } | null>(null)
+  const [turn, setTurn] = useState<{ at: Pt; deg: number } | null>(null)
   const [hover, setHover] = useState<Pt | null>(null)
   const [pen, setPen] = useState<{ shape: string; c: number } | null>(null)
 
@@ -251,9 +261,15 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
 
     if (tool === 'pen') return penDown(p)
 
-    if (tool === 'rect' || tool === 'ellipse' || tool === 'line') {
+    if (BOX_TOOLS.includes(tool) || tool === 'line') {
       const start = tool === 'line' ? snapPoint(p, () => false).pt : grid(p)
-      drag.current = { kind: 'create', moved: false, start, orig: shapes, tool, id: '' }
+      drag.current = { kind: 'create', moved: false, start, orig: shapes, tool: tool as BoxTool | 'line', id: '' }
+      return
+    }
+
+    if (data.rotate && box) {
+      const center = { x: box.x + box.w / 2, y: box.y + box.h / 2 }
+      drag.current = { kind: 'rotate', moved: false, start: p, orig: shapes, ids: selectedIds, center, a0: Math.atan2(p.y - center.y, p.x - center.x) }
       return
     }
 
@@ -374,6 +390,23 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
       if (!d.moved && !dx && !dy) return
       touch(d)
       ed.editShapes(() => d.orig.map((s) => (d.ids.has(s.id) ? mapPoints(s, (a) => ({ x: a.x + dx, y: a.y + dy })) : s)), true)
+      return
+    }
+
+    if (d.kind === 'rotate') {
+      let deg = ((Math.atan2(p.y - d.center.y, p.x - d.center.x) - d.a0) * 180) / Math.PI
+      deg = ((deg + 540) % 360) - 180
+      if (e.shiftKey) deg = Math.round(deg / 15) * 15
+      else {
+        const near45 = Math.round(deg / 45) * 45
+        deg = Math.abs(deg - near45) < ANGLE_PULL_DEG ? near45 : Math.round(deg)
+      }
+      if (!d.moved && !deg) return
+      touch(d)
+      setTurn({ at: p, deg })
+      const moving = d.orig.filter((s) => d.ids.has(s.id))
+      const turned = new Map(rotateShapes(moving, d.center, deg).map((s) => [s.id, s]))
+      ed.editShapes(() => d.orig.map((s) => turned.get(s.id) ?? s), true)
       return
     }
 
@@ -517,7 +550,8 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
         const [ew, eh, locked] = evenUp(w, h, e.shiftKey || e.metaKey || e.ctrlKey)
         w = ew
         h = eh
-        setEven(locked ? { at: { x: d.start.x + w, y: d.start.y + h }, label: d.tool === 'ellipse' ? 'Circle' : 'Square' } : null)
+        const evenLabel = d.tool === 'ellipse' ? 'Circle' : d.tool === 'rect' ? 'Square' : 'W = H'
+        setEven(locked ? { at: { x: d.start.x + w, y: d.start.y + h }, label: evenLabel } : null)
       }
       if (d.tool === 'line' && !e.shiftKey) {
         const snapped = snapPoint(p, (hh) => hh.shape === d.id, (id) => id === d.id)
@@ -539,7 +573,15 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
           ? makeRect(rect)
           : d.tool === 'ellipse'
             ? makeEllipse(rect)
-            : makeLine(d.start, { x: d.start.x + w, y: d.start.y + h })
+            : d.tool === 'triangle'
+              ? makePolygon(rect, 3)
+              : d.tool === 'diamond'
+                ? makePolygon(rect, 4)
+                : d.tool === 'polygon'
+                  ? makePolygon(rect, sides.polygon)
+                  : d.tool === 'star'
+                    ? makePolygon(rect, sides.star, starInner(sides.star))
+                    : makeLine(d.start, { x: d.start.x + w, y: d.start.y + h })
       if (d.id) made.id = d.id
       else d.id = made.id
       ed.editShapes(() => [...d.orig, made], true)
@@ -551,6 +593,7 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
     drag.current = null
     setMagnet(null)
     setEven(null)
+    setTurn(null)
     setCentered({ x: false, y: false })
     svgRef.current?.releasePointerCapture?.(e.pointerId)
     if (!d) return
@@ -727,6 +770,10 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
               const s = 8 * u
               return <rect key={name} data-bbox={name} className={`grip grip-${name}`} x={x - s / 2} y={y - s / 2} width={s} height={s} />
             })}
+            <line className="rotate-arm" x1={box.x + box.w / 2} y1={box.y} x2={box.x + box.w / 2} y2={box.y - 22 * u} />
+            <circle data-rotate="1" className="rotate-knob" cx={box.x + box.w / 2} cy={box.y - 22 * u} r={5 * u}>
+              <title>Drag to rotate. Hold Shift for 15° steps.</title>
+            </circle>
           </g>
         )}
 
@@ -768,10 +815,15 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
             {even.label}
           </text>
         )}
+        {turn && (
+          <text className="gap-label" x={turn.at.x + 14 * u} y={turn.at.y + 14 * u} fontSize={11 * u} strokeWidth={3 * u}>
+            {turn.deg}°
+          </text>
+        )}
         {marquee && <rect className="marquee" x={marquee.x} y={marquee.y} width={marquee.w} height={marquee.h} />}
       </svg>
       {shapes.length === 0 && (
-        <p className="empty">Drag with Rectangle, Ellipse or Line to start the {size} px version.</p>
+        <p className="empty">Drag with a shape tool or Line to start the {size} px version.</p>
       )}
     </div>
   )

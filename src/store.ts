@@ -19,7 +19,7 @@ function load(): Library {
 export function useEditor() {
   const [library, setLibrary] = useState<Library>(load)
   const [activeId, setActiveId] = useState(library.icons[0].id)
-  const [requestedSize, setSize] = useState(24)
+  const [requestedSize, setSize] = useState(() => library.icons[0].source)
   const libRef = useRef(library)
   const past = useRef<Library[]>([])
   const future = useRef<Library[]>([])
@@ -139,7 +139,7 @@ export function useEditor() {
     const icon = newIcon(`Untitled ${libRef.current.icons.length + 1}`)
     update((l) => ({ icons: [...l.icons, icon] }))
     setActiveId(icon.id)
-    setSize(24)
+    setSize(icon.source)
   }, [update])
 
   const removeIcon = useCallback(

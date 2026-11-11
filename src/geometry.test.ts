@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { bakeContour, bendSegment, boundsOf, contourD, joinEnds, makeLine, makeRect, measureGaps, nearestOnShape } from './geometry'
+import {
+  bakeContour,
+  bendSegment,
+  boundsOf,
+  contourD,
+  flipShapes,
+  joinEnds,
+  makeLine,
+  makePolygon,
+  makeRect,
+  measureGaps,
+  nearestOnShape,
+  rotateShapes,
+  skewShapes,
+  starInner,
+  toDiamond,
+} from './geometry'
 import { defaultStroke, newIcon, shapesFor } from './model'
 
 describe('corner rounding', () => {
@@ -82,23 +98,30 @@ describe('measuring spacing', () => {
 })
 
 describe('sizes', () => {
-  it('gives larger sizes a heavier stroke', () => {
-    expect([16, 20, 24, 32, 48].map(defaultStroke)).toEqual([1.25, 1.5, 1.75, 2.25, 3])
+  it('starts new icons with a 16 source and a 24 that follows it', () => {
+    const icon = newIcon()
+    expect(icon.source).toBe(16)
+    expect(Object.keys(icon.variants)).toEqual(['16', '24'])
+    expect(icon.variants[24].shapes).toBeNull()
+  })
+
+  it('gives larger sizes a heavier but proportionally lighter stroke', () => {
+    expect([16, 24, 32, 48].map(defaultStroke)).toEqual([1.5, 2, 2.5, 3.5])
   })
 
   it('scales geometry and corner radius from the source size', () => {
     const icon = newIcon()
-    icon.variants[24].shapes = [makeRect({ x: 2, y: 2, w: 20, h: 20 }, 4)]
-    const s = shapesFor(icon, 48)
-    expect(boundsOf(s)).toEqual({ x: 4, y: 4, w: 40, h: 40 })
-    expect(s[0].contours[0].nodes[0].r).toBe(8)
+    icon.variants[16].shapes = [makeRect({ x: 2, y: 2, w: 12, h: 12 }, 2)]
+    const s = shapesFor(icon, 24)
+    expect(boundsOf(s)).toEqual({ x: 3, y: 3, w: 18, h: 18 })
+    expect(s[0].contours[0].nodes[0].r).toBe(3)
   })
 
   it('keeps a size independent once it has its own drawing', () => {
     const icon = newIcon()
-    icon.variants[24].shapes = [makeRect({ x: 0, y: 0, w: 24, h: 24 })]
-    icon.variants[16].shapes = [makeRect({ x: 3, y: 3, w: 10, h: 10 })]
-    expect(boundsOf(shapesFor(icon, 16))).toEqual({ x: 3, y: 3, w: 10, h: 10 })
+    icon.variants[16].shapes = [makeRect({ x: 0, y: 0, w: 16, h: 16 })]
+    icon.variants[24].shapes = [makeRect({ x: 3, y: 3, w: 10, h: 10 })]
+    expect(boundsOf(shapesFor(icon, 24))).toEqual({ x: 3, y: 3, w: 10, h: 10 })
   })
 })
 
@@ -111,5 +134,45 @@ describe('bending a side', () => {
     expect(bent.nodes[0].out).toBeDefined()
     expect(bent.nodes[1].in).toBeDefined()
     expect(bent.nodes[2]).toEqual(c.nodes[2])
+  })
+})
+
+describe('more shapes', () => {
+  const box = { x: 2, y: 4, w: 12, h: 8 }
+  const pts = (sh: { contours: { nodes: { x: number; y: number }[] }[] }) => sh.contours[0].nodes.map((n) => [n.x, n.y])
+
+  it('draws a triangle that fills its box with the point at the top', () => {
+    const t = makePolygon(box, 3)
+    expect(pts(t)).toEqual([[8, 4], [14, 12], [2, 12]])
+  })
+
+  it('draws a diamond with a corner in the middle of each side', () => {
+    expect(pts(makePolygon(box, 4))).toEqual([[8, 4], [14, 8], [8, 12], [2, 8]])
+  })
+
+  it('draws polygons and stars that fill the box', () => {
+    expect(boundsOf([makePolygon(box, 6)])).toEqual(box)
+    const star = makePolygon(box, 5, starInner(5))
+    expect(star.contours[0].nodes).toHaveLength(10)
+    expect(boundsOf([star])).toEqual(box)
+  })
+
+  it('turns a rectangle into a rhombus in the same box and keeps its corners', () => {
+    const d = toDiamond(makeRect(box, 1))!
+    expect(pts(d)).toEqual([[8, 4], [14, 8], [8, 12], [2, 8]])
+    expect(d.contours[0].nodes[0].r).toBe(1)
+    expect(toDiamond(makePolygon(box, 3))).toBeNull()
+  })
+
+  it('rotates around a point', () => {
+    const [r] = rotateShapes([makeRect({ x: 0, y: 0, w: 4, h: 2 })], { x: 2, y: 1 }, 90)
+    expect(boundsOf([r])).toEqual({ x: 1, y: -1, w: 2, h: 4 })
+  })
+
+  it('flips and slants around the middle', () => {
+    const [f] = flipShapes([makePolygon(box, 3)], { x: 8, y: 8 }, 'y')
+    expect(pts(f)[0]).toEqual([8, 12])
+    const [k] = skewShapes([makeRect({ x: 0, y: 0, w: 4, h: 4 })], { x: 2, y: 2 }, 45)
+    expect(pts(k)).toEqual([[2, 0], [6, 0], [2, 4], [-2, 4]])
   })
 })

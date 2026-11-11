@@ -7,13 +7,13 @@ import { newIcon, type Icon } from './model'
 
 function drawn(name: string): Icon {
   const icon = newIcon(name)
-  icon.variants[24].shapes = [makeRect({ x: 2, y: 2, w: 20, h: 20 })]
+  icon.variants[16].shapes = [makeRect({ x: 2, y: 2, w: 12, h: 12 })]
   return icon
 }
 
 describe('choosing what to download', () => {
   it('includes every size of every chosen icon', () => {
-    expect(Object.keys(exportFiles([drawn('a'), drawn('b')]))).toHaveLength(10)
+    expect(Object.keys(exportFiles([drawn('a'), drawn('b')]))).toHaveLength(4)
   })
 
   it('can limit a download to one size', () => {
@@ -37,7 +37,7 @@ describe('choosing what to download', () => {
 describe('flattened export', () => {
   it('writes a combined shape as a single path', () => {
     const icon = newIcon('x')
-    icon.variants[24].shapes = [combine([makeRect({ x: 2, y: 2, w: 12, h: 12 }), makeRect({ x: 8, y: 8, w: 12, h: 12 })], 'unite')!]
+    icon.variants[16].shapes = [combine([makeRect({ x: 2, y: 2, w: 8, h: 8 }), makeRect({ x: 6, y: 6, w: 8, h: 8 })], 'unite')!]
     expect(svgFor(icon, 24).match(/<path/g)).toHaveLength(1)
   })
 })
@@ -46,8 +46,8 @@ describe('database rows', () => {
   it('stores finished SVGs alongside the editable icon', () => {
     const icon = drawn('Box')
     const row = toRow(icon)
-    expect(row).toMatchObject({ id: icon.id, name: 'Box', source_size: 24, data: icon })
-    expect(Object.keys(row.svgs)).toEqual(['16', '20', '24', '32', '48'])
+    expect(row).toMatchObject({ id: icon.id, name: 'Box', source_size: 16, data: icon })
+    expect(Object.keys(row.svgs)).toEqual(['16', '24'])
   })
 
   it('tells new, stored and edited icons apart', () => {
@@ -57,7 +57,7 @@ describe('database rows', () => {
     expect(statusOf(icon, stored)).toBe('saved')
     expect(statusOf({ ...icon, name: 'Crate' }, stored)).toBe('changed')
     const redrawn = drawn('Box')
-    redrawn.variants[24].shapes = [makeRect({ x: 4, y: 4, w: 4, h: 4 })]
+    redrawn.variants[16].shapes = [makeRect({ x: 4, y: 4, w: 4, h: 4 })]
     expect(statusOf(redrawn, stored)).toBe('changed')
   })
 })
