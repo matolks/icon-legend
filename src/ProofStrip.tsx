@@ -42,6 +42,7 @@ export function ProofStrip({ ed }: { ed: Editor }) {
       {sizesOf(icon).map((s) => {
         const v = icon.variants[s]
         const state = s === icon.source ? 'source' : v.shapes ? 'drawn' : 'follows'
+        const stateLabel = state === 'source' ? 'main' : state === 'drawn' ? 'own drawing' : `copy of ${icon.source}`
         return (
           <div key={s} className={s === size ? 'tile on' : 'tile'}>
             <button className="tile-main" aria-pressed={s === size} onClick={() => ed.setSize(s)}>
@@ -56,7 +57,7 @@ export function ProofStrip({ ed }: { ed: Editor }) {
               <span className="tile-meta">
                 <b>{s}</b>
                 <span>{v.strokeWidth} stroke</span>
-                <span className={`state state-${state}`}>{state}</span>
+                <span className={`state state-${state}`}>{stateLabel}</span>
               </span>
             </button>
             {s !== icon.source && (

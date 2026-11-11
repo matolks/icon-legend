@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Canvas, EMPTY, parseKey, type Selection, type Tool } from './Canvas'
 import { ExportDialog } from './ExportDialog'
-import { mapPoints } from './geometry'
+import { mapPoints, removeSides } from './geometry'
 import { connectSelection, Inspector } from './Inspector'
-import { relive, OP_LABEL } from './boolean'
+import { OP_LABEL, relive, unpack } from './boolean'
 import { scaleShapes, uid, type Shape } from './model'
 import { Guide } from './Guide'
 import { keylineBox, type Keyline, type Master } from './guideRules'
@@ -87,6 +87,11 @@ export function App() {
   }, [openGroup, group])
 
   const enterGroup = (id: string) => {
+    // Combinations nested before pieces were unpacked: lay them out flat so each shape can move.
+    const g = root.shapes.find((x) => x.id === id)
+    if (g?.bool && unpack(g.bool.children, g.bool.op).length !== g.bool.children.length) {
+      root.editShapes((all) => all.flatMap((x) => (x.id === id && x.bool ? relive(x, x.bool.children) : [x])), true)
+    }
     setOpenGroup(id)
     setTool('select')
     setSel(EMPTY)
@@ -194,7 +199,10 @@ export function App() {
 
       if (k === 'backspace' || k === 'delete') {
         e.preventDefault()
-        if (sel.nodes.length) {
+        if (sel.segs?.length) {
+          ed.editShapes((all) => removeSides(all, sel.segs!))
+          setSel({ shapes: sel.shapes, nodes: [] })
+        } else if (sel.nodes.length) {
           const doomed = new Set(sel.nodes)
           ed.editShapes((all) =>
             all
@@ -350,6 +358,24 @@ export function App() {
         </div>
 
         <main className="stage">
+        {!group && root.size !== root.icon.source && (
+          <div className={root.variant.shapes ? 'size-note own' : 'size-note'} role="status">
+            {root.variant.shapes ? (
+              <>
+                <span>
+                  <b>{root.size} px</b> has its own drawing. The {root.icon.source} px stays as it is.
+                </span>
+                <button title={`Throw away this drawing and copy the ${root.icon.source} px again`} onClick={() => root.followSource()}>
+                  Copy {root.icon.source} px again
+                </button>
+              </>
+            ) : (
+              <span>
+                Copying <b>{root.icon.source} px</b>. Edit here and {root.size} px gets its own drawing; the {root.icon.source} px won't change.
+              </span>
+            )}
+          </div>
+        )}
         {group && (
           <div className="group-bar" role="status">
             <span>

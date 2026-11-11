@@ -8,7 +8,11 @@ import { uid, type Contour, type PathNode, type Pt, type Shape, type ShapeGen } 
  */
 
 export type Param = { key: string; label: string; min: number; max: number; step: number }
-type Spec = { label: string; params: Param[]; build: (v: Record<string, number>) => Contour[] }
+/**
+ * `unit` shapes are built in a 0–1 box that maps to the frame as is, instead of being
+ * stretched to fill it: a crescent stays the slice of a circle rather than being widened.
+ */
+type Spec = { label: string; params: Param[]; build: (v: Record<string, number>) => Contour[]; unit?: boolean }
 
 const K = 0.5522847498
 const node = (x: number, y: number, inH?: Pt, outH?: Pt): PathNode => ({ x, y, in: inH, out: outH, r: 0 })
@@ -120,6 +124,30 @@ export const SPECS: Record<string, Spec> = {
       return corners([[l, 0], [r, 0], [r, l], [1, l], [1, r], [r, r], [r, 1], [l, 1], [l, r], [0, r], [0, l], [l, l]])
     },
   },
+  moon: {
+    label: 'Moon',
+    unit: true,
+    params: [{ key: 'phase', label: 'Phase', min: -0.9, max: 0.9, step: 0.01 }],
+    // The lit part, lit from the left like a waning moon: the outer edge is the left half of
+    // the circle; the terminator is half an ellipse whose middle sits at `phase` × radius
+    // right of centre. Below 0 it curves in (crescent), 0 is a half moon, above 0 gibbous.
+    build: (v) => {
+      const r = 0.5
+      const t = v.phase
+      const k = r * K
+      return [
+        {
+          closed: true,
+          nodes: [
+            node(0.5, 0, { x: 0.5 + t * k, y: 0 }, { x: 0.5 - k, y: 0 }),
+            node(0, 0.5, { x: 0, y: 0.5 - k }, { x: 0, y: 0.5 + k }),
+            node(0.5, 1, { x: 0.5 - k, y: 1 }, { x: 0.5 + t * k, y: 1 }),
+            node(0.5 + t * r, 0.5, { x: 0.5 + t * r, y: 0.5 + k }, { x: 0.5 + t * r, y: 0.5 - k }),
+          ],
+        },
+      ]
+    },
+  },
   arrow: {
     label: 'Arrow',
     params: [
@@ -147,14 +175,16 @@ export const PRESETS: Preset[] = [
   { id: 'drop', label: 'Drop', type: 'drop', v: { point: 0.7 } },
   { id: 'plus', label: 'Plus', type: 'plus', v: { thickness: 0.34 } },
   { id: 'arrow', label: 'Arrow', type: 'arrow', v: { shaft: 0.36, head: 0.45 } },
+  { id: 'moon', label: 'Moon', type: 'moon', v: { phase: 0.45 } },
 ]
 
 const round = (n: number) => Math.round(n * 1000) / 1000
 
 /** The outline a recipe describes: built in a unit box, stretched to the frame, then turned. */
 export function buildContours(gen: ShapeGen): Contour[] {
-  const raw = SPECS[gen.type].build(gen.v)
-  const b = boundsOf([{ id: '', contours: raw, fill: false, stroke: true }])!
+  const spec = SPECS[gen.type]
+  const raw = spec.build(gen.v)
+  const b = spec.unit ? { x: 0, y: 0, w: 1, h: 1 } : boundsOf([{ id: '', contours: raw, fill: false, stroke: true }])!
   const f = gen.frame
   const cx = f.x + f.w / 2
   const cy = f.y + f.h / 2

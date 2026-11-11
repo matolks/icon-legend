@@ -14,20 +14,22 @@ import {
   nearestOnShape,
   pointOnShape,
   reverseContour,
+  pivotFor,
   rotateShapes,
   shapeD,
   toggleSmooth,
   type Box,
 } from './geometry'
 import type { PathNode, Pt, Shape } from './model'
-import { keylineGuides } from './guideRules'
+import { edgePadding, keylineGuides } from './guideRules'
 import { makeShape, type Preset } from './shapes'
 import type { Editor } from './store'
 
 export type Tool = 'select' | 'node' | 'rect' | 'ellipse' | 'shape' | 'line' | 'pen'
 type BoxTool = 'rect' | 'ellipse' | 'shape'
 const BOX_TOOLS: Tool[] = ['rect', 'ellipse', 'shape']
-export type Selection = { shapes: string[]; nodes: string[] }
+/** `segs` are sides, keyed "shape:contour:side"; side i runs from point i to the next. */
+export type Selection = { shapes: string[]; nodes: string[]; segs?: string[] }
 export const EMPTY: Selection = { shapes: [], nodes: [] }
 
 export const nodeKey = (id: string, c: number, n: number) => `${id}:${c}:${n}`
@@ -50,7 +52,7 @@ type Drag = { moved: boolean; start: Pt } & (
   | { kind: 'create'; orig: Shape[]; tool: BoxTool | 'line'; id: string }
   | { kind: 'rotate'; orig: Shape[]; ids: Set<string>; center: Pt; a0: number }
   | { kind: 'penHandle'; shape: string; c: number; n: number }
-  | { kind: 'bend'; orig: Shape[]; shape: string; c: number; seg: number; t: number }
+  | { kind: 'bend'; orig: Shape[]; shape: string; c: number; seg: number; t: number; additive: boolean }
 )
 
 type Props = {
@@ -74,6 +76,7 @@ type Props = {
 }
 
 const CENTER_PULL_PX = 5
+const SAFE_PULL_PX = 5
 const SQUARE_PULL_PX = 6
 
 const isEnd = (nodes: PathNode[], n: number) => n === 0 || n === nodes.length - 1
@@ -89,6 +92,8 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
   const [centered, setCentered] = useState({ x: false, y: false })
   const [even, setEven] = useState<{ at: Pt; label: string } | null>(null)
   const [turn, setTurn] = useState<{ at: Pt; deg: number } | null>(null)
+  /** Band edges that a drag has snapped to, drawn while it lasts. */
+  const [safe, setSafe] = useState<{ x: number[]; y: number[] }>({ x: [], y: [] })
   const [hover, setHover] = useState<Pt | null>(null)
   const [pen, setPen] = useState<{ shape: string; c: number } | null>(null)
 
@@ -140,6 +145,35 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
   const grid = (p: Pt): Pt => ({ x: q(p.x), y: q(p.y) })
 
   /**
+   * Snap onto the inner edge of the clear-space band, measured on the ink: a stroked path
+   * stops half a stroke inside it (`pad`), a fill-only path right on it (`pad` 0).
+   * Records which band edge caught it in `hits` so it can be drawn.
+   */
+  const band = edgePadding(size)
+  const bandPad = (list: Shape[]) => (list.some((s) => s.stroke) ? strokeWidth / 2 : 0)
+  // Judged on where the pointer really is, not the grid-rounded value: the stroked target
+  // (2.25 at 16) sits between ½ steps, so a rounded value would never come close enough.
+  const toSafe = (raw: number, fallback: number, pad: number, hits: number[]): number => {
+    for (const [t, line] of [
+      [band + pad, band],
+      [size - band - pad, size - band],
+    ]) {
+      if (Math.abs(raw - t) < SAFE_PULL_PX * u) {
+        hits.push(line)
+        return t
+      }
+    }
+    return fallback
+  }
+  const safePt = (p: Pt, pad: number) => {
+    const g = grid(p)
+    const hx: number[] = []
+    const hy: number[] = []
+    const pt = { x: toSafe(p.x, g.x, pad, hx), y: toSafe(p.y, g.y, pad, hy) }
+    return { pt, hits: { x: hx, y: hy } }
+  }
+
+  /**
    * Snap to another point first, because that is how shapes get connected. Then onto the
    * edge of another shape, so a line can start or end on it. Then the grid.
    */
@@ -147,7 +181,7 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
     p: Pt,
     skip: (h: NodeHit) => boolean,
     skipEdges: (id: string) => boolean = () => false,
-  ): { pt: Pt; hit: NodeHit | null; edge: boolean } => {
+  ): { pt: Pt; hit: NodeHit | null; edge: boolean; safe?: { x: number[]; y: number[] } } => {
     let best: NodeHit | null = null
     let bestD = 8 * u
     shapes.forEach((s) =>
@@ -163,7 +197,7 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
       ),
     )
     const found = best as NodeHit | null
-    if (found) return { pt: found.pt, hit: found, edge: false }
+    if (found) return { pt: found.pt, hit: found, edge: false, safe: { x: [], y: [] } }
     let onEdge: Pt | null = null
     let edgeD = 6 * u
     for (const s of shapes) {
@@ -181,7 +215,9 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
       edgeD = dist(pt, p)
       onEdge = { x: Math.round(pt.x * 1000) / 1000, y: Math.round(pt.y * 1000) / 1000 }
     }
-    return onEdge ? { pt: onEdge, hit: null, edge: true } : { pt: grid(p), hit: null, edge: false }
+    if (onEdge) return { pt: onEdge, hit: null, edge: true, safe: { x: [] as number[], y: [] as number[] } }
+    const banded = safePt(p, strokeWidth / 2)
+    return { pt: banded.pt, hit: null, edge: false, safe: banded.hits }
   }
 
   /** Pull width and height together when they are nearly equal, for circles and squares. */
@@ -268,13 +304,13 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
     if (tool === 'pen') return penDown(p)
 
     if (BOX_TOOLS.includes(tool) || tool === 'line') {
-      const start = tool === 'line' ? snapPoint(p, () => false).pt : grid(p)
+      const start = tool === 'line' ? snapPoint(p, () => false).pt : safePt(p, strokeWidth / 2).pt
       drag.current = { kind: 'create', moved: false, start, orig: shapes, tool: tool as BoxTool | 'line', id: '' }
       return
     }
 
     if (data.rotate && box) {
-      const center = { x: box.x + box.w / 2, y: box.y + box.h / 2 }
+      const center = pivotFor(selected)
       drag.current = { kind: 'rotate', moved: false, start: p, orig: shapes, ids: selectedIds, center, a0: Math.atan2(p.y - center.y, p.x - center.x) }
       return
     }
@@ -295,19 +331,21 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
         let keys = sel.nodes
         if (e.shiftKey) keys = keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key]
         else if (!keys.includes(key)) keys = [key]
-        setSel({ ...sel, nodes: keys })
+        setSel({ shapes: sel.shapes, nodes: keys })
         const r = parseKey(key)
         const n = shapes.find((s) => s.id === r.shape)!.contours[r.c].nodes[r.n]
         drag.current = { kind: 'nodes', moved: false, start: p, orig: shapes, keys: new Set(keys), grabbed: { x: n.x, y: n.y } }
         return
       }
       if (data.shape) {
-        setSel({ shapes: [data.shape], nodes: [] })
-        // Grabbing a side (not the inside of a filled shape) bends it.
+        // Shift keeps the sides already picked on this shape, so several can be selected.
+        const keep = e.shiftKey && sel.shapes.length === 1 && sel.shapes[0] === data.shape
+        setSel({ shapes: [data.shape], nodes: [], segs: keep ? sel.segs : undefined })
+        // Grabbing a side (not the inside of a filled shape) bends it; clicking it selects it.
         const s = shapes.find((x) => x.id === data.shape)!
         const h = nearestOnShape(s, p)
         if (h && h.d <= Math.max(strokeWidth / 2, 6 * u) + u) {
-          drag.current = { kind: 'bend', moved: false, start: p, orig: shapes, shape: s.id, c: h.c, seg: h.seg, t: h.t }
+          drag.current = { kind: 'bend', moved: false, start: p, orig: shapes, shape: s.id, c: h.c, seg: h.seg, t: h.t, additive: keep }
         }
         return
       }
@@ -395,6 +433,20 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
         }
       }
       setCentered(lock)
+      const hits = { x: [] as number[], y: [] as number[] }
+      if (d.box && !e.metaKey && !e.ctrlKey) {
+        const pad = bandPad(d.orig.filter((s) => d.ids.has(s.id)))
+        const b = d.box
+        const edge = (lo: number, len: number, raw: number, delta: number, list: number[]) => {
+          const l = toSafe(lo + raw, NaN, pad, list)
+          if (list.length) return l - lo
+          const r = toSafe(lo + len + raw, NaN, pad, list)
+          return list.length ? r - lo - len : delta
+        }
+        if (!lock.x) dx = edge(b.x, b.w, rawX, dx, hits.x)
+        if (!lock.y) dy = edge(b.y, b.h, rawY, dy, hits.y)
+      }
+      setSafe(hits)
       if (!d.moved && !dx && !dy) return
       touch(d)
       ed.editShapes(() => d.orig.map((s) => (d.ids.has(s.id) ? mapPoints(s, (a) => ({ x: a.x + dx, y: a.y + dy })) : s)), true)
@@ -423,8 +475,13 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
       const ay = hy < 0 ? b.y + b.h : b.y
       const cx = hx < 0 ? b.x : b.x + b.w
       const cy = hy < 0 ? b.y : b.y + b.h
-      let sx = hx && cx !== ax ? (q(p.x) - ax) / (cx - ax) : 1
-      let sy = hy && cy !== ay ? (q(p.y) - ay) / (cy - ay) : 1
+      const hits = { x: [] as number[], y: [] as number[] }
+      const pad = bandPad(d.orig.filter((s) => d.ids.has(s.id)))
+      const ex = e.metaKey || e.ctrlKey ? q(p.x) : toSafe(p.x, q(p.x), pad, hits.x)
+      const ey = e.metaKey || e.ctrlKey ? q(p.y) : toSafe(p.y, q(p.y), pad, hits.y)
+      setSafe({ x: hx ? hits.x : [], y: hy ? hits.y : [] })
+      let sx = hx && cx !== ax ? (ex - ax) / (cx - ax) : 1
+      let sy = hy && cy !== ay ? (ey - ay) / (cy - ay) : 1
       if (e.shiftKey && hx && hy) {
         const k = Math.max(Math.abs(sx), Math.abs(sy))
         sx = Math.sign(sx || 1) * k
@@ -450,7 +507,7 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
 
     if (d.kind === 'nodes') {
       const target = { x: d.grabbed.x + p.x - d.start.x, y: d.grabbed.y + p.y - d.start.y }
-      const { pt, hit, edge } = snapPoint(
+      const { pt, hit, edge, safe: banded } = snapPoint(
         target,
         (h) => d.keys.has(nodeKey(h.shape, h.c, h.n)),
         (id) => [...d.keys].some((k) => k.startsWith(`${id}:`)),
@@ -460,6 +517,7 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
       if (!d.moved && !dx && !dy) return
       touch(d)
       setMagnet(hit || edge ? pt : null)
+      setSafe(banded ?? { x: [], y: [] })
       const mv = (a: Pt) => ({ x: a.x + dx, y: a.y + dy })
       ed.editShapes(
         () =>
@@ -538,7 +596,9 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
     }
 
     if (d.kind === 'create') {
-      const end = grid(p)
+      const banded = d.tool === 'line' ? { pt: grid(p), hits: { x: [], y: [] } } : safePt(p, strokeWidth / 2)
+      const end = banded.pt
+      setSafe(banded.hits)
       if (end.x === d.start.x && end.y === d.start.y && !d.moved) return
       touch(d)
       let w = end.x - d.start.x
@@ -590,10 +650,16 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
     setMagnet(null)
     setEven(null)
     setTurn(null)
+    setSafe({ x: [], y: [] })
     setCentered({ x: false, y: false })
     svgRef.current?.releasePointerCapture?.(e.pointerId)
     if (!d) return
     if (d.kind === 'move' && d.clearOnClick && !d.moved) setSel(EMPTY)
+    if (d.kind === 'bend' && !d.moved) {
+      const key = `${d.shape}:${d.c}:${d.seg}`
+      const had = d.additive ? (sel.segs ?? []) : []
+      setSel({ shapes: [d.shape], nodes: [], segs: had.includes(key) ? had.filter((k) => k !== key) : [...had, key] })
+    }
     if (d.kind === 'marquee' && d.moved && marquee) {
       const inside = (b: Box) =>
         b.x <= marquee.x + marquee.w && b.x + b.w >= marquee.x && b.y <= marquee.y + marquee.h && b.y + b.h >= marquee.y
@@ -719,6 +785,12 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
       >
         <rect className="paper" width={size} height={size} />
         {lines}
+        {(() => {
+          // A faint band where ink shouldn't go: the clear space between the icon and the edge.
+          const p = edgePadding(size)
+          const e = size - p
+          return <path className="margin" d={`M0 0H${size}V${size}H0Z M${p} ${p}V${e}H${e}V${p}Z`} fillRule="evenodd" />
+        })()}
         {keylines &&
           (() => {
             const g = keylineGuides(size)
@@ -768,7 +840,24 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
         {selected.map((s) => (
           <path key={s.id} className="outline" d={shapeD(s)} />
         ))}
+        {tool === 'node' &&
+          (sel.segs ?? []).map((key) => {
+            const [id, ci, si] = key.split(':')
+            const c = shapes.find((x) => x.id === id)?.contours[Number(ci)]
+            const a = c?.nodes[Number(si)]
+            const b = c?.nodes[(Number(si) + 1) % (c?.nodes.length ?? 1)]
+            if (!a || !b) return null
+            const ctl = (q: Pt) => `${q.x} ${q.y}`
+            const d = a.out || b.in ? `M${ctl(a)}C${ctl(a.out ?? a)} ${ctl(b.in ?? b)} ${ctl(b)}` : `M${ctl(a)}L${ctl(b)}`
+            return <path key={key} className="seg-on" d={d} />
+          })}
 
+        {safe.x.map((x) => (
+          <line key={`sx${x}`} className="safe-guide" x1={x} y1={0} x2={x} y2={size} />
+        ))}
+        {safe.y.map((y) => (
+          <line key={`sy${y}`} className="safe-guide" x1={0} y1={y} x2={size} y2={y} />
+        ))}
         {centered.x && <line className="center-guide" x1={size / 2} y1={0} x2={size / 2} y2={size} />}
         {centered.y && <line className="center-guide" x1={0} y1={size / 2} x2={size} y2={size / 2} />}
 

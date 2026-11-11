@@ -38,6 +38,15 @@ function endDir(s: Seg): Pt {
   return { x: 1, y: 0 }
 }
 
+/** Direction of travel at t, even where the curve is too short to measure from its points. */
+function tangentAt(s: Seg, t: number): Pt {
+  if (s.line) return norm(sub(s.p1, s.p0))
+  const u = 1 - t
+  const d = add(add(mul(sub(s.c1, s.p0), 3 * u * u), mul(sub(s.c2, s.c1), 6 * u * t)), mul(sub(s.p1, s.c2), 3 * t * t))
+  if (Math.hypot(d.x, d.y) > 1e-9) return norm(d)
+  return norm(sub(pointAt(s, Math.min(1, t + 1e-3)), pointAt(s, Math.max(0, t - 1e-3))))
+}
+
 function segLength(s: Seg): number {
   if (s.line) return dist(s.p0, s.p1)
   let total = 0
@@ -94,9 +103,18 @@ function subSeg(s: Seg, t0: number, t1: number): Seg {
 
 /** Replace every rounded corner with real curve geometry. Works on lines and curves. */
 export function bakeContour(c: Contour): Contour {
+  return bakeContourMapped(c).contour
+}
+
+/**
+ * bakeContour, plus where each original point ended up: `last[i]` is the index of the last
+ * new point made from point i (a rounded corner becomes two points, the ends of its arc).
+ * Side i of the original then runs from new point last[i] to the next.
+ */
+export function bakeContourMapped(c: Contour): { contour: Contour; last: number[] } {
   const ns = c.nodes
   const n = ns.length
-  if (n < 3 || !ns.some((x) => x.r > 0)) return c
+  if (n < 3 || !ns.some((x) => x.r > 0)) return { contour: c, last: ns.map((_, i) => i) }
   const segCount = c.closed ? n : n - 1
   const segs = Array.from({ length: segCount }, (_, i) => segOf(ns[i], ns[(i + 1) % n]))
   const lengths = segs.map(segLength)
@@ -128,14 +146,24 @@ export function bakeContour(c: Contour): Contour {
   })
   const d = want.map((w, i) => w * factor[i])
 
+  const t0s: number[] = []
+  const t1s: number[] = []
   const trimmed = segs.map((s, i) => {
     const b = (i + 1) % n
     const t0 = d[i] > 0 ? tAtDistance(s, d[i]) : 0
     const t1 = d[b] > 0 ? tAtDistance(s, lengths[i] - d[b]) : 1
+    t0s.push(t0)
+    t1s.push(Math.max(t0, t1))
     return subSeg(s, t0, Math.max(t0, t1))
   })
+  // When two corners use up a whole side (a skinny shape with a big radius) the side left
+  // between them has no length, so it has no direction of its own. Take the direction from
+  // the original side instead; guessing gave lopsided curves on one end.
+  const dirIn = (k: number) => (segLength(trimmed[k]) > 1e-6 ? endDir(trimmed[k]) : tangentAt(segs[k], t1s[k]))
+  const dirOut = (k: number) => (segLength(trimmed[k]) > 1e-6 ? startDir(trimmed[k]) : tangentAt(segs[k], t0s[k]))
 
   const out: PathNode[] = []
+  const last: number[] = []
   for (let i = 0; i < n; i++) {
     const before = c.closed || i > 0 ? trimmed[(i - 1 + n) % n] : undefined
     const after = c.closed || i < n - 1 ? trimmed[i] : undefined
@@ -146,13 +174,44 @@ export function bakeContour(c: Contour): Contour {
       const h = (4 / 3) * Math.tan((Math.PI - theta[i]) / 4) * radius
       const a = before.p1
       const b = after.p0
-      out.push({ ...a, in: inH, out: add(a, mul(endDir(before), h)), r: 0 })
-      out.push({ ...b, in: sub(b, mul(startDir(after), h)), out: outH, r: 0 })
+      out.push({ ...a, in: inH, out: add(a, mul(dirIn((i - 1 + n) % n), h)), r: 0 })
+      out.push({ ...b, in: sub(b, mul(dirOut(i), h)), out: outH, r: 0 })
     } else {
-      out.push({ ...xy(ns[i]), in: inH, out: outH, r: 0 })
+      out.push({ ...xy(ns[i]), in: inH, out: outH, r: 0, ...(ns[i].arc ? { arc: true } : {}) })
     }
+    last.push(out.length - 1)
   }
-  return { closed: c.closed, nodes: out }
+  return { contour: { closed: c.closed, nodes: out }, last }
+}
+
+/**
+ * The angle inside each corner (radians), or null where there's no corner to round: open
+ * ends, and points where the path runs straight or smooth through.
+ */
+export function cornerAngles(c: Contour): (number | null)[] {
+  const n = c.nodes.length
+  const segs = Array.from({ length: c.closed ? n : n - 1 }, (_, i) => segOf(c.nodes[i], c.nodes[(i + 1) % n]))
+  return c.nodes.map((_, i) => {
+    if (n < 3 || (!c.closed && (i === 0 || i === n - 1))) return null
+    const dIn = endDir(segs[(i - 1 + n) % n])
+    const dOut = startDir(segs[i])
+    const a = Math.acos(Math.max(-1, Math.min(1, -(dIn.x * dOut.x + dIn.y * dOut.y))))
+    return a < 0.02 || a > Math.PI - 0.04 ? null : a
+  })
+}
+
+/**
+ * Radii that round every corner by the same amount to the eye. A corner is cut back
+ * r / tan(angle / 2) along each side, so equal cuts need bigger radii on wide corners
+ * and smaller ones on sharp corners. Scaled so the average radius stays `r`.
+ */
+export function evenRadii(c: Contour, r: number): number[] {
+  const angles = cornerAngles(c)
+  const tans = angles.map((a) => (a === null ? null : Math.tan(a / 2)))
+  const real = tans.filter((t): t is number => t !== null)
+  if (!real.length) return c.nodes.map((n) => n.r)
+  const cut = r / (real.reduce((s, t) => s + t, 0) / real.length)
+  return tans.map((t) => (t === null ? 0 : Math.round(cut * t * 100) / 100))
 }
 
 const fmt = (v: number) => String(Math.round(v * 1000) / 1000)
@@ -293,6 +352,7 @@ export function mapPoints(s: Shape, f: (p: Pt) => Pt): Shape {
   return {
     ...s,
     gen: mapFrame(s.gen, f),
+    turn: s.turn && { ...s.turn, ...f(s.turn) },
     bool: s.bool && { ...s.bool, children: s.bool.children.map((c) => mapPoints(c, f)) },
     contours: s.contours.map((c) => ({
       ...c,
@@ -377,6 +437,25 @@ export const starInner = (points: number) => (points <= 4 ? 0.42 : Math.cos(Math
 
 /* ---------- Transforms ---------- */
 
+/**
+ * The point a shape turns around: the one it has been turning around already, else the
+ * middle of a parametric shape's frame, else the middle of its box. Turning around the
+ * box's middle each time drifts, since a turned shape's box has a different middle.
+ */
+export function pivotOf(s: Shape): Pt {
+  if (s.turn) return { x: s.turn.x, y: s.turn.y }
+  if (s.gen) return { x: s.gen.frame.x + s.gen.frame.w / 2, y: s.gen.frame.y + s.gen.frame.h / 2 }
+  const b = boundsOf([s])
+  return b ? { x: b.x + b.w / 2, y: b.y + b.h / 2 } : { x: 0, y: 0 }
+}
+
+/** Where to turn a selection: a single shape around its own pivot, several around their shared middle. */
+export function pivotFor(shapes: Shape[]): Pt {
+  if (shapes.length === 1) return pivotOf(shapes[0])
+  const b = boundsOf(shapes)
+  return b ? { x: b.x + b.w / 2, y: b.y + b.h / 2 } : { x: 0, y: 0 }
+}
+
 export function rotateShapes(shapes: Shape[], c: Pt, deg: number): Shape[] {
   const a = (deg * Math.PI) / 180
   const cos = Math.cos(a)
@@ -384,7 +463,14 @@ export function rotateShapes(shapes: Shape[], c: Pt, deg: number): Shape[] {
   const r = (v: number) => Math.round(v * 1000) / 1000
   const turn = (p: Pt) => ({ x: r(c.x + (p.x - c.x) * cos - (p.y - c.y) * sin), y: r(c.y + (p.x - c.x) * sin + (p.y - c.y) * cos) })
   const one = (s: Shape): Shape => {
-    const turned = { ...mapPoints(s, turn), bool: s.bool && { ...s.bool, children: s.bool.children.map(one) } }
+    // Remember the total angle and keep the pivot travelling with the shape.
+    const pivot = turn(pivotOf(s))
+    const total = Math.round(((s.turn?.angle ?? 0) + deg) * 1000) / 1000
+    const turned = {
+      ...mapPoints(s, turn),
+      bool: s.bool && { ...s.bool, children: s.bool.children.map(one) },
+      turn: { angle: total, ...pivot },
+    }
     if (!s.gen) return turned
     // A parametric shape turns around the middle of its frame and remembers the angle.
     const f = s.gen.frame
@@ -395,7 +481,11 @@ export function rotateShapes(shapes: Shape[], c: Pt, deg: number): Shape[] {
 }
 
 export function flipShapes(shapes: Shape[], c: Pt, axis: 'x' | 'y'): Shape[] {
-  return shapes.map((s) => mapPoints(s, (p) => (axis === 'x' ? { x: 2 * c.x - p.x, y: p.y } : { x: p.x, y: 2 * c.y - p.y })))
+  // A mirror image turns the other way, so the remembered angle flips sign too.
+  return shapes.map((s) => {
+    const m = mapPoints(s, (p) => (axis === 'x' ? { x: 2 * c.x - p.x, y: p.y } : { x: p.x, y: 2 * c.y - p.y }))
+    return m.turn ? { ...m, turn: { ...m.turn, angle: -m.turn.angle } } : m
+  })
 }
 
 /** Slant sideways by an angle, keeping the middle row still: a rectangle becomes a parallelogram. */
@@ -442,6 +532,101 @@ export function makeLine(a: Pt, b: Pt): Shape {
 
 export function makePath(p: Pt): Shape {
   return shape([{ closed: false, nodes: [{ ...p, r: 0 }] }])
+}
+
+/* ---------- Removing sides ---------- */
+
+/**
+ * Remove some sides (segments) of a contour but keep every point at their ends. Side `i`
+ * runs from point i to the next. What's left becomes open paths: one side gone from a
+ * closed outline opens it there; more sides split it into pieces. A point with no side
+ * left on either end goes too, since a lone point draws nothing.
+ */
+export function removeSegments(c: Contour, remove: Set<number>): Contour[] {
+  const n0 = c.nodes.length
+  const count0 = c.closed ? n0 : n0 - 1
+  const gone0 = [...remove].filter((i) => i >= 0 && i < count0)
+  if (!gone0.length) return [c]
+  if (gone0.length >= count0) return []
+
+  // A rounded corner at the end of a removed side would become a loose end and lose its
+  // curve. Turn just those corners into real arcs first, so the path ends where the curve
+  // meets the removed side and the shape keeps its width. Other corners keep their radius.
+  // Only a corner that keeps one of its two sides becomes an end worth curving. A corner
+  // whose sides are both removed goes with them, so it mustn't leave a stray arc behind.
+  const removedSide = (i: number) => remove.has(i)
+  const ends = new Set(
+    c.nodes.flatMap((_, j) => {
+      const before = c.closed ? (j - 1 + n0) % n0 : j - 1
+      const after = j
+      const hasBefore = before >= 0
+      const hasAfter = after < count0
+      if (!hasBefore || !hasAfter) return [] // an open end has no corner to keep
+      return removedSide(before) !== removedSide(after) ? [j] : []
+    }),
+  )
+  if ([...ends].some((j) => c.nodes[j].r > 0)) {
+    const only = { ...c, nodes: c.nodes.map((p, j) => (ends.has(j) ? p : { ...p, r: 0 })) }
+    const { contour, last } = bakeContourMapped(only)
+    if (contour.nodes.length !== n0) {
+      const t = (v: number) => Math.round(v * 10000) / 10000
+      const tp = (q?: Pt) => q && { x: t(q.x), y: t(q.y) }
+      const nodes: PathNode[] = contour.nodes.map((p) => ({ ...p, x: t(p.x), y: t(p.y), in: tp(p.in), out: tp(p.out) }))
+      c.nodes.forEach((p, j) => {
+        if (!ends.has(j)) nodes[last[j]].r = p.r
+        // Tag both ends of each kept corner curve, so deleting its other side later
+        // removes the curve too instead of stranding it.
+        const made = j === 0 ? last[0] + 1 : last[j] - last[j - 1]
+        if (ends.has(j) && made === 2) {
+          nodes[last[j] - 1].arc = true
+          nodes[last[j]].arc = true
+        }
+      })
+      return removeSegments({ closed: c.closed, nodes }, new Set(gone0.map((i) => last[i])))
+    }
+  }
+
+  const n = n0
+  const count = count0
+  const gone = gone0
+  // A closed outline is walked from just after a removed side, so no run wraps the seam.
+  const start = c.closed ? (gone[0] + 1) % n : 0
+  const runs: PathNode[][] = []
+  let run: PathNode[] = []
+  for (let k = 0; k < count; k++) {
+    const i = (start + k) % n
+    const a = c.nodes[i]
+    const b = c.nodes[(i + 1) % n]
+    if (remove.has(i)) {
+      if (run.length) runs.push(run)
+      run = []
+      continue
+    }
+    if (!run.length) run.push({ ...a, in: undefined })
+    run.push(b)
+  }
+  if (run.length) runs.push(run)
+  // A kept corner curve whose last side has now gone too is just a stray arc: drop it.
+  const lone = (r: PathNode[]) => r.length === 2 && r[0].arc && r[1].arc
+  return runs.filter((r) => !lone(r)).map((nodes) => {
+    const last = nodes.length - 1
+    return { closed: false, nodes: nodes.map((p, j) => (j === last ? { ...p, out: undefined } : p)) }
+  })
+}
+
+/** Open a path at one point: a closed outline gets two ends there, an open one splits in two. */
+export function openAt(c: Contour, i: number): Contour[] {
+  const n = c.nodes.length
+  if (c.closed) {
+    const order = [...c.nodes.slice(i), ...c.nodes.slice(0, i), c.nodes[i]]
+    const last = order.length - 1
+    return [{ closed: false, nodes: order.map((p, j) => (j === 0 ? { ...p, in: undefined } : j === last ? { ...p, out: undefined } : p)) }]
+  }
+  if (i <= 0 || i >= n - 1) return [c]
+  return [
+    { closed: false, nodes: [...c.nodes.slice(0, i), { ...c.nodes[i], out: undefined }] },
+    { closed: false, nodes: [{ ...c.nodes[i], in: undefined }, ...c.nodes.slice(i + 1)] },
+  ]
 }
 
 /* ---------- Connecting ends ---------- */
@@ -581,4 +766,18 @@ export function toggleSmooth(c: Contour, i: number): Contour {
     }
   }
   return { ...c, nodes: c.nodes.map((x, k) => (k === i ? next : x)) }
+}
+
+/** Remove the sides named by keys "shape:contour:side"; shapes left with nothing go. */
+export function removeSides(shapes: Shape[], keys: string[]): Shape[] {
+  const want = new Map<string, Set<number>>()
+  for (const k of keys) {
+    const [id, c, i] = k.split(':')
+    const key = `${id}:${c}`
+    if (!want.has(key)) want.set(key, new Set())
+    want.get(key)!.add(Number(i))
+  }
+  return shapes
+    .map((s) => ({ ...s, contours: s.contours.flatMap((c, ci) => (want.has(`${s.id}:${ci}`) ? removeSegments(c, want.get(`${s.id}:${ci}`)!) : [c])) }))
+    .filter((s) => s.contours.length)
 }

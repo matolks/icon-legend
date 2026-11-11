@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   alignShapes,
+  cornerAngles,
+  evenRadii,
   bakeContour,
   bendSegment,
   boundsOf,
@@ -10,8 +12,13 @@ import {
   makeLine,
   makePolygon,
   makeRect,
+  mapPoints,
   measureGaps,
   nearestOnShape,
+  openAt,
+  pivotFor,
+  pivotOf,
+  removeSegments,
   rotateShapes,
   skewShapes,
   starInner,
@@ -106,8 +113,8 @@ describe('sizes', () => {
     expect(icon.variants[24].shapes).toBeNull()
   })
 
-  it('gives larger sizes a heavier but proportionally lighter stroke', () => {
-    expect([16, 24, 32, 48].map(defaultStroke)).toEqual([1.5, 2, 2.5, 3.5])
+  it('gives larger sizes a heavier stroke: 1 at 16, 1.5 at 24', () => {
+    expect([16, 24, 32, 48].map(defaultStroke)).toEqual([1, 1.5, 2, 3])
   })
 
   it('scales geometry and corner radius from the source size', () => {
@@ -199,5 +206,160 @@ describe('aligning', () => {
   it('aligns to the canvas when given its box', () => {
     const [s] = alignShapes([small], 'bottom', { x: 0, y: 0, w: 16, h: 16 })
     expect(boundsOf([s])!.y).toBe(12)
+  })
+})
+
+describe('removing sides', () => {
+  const rhombus = () => makePolygon({ x: 0, y: 0, w: 8, h: 8 }, 4).contours[0] // top, right, bottom, left
+  const pts = (c: { nodes: { x: number; y: number }[] }) => c.nodes.map((n) => [n.x, n.y])
+
+  it('opens a closed outline where one side is removed, keeping every point', () => {
+    const [open] = removeSegments(rhombus(), new Set([0])) // top → right
+    expect(open.closed).toBe(false)
+    expect(pts(open)).toEqual([[8, 4], [4, 8], [0, 4], [4, 0]])
+  })
+
+  it('removing two touching sides leaves a chevron', () => {
+    const out = removeSegments(rhombus(), new Set([0, 1])) // the two right-hand sides
+    expect(out).toHaveLength(1)
+    expect(pts(out[0])).toEqual([[4, 8], [0, 4], [4, 0]])
+  })
+
+  it('removing two opposite sides leaves two separate lines', () => {
+    const out = removeSegments(rhombus(), new Set([0, 2]))
+    expect(out.map(pts)).toEqual([[[8, 4], [4, 8]], [[0, 4], [4, 0]]])
+  })
+
+  it('splits an open path and drops the handles of removed curves', () => {
+    const line = { closed: false, nodes: [0, 1, 2, 3].map((x) => ({ x, y: 0, r: 0, in: { x: x - 0.3, y: 0 }, out: { x: x + 0.3, y: 0 } })) }
+    const out = removeSegments(line, new Set([1]))
+    expect(out.map(pts)).toEqual([[[0, 0], [1, 0]], [[2, 0], [3, 0]]])
+    expect(out[0].nodes[1].out).toBeUndefined()
+    expect(out[1].nodes[0].in).toBeUndefined()
+  })
+
+  it('opens a path at a point', () => {
+    const [open] = openAt(rhombus(), 1)
+    expect(pts(open)).toEqual([[8, 4], [4, 8], [0, 4], [4, 0], [8, 4]])
+    expect(openAt({ closed: false, nodes: [0, 1, 2].map((x) => ({ x, y: 0, r: 0 })) }, 1).map(pts)).toEqual([[[0, 0], [1, 0]], [[1, 0], [2, 0]]])
+  })
+})
+
+describe('corners', () => {
+  const rhombus = makePolygon({ x: 4, y: 2, w: 8, h: 12 }, 4).contours[0] // tall: sharp top and bottom
+  it('finds the angle inside each corner', () => {
+    const a = cornerAngles(rhombus).map((x) => Math.round(((x ?? 0) * 180) / Math.PI))
+    expect(a[0]).toBe(a[2]) // top and bottom match
+    expect(a[1]).toBe(a[3])
+    expect(a[0]).toBeLessThan(90)
+    expect(a[0] + a[1]).toBe(180)
+  })
+
+  it('gives wide corners a bigger radius so all four look equally rounded', () => {
+    const r = evenRadii(rhombus, 2)
+    expect(r[1]).toBeGreaterThan(r[0])
+    expect((r[0] + r[1] + r[2] + r[3]) / 4).toBeCloseTo(2, 1)
+    // Equal cuts: radius / tan(angle / 2) is the same at every corner.
+    const cuts = cornerAngles(rhombus).map((a, i) => r[i] / Math.tan(a! / 2))
+    expect(cuts[0]).toBeCloseTo(cuts[1], 1)
+  })
+
+  it('leaves a square alone', () => {
+    expect(evenRadii(makeRect({ x: 0, y: 0, w: 4, h: 4 }).contours[0], 1)).toEqual([1, 1, 1, 1])
+  })
+})
+
+describe('removing a side of a rounded shape', () => {
+  it('keeps the rounded corners at its ends, so the width stays the same', () => {
+    const rect = makeRect({ x: 0, y: 0, w: 10, h: 10 }, 2) // corners: top-left, top-right, bottom-right, bottom-left
+    const [u] = removeSegments(rect.contours[0], new Set([2])) // the bottom side
+    const shape = { ...rect, contours: [u] }
+    expect(u.closed).toBe(false)
+    expect(boundsOf([shape])).toEqual({ x: 0, y: 0, w: 10, h: 10 })
+    const ends = [u.nodes[0], u.nodes[u.nodes.length - 1]].map((n) => [n.x, n.y])
+    expect(ends).toEqual([[2, 10], [8, 10]]) // the open ends sit where the curves meet the removed side
+    // The top corners are untouched and still adjustable.
+    expect(u.nodes.filter((n) => n.r === 2)).toHaveLength(2)
+  })
+
+  it('drops a corner whose sides are both removed instead of leaving a stray curve', () => {
+    const rect = makeRect({ x: 0, y: 0, w: 10, h: 10 }, 2)
+    const out = removeSegments(rect.contours[0], new Set([1, 2])) // right and bottom sides
+    expect(out).toHaveLength(1)
+    const shape = { ...rect, contours: out }
+    // An L from the bottom-left curve, up the left side and along the top to the top-right curve.
+    expect(boundsOf([shape])).toEqual({ x: 0, y: 0, w: 10, h: 10 })
+    const ends = [out[0].nodes[0], out[0].nodes[out[0].nodes.length - 1]].map((n) => [n.x, n.y])
+    expect(ends).toEqual([[2, 10], [10, 2]])
+    // Nothing remains near the removed bottom-right corner.
+    expect(out[0].nodes.some((n) => n.x > 9 && n.y > 9)).toBe(false)
+  })
+
+  it('works on a rounded rhombus with two touching sides removed', () => {
+    const rh = makePolygon({ x: 0, y: 0, w: 8, h: 12 }, 4).contours[0]
+    const rounded = { ...rh, nodes: rh.nodes.map((n) => ({ ...n, r: 1 })) }
+    const out = removeSegments(rounded, new Set([0, 1])) // the two right-hand sides
+    expect(out).toHaveLength(1)
+    // Only the kept top and bottom curves reach a little past the tips; no right-hand corner is left.
+    expect(out[0].nodes.every((n) => n.x < 5)).toBe(true)
+    expect(out[0].nodes.some((n) => Math.abs(n.y - 6) < 0.5 && n.x > 7)).toBe(false)
+  })
+
+  it('drops the corner curve when the two sides are deleted one at a time', () => {
+    const rh = makePolygon({ x: 0, y: 0, w: 8, h: 12 }, 4).contours[0] // top, right, bottom, left
+    const rounded = { ...rh, nodes: rh.nodes.map((n) => ({ ...n, r: 1 })) }
+    const [first] = removeSegments(rounded, new Set([0])) // top → right side
+    // The right corner kept its curve, since it still had its lower side.
+    const next = first.nodes.findIndex((_, i) => i < first.nodes.length - 1 && Math.abs(first.nodes[i + 1].y - 12) < 1.5 && first.nodes[i + 1].x < 5)
+    const out = removeSegments(first, new Set([next])) // now the right → bottom side
+    expect(out).toHaveLength(1)
+    expect(out[0].nodes.some((n) => Math.abs(n.y - 6) < 1 && n.x > 7)).toBe(false) // no stray curve at the right
+  })
+
+  it('leaves sharp corners as plain ends', () => {
+    const [u] = removeSegments(makeRect({ x: 0, y: 0, w: 10, h: 10 }).contours[0], new Set([2]))
+    expect(u.nodes.map((n) => [n.x, n.y])).toEqual([[0, 10], [0, 0], [10, 0], [10, 10]])
+  })
+})
+
+describe('rounding skinny shapes', () => {
+  it('turns a skinny rectangle with a big radius into an even pill, top and bottom', () => {
+    const c = makeRect({ x: 2, y: 2, w: 2, h: 12 }, 3).contours[0]
+    // Both ends are half circles of radius 1 (half the width).
+    expect(contourD(c)).toBe('M2 3C2 2.448 2.448 2 3 2L3 2C3.552 2 4 2.448 4 3L4 13C4 13.552 3.552 14 3 14L3 14C2.448 14 2 13.552 2 13Z')
+  })
+
+  it('handles the same thing on a wide, short rectangle', () => {
+    const c = makeRect({ x: 2, y: 6, w: 12, h: 3 }, 3).contours[0]
+    const d = contourD(c)
+    expect(d).toContain('C13.328 6 14 6.672 14 7.5') // right end: a true half circle
+    expect(d).toContain('C2.672 9 2 8.328 2 7.5') // left end matches it
+    expect(boundsOf([{ id: 's', contours: [c], fill: false, stroke: true }])).toEqual({ x: 2, y: 6, w: 12, h: 3 })
+  })
+})
+
+describe('turning back', () => {
+  const tri = () => makePolygon({ x: 2, y: 3, w: 10, h: 8 }, 3) // lopsided once turned
+  const pts = (s: { contours: { nodes: { x: number; y: number }[] }[] }) => s.contours[0].nodes.map((n) => [Math.round(n.x * 100) / 100, Math.round(n.y * 100) / 100])
+
+  it('lands exactly where it started, turned in several steps', () => {
+    let s = tri()
+    for (const deg of [30, 15, -20, 40]) s = rotateShapes([s], pivotFor([s]), deg)[0]
+    const back = rotateShapes([s], pivotFor([s]), -65)[0]
+    expect(pts(back)).toEqual(pts(tri()))
+    expect(back.turn?.angle).toBe(0)
+  })
+
+  it('turns back to the moved spot after being moved while turned', () => {
+    let s = rotateShapes([tri()], pivotFor([tri()]), 30)[0]
+    s = mapPoints(s, (p) => ({ x: p.x + 1.5, y: p.y - 1 }))
+    const back = rotateShapes([s], pivotFor([s]), -30)[0]
+    expect(pts(back)).toEqual(pts(mapPoints(tri(), (p) => ({ x: p.x + 1.5, y: p.y - 1 }))))
+  })
+
+  it('remembers the angle through a flip', () => {
+    const s = rotateShapes([tri()], pivotFor([tri()]), 30)[0]
+    const [f] = flipShapes([s], pivotOf(s), 'x')
+    expect(f.turn?.angle).toBe(-30)
   })
 })

@@ -9,7 +9,21 @@ const close = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =
 
 describe('parametric shapes', () => {
   it('fills the box it is drawn in, for every preset', () => {
-    for (const p of PRESETS) close(boundsOf([makeShape(p.type, p.v, frame)])!, frame)
+    for (const p of PRESETS.filter((x) => x.type !== 'moon')) close(boundsOf([makeShape(p.type, p.v, frame)])!, frame)
+  })
+
+  it('draws a moon as a slice of the circle in its box, from crescent to gibbous', () => {
+    const square = { x: 2, y: 2, w: 12, h: 12 }
+    const width = (phase: number) => boundsOf([makeShape('moon', { phase }, square)])!.w
+    expect(width(0)).toBeCloseTo(6, 2) // half moon
+    expect(width(0.5)).toBeCloseTo(9, 2) // gibbous: centre + half the radius
+    expect(width(-0.5)).toBeCloseTo(6, 2) // crescent: the outer edge still reaches the middle
+    const b = boundsOf([makeShape('moon', { phase: 0.5 }, square)])!
+    expect(b.x).toBeCloseTo(2, 3)
+    expect(b.h).toBeCloseTo(12, 3)
+    // Rotating it 180° keeps it adjustable: that's the waxing moon.
+    const [turned] = rotateShapes([makeShape('moon', { phase: 0.5 }, square)], { x: 8, y: 8 }, 180)
+    expect(syncGen(turned).gen?.angle).toBe(180)
   })
 
   it('stays adjustable after a move, a resize and a rotation', () => {

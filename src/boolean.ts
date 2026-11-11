@@ -22,7 +22,8 @@ function toItem(s: Shape): paper.PathItem {
           n.out ? new paper.Point(n.out.x - n.x, n.out.y - n.y) : undefined,
         ),
     )
-    return new paper.Path({ segments, closed: c.closed, insert: false })
+    // A filled open path is drawn closed (the fill spans the gap), so combine it that way too.
+    return new paper.Path({ segments, closed: c.closed || s.fill, insert: false })
   })
   return new paper.CompoundPath({ children, fillRule: 'evenodd', insert: false })
 }
@@ -179,10 +180,26 @@ function result(op: LiveOp, pieces: Shape[]): Shape | null {
   return combine(pieces, op)
 }
 
+/**
+ * Unpack combinations that use the same operation into their pieces, so every shape stays
+ * movable on its own. This never changes the result: merging, keeping the overlap and
+ * cutting the overlap don't depend on grouping, and cutting B then C out of A is cutting
+ * both out of A. A cut-out only unpacks as the base (the bottom piece), since cutting a
+ * cut-out out of something is not the same.
+ */
+export function unpack(pieces: Shape[], op: LiveOp): Shape[] {
+  if (op === 'bridge') return pieces
+  return pieces.flatMap((p, i) => (p.bool && p.bool.op === op && (op !== 'subtract' || i === 0) ? p.bool.children : [p]))
+}
+
 /** Combine shapes but keep them as pieces, so they can still be moved and the result redone. */
 export function makeLive(pieces: Shape[], op: LiveOp): Shape | null {
-  const made = result(op, pieces)
-  return made && { ...made, id: uid(), bool: { op, children: pieces } }
+  const flat = unpack(pieces, op)
+  const made = result(op, flat)
+  if (!made) return null
+  // An unpacked bottom combination keeps the paint it had, not its first piece's.
+  const paint = flat !== pieces && pieces[0].bool ? { fill: pieces[0].fill, stroke: pieces[0].stroke } : {}
+  return { ...made, ...paint, id: uid(), bool: { op, children: flat } }
 }
 
 /**
@@ -190,7 +207,8 @@ export function makeLive(pieces: Shape[], op: LiveOp): Shape | null {
  * left it is no longer a combination, so that piece takes its place; with none it goes.
  * A result that is empty (say the pieces no longer overlap) is kept, so moving back restores it.
  */
-export function relive(s: Shape, pieces: Shape[], op: LiveOp = s.bool!.op): Shape[] {
+export function relive(s: Shape, given: Shape[], op: LiveOp = s.bool!.op): Shape[] {
+  const pieces = unpack(given, op)
   if (!pieces.length) return []
   if (pieces.length === 1) return [pieces[0]]
   const made = result(op, pieces)

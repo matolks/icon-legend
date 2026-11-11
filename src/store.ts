@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { defaultStroke, newIcon, shapesFor, type Icon, type Library, type Shape } from './model'
+import { copySize, defaultStroke, newIcon, shapesFor, withShapes, type Icon, type Library, type Shape } from './model'
 import { syncGen } from './shapes'
 
 const syncDeep = (s: Shape): Shape => {
@@ -97,14 +97,15 @@ export function useEditor() {
     [update, iconId],
   )
 
+  /** Edit the shapes of the size on screen, or of `at` when given (say, the source). */
   const editShapes = useCallback(
-    (fn: (s: Shape[]) => Shape[], transient = false) => {
+    (fn: (s: Shape[]) => Shape[], transient = false, at = size) => {
       editIcon(
         (i) => {
-          const before = shapesFor(i, size)
+          const before = shapesFor(i, at)
           const byId = new Map(before.map((s) => [s.id, s]))
           const shapes = fn(before).map(syncDeep).map((s) => syncBool(s, byId))
-          return { ...i, variants: { ...i.variants, [size]: { ...i.variants[size], shapes } } }
+          return withShapes(i, at, shapes)
         },
         transient,
       )
@@ -119,9 +120,21 @@ export function useEditor() {
     [editIcon, size],
   )
 
-  const followSource = useCallback(() => {
-    editIcon((i) => ({ ...i, variants: { ...i.variants, [size]: { ...i.variants[size], shapes: null } } }))
-  }, [editIcon, size])
+  /** Throw away a size's own drawing so it copies the main drawing again. */
+  const followSource = useCallback(
+    (at = size) => {
+      editIcon((i) => (at === i.source ? i : copySize(i, at, i.source)))
+    },
+    [editIcon, size],
+  )
+
+  /** Make size `at` (the one on screen by default) take another size's drawing. */
+  const copyFrom = useCallback(
+    (from: number, at = size) => {
+      editIcon((i) => copySize(i, at, from))
+    },
+    [editIcon, size],
+  )
 
   const detach = useCallback(() => editShapes((s) => s), [editShapes])
 
@@ -186,6 +199,7 @@ export function useEditor() {
     editShapes,
     setStroke,
     followSource,
+    copyFrom,
     detach,
     useAsSource,
     addSize,

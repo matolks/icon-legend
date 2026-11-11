@@ -133,3 +133,63 @@ describe('live combinations', () => {
     expect(flatten(live).bool).toBeUndefined()
   })
 })
+
+describe('cutting several shapes out of one', () => {
+  const circle = makeEllipse({ x: 1, y: 1, w: 14, h: 14 })
+  const a = makeRect({ x: 3, y: 6, w: 3, h: 3 })
+  const b = makeRect({ x: 10, y: 6, w: 3, h: 3 })
+
+  it('adds the second cut-out as another piece instead of nesting', () => {
+    const first = makeLive([circle, a], 'subtract')!
+    const second = makeLive([first, b], 'subtract')!
+    expect(second.bool!.children.map((c) => c.id)).toEqual([circle.id, a.id, b.id])
+    expect(second.contours).toHaveLength(3) // the circle with two holes
+  })
+
+  it('gives the same result as cutting both at once', () => {
+    const nested = makeLive([makeLive([circle, a], 'subtract')!, b], 'subtract')!
+    const flat = makeLive([circle, a, b], 'subtract')!
+    expect(shapeD(nested)).toBe(shapeD(flat))
+  })
+
+  it('keeps each piece movable afterwards', () => {
+    const live = makeLive([makeLive([circle, a], 'exclude')!, b], 'exclude')!
+    const moved = live.bool!.children.map((c) => (c.id === a.id ? mapPoints(c, (p) => ({ x: p.x, y: p.y + 2 })) : c))
+    const [again] = relive(live, moved)
+    expect(again.bool!.children).toHaveLength(3)
+    expect(again.contours).toHaveLength(3)
+  })
+
+  it('only unpacks a cut-out when it is the base', () => {
+    const inner = makeLive([makeRect({ x: 4, y: 4, w: 8, h: 8 }), a], 'subtract')!
+    const outer = makeLive([circle, inner], 'subtract')! // cutting a cut-out out of the circle
+    expect(outer.bool!.children).toHaveLength(2)
+  })
+
+  it('unpacks combinations nested before this change when they are redone', () => {
+    const first = makeLive([circle, a], 'subtract')!
+    const old = { ...first, id: 'old', bool: { op: 'subtract' as const, children: [first, b] } }
+    expect(relive(old, old.bool.children)[0].bool!.children).toHaveLength(3)
+  })
+})
+
+describe('combining filled open paths', () => {
+  // A pencil: a rectangle with its right side removed, plus a triangle tip on that side.
+  const body = { id: 'body', fill: true, stroke: false, contours: [{ closed: false, nodes: [[10, 5], [2, 5], [2, 11], [10, 11]].map(([x, y]) => ({ x, y, r: 0 })) }] }
+  const tip = { id: 'tip', fill: true, stroke: false, contours: [{ closed: true, nodes: [[10, 5], [14, 8], [10, 11]].map(([x, y]) => ({ x, y, r: 0 })) }] }
+
+  it('merges a filled open body and its tip into one seamless outline', () => {
+    const merged = combine([body, tip], 'unite')!
+    expect(merged.contours).toHaveLength(1)
+    expect(merged.contours[0].closed).toBe(true)
+    expect(boundsOf([merged])).toEqual({ x: 2, y: 5, w: 12, h: 6 })
+    // The join line between them is gone: no point sits partway up the shared edge.
+    expect(merged.contours[0].nodes.some((n) => n.x === 10 && n.y > 5 && n.y < 11)).toBe(false)
+  })
+
+  it('can then have a shape cut out of it', () => {
+    const merged = combine([body, tip], 'unite')!
+    const cut = combine([merged, makeRect({ x: 4, y: 7, w: 3, h: 2 })], 'subtract')!
+    expect(cut.contours).toHaveLength(2)
+  })
+})

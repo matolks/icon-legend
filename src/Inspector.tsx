@@ -1,9 +1,10 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { flatten, makeLive, OP_LABEL, relive, type BooleanOp, type LiveOp } from './boolean'
 import { EMPTY, parseKey, type Selection } from './Canvas'
-import { alignShapes, boundsOf, flipShapes, joinEnds, mapPoints, rotateShapes, skewShapes, snapShapes, toDiamond, type Align, type EndRef } from './geometry'
-import type { Shape } from './model'
+import { alignShapes, boundsOf, cornerAngles, evenRadii, flipShapes, pivotFor, pivotOf, openAt, removeSides, joinEnds, mapPoints, rotateShapes, skewShapes, snapShapes, toDiamond, type Align, type EndRef } from './geometry'
+import { sizesOf, type Shape } from './model'
 import { regenerate, SPECS } from './shapes'
+import { MatchPanel } from './MatchPanel'
 import { ShapeThumb } from './ShapePicker'
 import type { Editor } from './store'
 
@@ -17,7 +18,7 @@ const COMBINE_OPS: { op: BooleanOp; label: string; title: string; glyph: ReactNo
   {
     op: 'subtract',
     label: 'Cut out',
-    title: 'Cut the top shapes out of the bottom shape',
+    title: 'Remove the top shapes, and the area they cover, from the bottom shape',
     glyph: <><path d="M1 1H10V6H6V10H1Z" fill="currentColor" /><rect x="6.5" y="6.5" width="8" height="8" fill="none" stroke="currentColor" strokeDasharray="1.5 1.5" /></>,
   },
   {
@@ -29,7 +30,7 @@ const COMBINE_OPS: { op: BooleanOp; label: string; title: string; glyph: ReactNo
   {
     op: 'exclude',
     label: 'Cut overlap',
-    title: 'Cut away the area where the shapes overlap and keep the rest',
+    title: 'Keep both shapes but leave the area where they overlap empty. Parts that stick out stay filled.',
     glyph: <path d="M1 1H10V6H6V10H1ZM10 6H15V15H6V10H10Z" fill="currentColor" />,
   },
 ]
@@ -230,6 +231,50 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
       true,
     )
 
+  /**
+   * Per-corner editing for one closed shape with a handful of corners: each gets its own
+   * radius box, labelled by the direction it points from the shape's middle.
+   */
+  const one = selected.length === 1 && !sel.nodes.length ? selected[0] : undefined
+  const cornerList =
+    one && !one.bool && one.contours.every((c) => c.closed) && box
+      ? one.contours.flatMap((c, ci) => {
+          const angles = cornerAngles(c)
+          return c.nodes.flatMap((n, ni) => (angles[ni] === null ? [] : [{ ci, ni, n }]))
+        })
+      : []
+  const showCorners = cornerList.length >= 3 && cornerList.length <= 8
+  const ARROWS = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗']
+  const arrowFor = (x: number, y: number) => {
+    const a = Math.atan2(y - (box!.y + box!.h / 2), x - (box!.x + box!.w / 2))
+    return ARROWS[(Math.round(a / (Math.PI / 4)) + 8) % 8]
+  }
+  const setCorner = (ci: number, ni: number, r: number) =>
+    ed.editShapes(
+      (all) =>
+        all.map((x) =>
+          x.id !== one!.id
+            ? x
+            : { ...x, contours: x.contours.map((c, k) => (k !== ci ? c : { ...c, nodes: c.nodes.map((n, j) => (j === ni ? { ...n, r: Math.max(0, r) } : n)) })) },
+        ),
+      true,
+    )
+  const evenOut = () =>
+    ed.editShapes((all) =>
+      all.map((x) =>
+        x.id !== one!.id
+          ? x
+          : {
+              ...x,
+              contours: x.contours.map((c) => {
+                const radii = evenRadii(c, radius)
+                return { ...c, nodes: c.nodes.map((n, j) => ({ ...n, r: radii[j] })) }
+              }),
+            },
+      ),
+    )
+  const uneven = showCorners && new Set(cornerList.map((k) => k.n.r)).size > 1
+
   const setBox = (key: 'x' | 'y' | 'w' | 'h', v: number) => {
     if (!box) return
     const next = { ...box, [key]: key === 'w' || key === 'h' ? Math.max(0.01, v) : v }
@@ -278,9 +323,17 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
     { how: 'bottom', label: 'Align bottom', line: 'M1.5 14h13', bars: 'M4 3.5h3v8H4zM9 6.5h3v5H9z' },
   ]
 
+  // Total turn of the selection, when every selected shape is turned the same amount.
+  const angles = [...new Set(selected.map((s) => ((((s.turn?.angle ?? 0) % 360) + 540) % 360) - 180))]
+  const turnedBy = angles.length === 1 ? angles[0] : null
+  const anyTurned = selected.some((s) => s.turn && s.turn.angle % 360 !== 0)
+  const straighten = () =>
+    transform((sh) => sh.flatMap((s) => (s.turn && s.turn.angle % 360 !== 0 ? rotateShapes([s], pivotOf(s), -s.turn.angle) : [s])))
+
   const diamondable = selected.length > 0 && selected.every((s) => toDiamond(s))
 
-  const hasOpen = selected.some((s) => s.contours.some((c) => !c.closed))
+  // Open lines can't be combined, unless they're filled: then they already read as closed shapes.
+  const hasOpen = selected.some((s) => !s.fill && s.contours.some((c) => !c.closed))
   const canCombine = selected.length >= 2 && !hasOpen
   const canConnect = findEnds(shapes, sel) !== null
 
@@ -332,19 +385,40 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
           onBegin={ed.checkpoint}
           onChange={(v) => ed.setStroke(v, true)}
         />
-        <p className="status">
-          {isSource
-            ? 'Other sizes follow this drawing until you edit them.'
-            : follows
-              ? `Follows the ${icon.source} px drawing. Editing here gives this size its own drawing.`
-              : 'Has its own drawing.'}
-        </p>
+        {isSource ? (
+          <>
+            <p className="status">The main drawing. Other sizes copy it until you edit them.</p>
+            {sizesOf(icon)
+              .filter((sz) => sz !== icon.source && icon.variants[sz].shapes)
+              .map((sz) => (
+                <div key={sz} className="own">
+                  <span>
+                    <b>{sz} px</b> has its own drawing, so changes here don't reach it.
+                  </span>
+                  <span className="own-actions">
+                    <button title={`Make ${sz} px copy this drawing again`} onClick={() => ed.followSource(sz)}>
+                      Copy this to {sz}
+                    </button>
+                    <button title={`Use the ${sz} px drawing here instead`} onClick={() => ed.copyFrom(sz)}>
+                      Use {sz} here
+                    </button>
+                  </span>
+                </div>
+              ))}
+          </>
+        ) : follows ? (
+          <p className="status">
+            Copies the {icon.source} px drawing. Editing here gives this size its own drawing; the {icon.source} px won't change.
+          </p>
+        ) : (
+          <div className="own">
+            <span>Own drawing. Changes to the {icon.source} px don't reach it.</span>
+            <span className="own-actions">
+              <button onClick={() => ed.followSource()}>Copy {icon.source} px again</button>
+            </span>
+          </div>
+        )}
         <div className="row">
-          {!isSource && !follows && (
-            <button onClick={ed.followSource}>Follow {icon.source} px</button>
-          )}
-          {!isSource && follows && <button onClick={ed.detach}>Draw separately</button>}
-          {!isSource && <button onClick={ed.useAsSource}>Make source</button>}
           <button title="Select every shape (⌘A), then drag inside the box to move them" onClick={onSelectAll} disabled={!shapes.length}>
             Select all
           </button>
@@ -360,6 +434,44 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
 
       {selected.length > 0 && box ? (
         <>
+          {(sel.segs?.length ?? 0) > 0 && (
+            <section>
+              <h2>
+                {sel.segs!.length} {sel.segs!.length === 1 ? 'side' : 'sides'}
+              </h2>
+              <div className="row">
+                <button
+                  className="primary"
+                  onClick={() => {
+                    ed.editShapes((all) => removeSides(all, sel.segs!))
+                    setSel({ shapes: sel.shapes, nodes: [] })
+                  }}
+                >
+                  Delete {sel.segs!.length === 1 ? 'side' : 'sides'}
+                </button>
+              </div>
+              <p className="hint">The points at each end stay; the path opens where a side is removed. Shift-click to pick more sides. ⌫ works too.</p>
+            </section>
+          )}
+          {sel.nodes.length === 1 && (
+            <section>
+              <h2>Point</h2>
+              <div className="row">
+                <button
+                  title="Split the path at this point: a closed shape gets two ends here, a line splits in two"
+                  onClick={() => {
+                    const r = parseKey(sel.nodes[0])
+                    ed.editShapes((all) =>
+                      all.map((x) => (x.id !== r.shape ? x : { ...x, contours: x.contours.flatMap((c, ci) => (ci === r.c ? openAt(c, r.n) : [c])) })),
+                    )
+                    setSel({ shapes: sel.shapes, nodes: [] })
+                  }}
+                >
+                  Open at this point
+                </button>
+              </div>
+            </section>
+          )}
           <section>
             <h2>{sel.nodes.length ? `${sel.nodes.length} ${sel.nodes.length === 1 ? 'point' : 'points'}` : selected.length === 1 ? 'Shape' : `${selected.length} shapes`}</h2>
             <Num
@@ -372,6 +484,40 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
               onBegin={ed.checkpoint}
               onChange={setRadius}
             />
+            {showCorners && (
+              <div className="corners">
+                <div className="corners-head">
+                  <span className="tg-label">Each corner</span>
+                  <span className="corners-actions">
+                    {uneven && (
+                      <button title="Give every corner the same radius" onClick={() => setRadius(radius)}>
+                        Same
+                      </button>
+                    )}
+                    <button
+                      title="Wide corners need a bigger radius to look as rounded as sharp ones. This sets each corner so they all look evenly rounded."
+                      disabled={radius <= 0}
+                      onClick={evenOut}
+                    >
+                      Even look
+                    </button>
+                  </span>
+                </div>
+                <div className="corner-grid">
+                  {cornerList.map(({ ci, ni, n }) => (
+                    <Num
+                      key={`${ci}:${ni}`}
+                      label={arrowFor(n.x, n.y)}
+                      value={n.r}
+                      min={0}
+                      step={0.25}
+                      onBegin={ed.checkpoint}
+                      onChange={(v) => setCorner(ci, ni, v)}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="grid2">
               {(['x', 'y', 'w', 'h'] as const).map((k) => (
                 <Num key={k} label={k.toUpperCase()} value={box[k]} step={step || 0.25} onBegin={ed.checkpoint} onChange={(v) => setBox(k, v)} />
@@ -412,12 +558,14 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
             </section>
           )}
 
+          {!sel.nodes.length && <MatchPanel ed={ed} selected={selected} step={step} setSel={setSel} />}
+
           <section>
             <h2>Transform</h2>
             <div className="tg-grid">
               <Tools label="Rotate">
                 {([-90, -15, 15, 90] as const).map((deg) => (
-                  <Tool key={deg} title={`Rotate ${Math.abs(deg)}° ${deg < 0 ? 'left' : 'right'}`} onClick={() => transform((sh, c) => rotateShapes(sh, c, deg))}>
+                  <Tool key={deg} title={`Rotate ${Math.abs(deg)}° ${deg < 0 ? 'left' : 'right'}`} onClick={() => transform((sh) => rotateShapes(sh, pivotFor(sh), deg))}>
                     <G d={deg < 0 ? 'M3.5 8.5a4.5 4.5 0 1 0 1.4-3.3M3.4 2.4v3h3' : 'M12.5 8.5a4.5 4.5 0 1 1-1.4-3.3M12.6 2.4v3h-3'} />
                     <small>{Math.abs(deg)}</small>
                   </Tool>
@@ -450,7 +598,18 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                 </Tool>
               </Tools>
             </div>
-            <p className="hint">Drag the ○ above the selection to rotate in 15° steps. Hold Alt for single degrees.</p>
+            {anyTurned && (
+              <div className="turned">
+                <span>{turnedBy !== null ? `Turned ${Math.round(turnedBy * 10) / 10}°` : 'Turned by different amounts'}</span>
+                <button title="Turn back to how it was drawn, around the same point" onClick={straighten}>
+                  Straighten
+                </button>
+              </div>
+            )}
+            <p className="hint">
+              Drag the ○ above the selection to rotate in 15° steps. Hold Alt for single degrees. Resize a turned shape after straightening it, or it
+              stretches along the canvas and slants.
+            </p>
           </section>
 
           <section>
@@ -499,12 +658,14 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
             </div>
             <p className="hint">
               {live
-                ? 'Pick another operation to switch it.'
+                ? live.bool!.op === 'exclude'
+                  ? 'Cut overlap keeps both shapes. To remove the top shape and everything it covers, switch to Cut out.'
+                  : 'Pick another operation to switch it.'
                 : hasOpen
-                  ? 'Open lines can’t be combined. Close them first with Connect ends.'
+                  ? 'Open lines can’t be combined. Close them first with Connect ends, or turn on Fill.'
                   : selected.length < 2
                     ? 'Shift-click another shape to combine them.'
-                    : 'The pieces stay movable afterwards. Cut out removes the upper shapes from the lowest.'}
+                    : 'Cut out removes the top shapes and everything they cover. Cut overlap keeps both and only empties where they overlap. Pieces stay movable afterwards.'}
             </p>
           </section>
 
@@ -550,7 +711,7 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
       ) : (
         <section>
           <h2>Selection</h2>
-          <p className="status">Select a shape to set its corners or change its size. Shift-click or drag around several to merge or cut them.</p>
+          <p className="status">Select a shape to set its corners or change its size. Shift-click or drag around several to merge or cut them. In Edit points (A), click a side to select it and ⌫ to remove it.</p>
         </section>
       )}
     </aside>

@@ -1,7 +1,10 @@
 export type Pt = { x: number; y: number }
 
-/** A path point. Handles are absolute coordinates. `r` is the corner radius. */
-export type PathNode = { x: number; y: number; in?: Pt; out?: Pt; r: number }
+/**
+ * A path point. Handles are absolute coordinates. `r` is the corner radius. `arc` marks the
+ * two ends of a rounded corner that was kept as a curve when one of its sides was removed.
+ */
+export type PathNode = { x: number; y: number; in?: Pt; out?: Pt; r: number; arc?: boolean }
 export type Contour = { closed: boolean; nodes: PathNode[] }
 /**
  * The recipe of a parametric shape (star, heart…): its settings, the unrotated box it
@@ -14,7 +17,12 @@ export type ShapeGen = { type: string; v: Record<string, number>; frame: { x: nu
  * worked out again. `op` is a BooleanOp or 'bridge'.
  */
 export type ShapeBool = { op: 'unite' | 'subtract' | 'intersect' | 'exclude' | 'bridge'; children: Shape[] }
-export type Shape = { id: string; contours: Contour[]; fill: boolean; stroke: boolean; gen?: ShapeGen; bool?: ShapeBool }
+/**
+ * How far a shape has been turned in total, and the point it turns around. The point moves
+ * with the shape, so turning it back always lands where it started.
+ */
+export type ShapeTurn = { angle: number; x: number; y: number }
+export type Shape = { id: string; contours: Contour[]; fill: boolean; stroke: boolean; gen?: ShapeGen; bool?: ShapeBool; turn?: ShapeTurn }
 
 /** `shapes: null` means this size follows the source size automatically. */
 export type Variant = { strokeWidth: number; shapes: Shape[] | null }
@@ -32,10 +40,10 @@ export const uid = () => Math.random().toString(36).slice(2, 10)
 
 /**
  * Larger icons get a heavier stroke, but proportionally lighter so they don't look
- * bold: 16 -> 1.5 (9.4%), 24 -> 2 (8.3%), 48 -> 3.5.
+ * bold: 16 -> 1 (6.3%), 24 -> 1.5 (6.3%), 32 -> 2, 48 -> 3.
  */
 export function defaultStroke(size: number): number {
-  const raw = 1.5 + (size - 16) * 0.0625
+  const raw = 1 + (size - 16) * 0.0625
   return Math.max(0.25, Math.round(raw * 4) / 4)
 }
 
@@ -67,4 +75,33 @@ export function shapesFor(icon: Icon, size: number): Shape[] {
   const own = icon.variants[size]?.shapes
   if (own) return own
   return scaleShapes(icon.variants[icon.source].shapes ?? [], size / icon.source)
+}
+
+/**
+ * Give size `at` these shapes. Sizes either copy the main drawing (`icon.source`) or have
+ * their own, and editing a size only ever changes that size:
+ * - Editing a copy gives it its own drawing; the main drawing stays as it was.
+ * - While the main drawing is still empty, the first size you draw on becomes the main one,
+ *   so the other sizes copy whatever you start drawing.
+ */
+export function withShapes(icon: Icon, at: number, shapes: Shape[]): Icon {
+  let i = icon
+  const startingHere = at !== i.source && i.variants[at]?.shapes === null && shapesFor(i, i.source).length === 0
+  if (startingHere) i = { ...i, source: at, variants: { ...i.variants, [i.source]: { ...i.variants[i.source], shapes: null } } }
+  return { ...i, variants: { ...i.variants, [at]: { ...i.variants[at], shapes } } }
+}
+
+/**
+ * Make size `at` take the drawing of size `from`. Copying the main drawing just links `at`
+ * to it again. Copying onto the main drawing makes `from` the main one and links `at` to it.
+ * Anything else copies `from`'s drawing, scaled, as `at`'s own.
+ */
+export function copySize(icon: Icon, at: number, from: number): Icon {
+  if (at === from || !icon.variants[at] || !icon.variants[from]) return icon
+  const v = icon.variants
+  if (from === icon.source) return { ...icon, variants: { ...v, [at]: { ...v[at], shapes: null } } }
+  if (at === icon.source) {
+    return { ...icon, source: from, variants: { ...v, [from]: { ...v[from], shapes: shapesFor(icon, from) }, [at]: { ...v[at], shapes: null } } }
+  }
+  return { ...icon, variants: { ...v, [at]: { ...v[at], shapes: scaleShapes(shapesFor(icon, from), at / from) } } }
 }
