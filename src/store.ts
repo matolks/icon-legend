@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { defaultStroke, newIcon, shapesFor, type Icon, type Library, type Shape } from './model'
+import { syncGen } from './shapes'
 
 const KEY = 'icon-legend.library.v1'
 
@@ -84,7 +85,7 @@ export function useEditor() {
       editIcon(
         (i) => ({
           ...i,
-          variants: { ...i.variants, [size]: { ...i.variants[size], shapes: fn(shapesFor(i, size)) } },
+          variants: { ...i.variants, [size]: { ...i.variants[size], shapes: fn(shapesFor(i, size)).map(syncGen) } },
         }),
         transient,
       )

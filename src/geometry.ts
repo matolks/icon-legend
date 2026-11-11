@@ -251,9 +251,26 @@ export function measureGaps(sel: Box, pad: number, others: Measured[], size: num
   return gaps.filter((g) => Math.abs(g.to - g.from) >= 0.005)
 }
 
+/**
+ * Move a parametric shape's frame along with its points. This only works when the frame
+ * stays an upright, unflipped box (moves and resizes); otherwise the frame is left alone
+ * and `syncGen` drops the recipe because the outline no longer matches it.
+ */
+function mapFrame(gen: Shape['gen'], f: (p: Pt) => Pt): Shape['gen'] {
+  if (!gen) return gen
+  const { x, y, w, h } = gen.frame
+  const a = f({ x, y })
+  const b = f({ x: x + w, y })
+  const c = f({ x, y: y + h })
+  const eps = 1e-6
+  if (Math.abs(a.y - b.y) > eps || Math.abs(a.x - c.x) > eps || b.x - a.x <= eps || c.y - a.y <= eps) return gen
+  return { ...gen, frame: { x: a.x, y: a.y, w: b.x - a.x, h: c.y - a.y } }
+}
+
 export function mapPoints(s: Shape, f: (p: Pt) => Pt): Shape {
   return {
     ...s,
+    gen: mapFrame(s.gen, f),
     contours: s.contours.map((c) => ({
       ...c,
       nodes: c.nodes.map((n) => ({
@@ -342,9 +359,15 @@ export function rotateShapes(shapes: Shape[], c: Pt, deg: number): Shape[] {
   const cos = Math.cos(a)
   const sin = Math.sin(a)
   const r = (v: number) => Math.round(v * 1000) / 1000
-  return shapes.map((s) =>
-    mapPoints(s, (p) => ({ x: r(c.x + (p.x - c.x) * cos - (p.y - c.y) * sin), y: r(c.y + (p.x - c.x) * sin + (p.y - c.y) * cos) })),
-  )
+  const turn = (p: Pt) => ({ x: r(c.x + (p.x - c.x) * cos - (p.y - c.y) * sin), y: r(c.y + (p.x - c.x) * sin + (p.y - c.y) * cos) })
+  return shapes.map((s) => {
+    const turned = mapPoints(s, turn)
+    if (!s.gen) return turned
+    // A parametric shape turns around the middle of its frame and remembers the angle.
+    const f = s.gen.frame
+    const mid = turn({ x: f.x + f.w / 2, y: f.y + f.h / 2 })
+    return { ...turned, gen: { ...s.gen, angle: s.gen.angle + deg, frame: { x: mid.x - f.w / 2, y: mid.y - f.h / 2, w: f.w, h: f.h } } }
+  })
 }
 
 export function flipShapes(shapes: Shape[], c: Pt, axis: 'x' | 'y'): Shape[] {

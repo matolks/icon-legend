@@ -3,7 +3,12 @@ export type Pt = { x: number; y: number }
 /** A path point. Handles are absolute coordinates. `r` is the corner radius. */
 export type PathNode = { x: number; y: number; in?: Pt; out?: Pt; r: number }
 export type Contour = { closed: boolean; nodes: PathNode[] }
-export type Shape = { id: string; contours: Contour[]; fill: boolean; stroke: boolean }
+/**
+ * The recipe of a parametric shape (star, heart…): its settings, the unrotated box it
+ * fills and its rotation. Dropped once the outline is edited by hand.
+ */
+export type ShapeGen = { type: string; v: Record<string, number>; frame: { x: number; y: number; w: number; h: number }; angle: number }
+export type Shape = { id: string; contours: Contour[]; fill: boolean; stroke: boolean; gen?: ShapeGen }
 
 /** `shapes: null` means this size follows the source size automatically. */
 export type Variant = { strokeWidth: number; shapes: Shape[] | null }
@@ -43,6 +48,7 @@ export function scaleShapes(shapes: Shape[], k: number): Shape[] {
   const p = (q?: Pt) => (q ? { x: q.x * k, y: q.y * k } : undefined)
   return shapes.map((s) => ({
     ...s,
+    gen: s.gen && { ...s.gen, frame: { x: s.gen.frame.x * k, y: s.gen.frame.y * k, w: s.gen.frame.w * k, h: s.gen.frame.h * k } },
     contours: s.contours.map((c) => ({
       ...c,
       nodes: c.nodes.map((n) => ({ x: n.x * k, y: n.y * k, in: p(n.in), out: p(n.out), r: n.r * k })),

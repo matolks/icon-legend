@@ -101,8 +101,17 @@ input.name:hover, input.name:focus { background: var(--sheet); border-color: var
 .tools { grid-area: tools; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 0; border-right: 1px solid var(--hairline); }
 .tool { width: 36px; height: 36px; padding: 0; display: grid; place-items: center; background: transparent; border-color: transparent; }
 .tool.on { background: var(--ink); color: var(--sheet); }
-.sides { display: grid; justify-items: center; gap: 4px; margin-top: 6px; font: 400 9px/1 var(--data); color: var(--graphite); }
-.sides input { width: 40px; padding: 5px 2px; text-align: center; }
+.tools { position: relative; z-index: 2; }
+.shape-picker { position: absolute; top: 8px; left: calc(100% + 6px); width: 216px; padding: 10px; background: var(--sheet); border: 1px solid var(--ink); border-radius: 3px; box-shadow: 0 8px 24px rgb(20 24 27 / 0.18); }
+.shape-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.shape-opt { display: flex; align-items: center; gap: 7px; padding: 5px 7px; border-color: transparent; background: transparent; text-align: left; }
+.shape-opt svg { flex: none; display: block; }
+.shape-opt.on { background: var(--ink); color: var(--sheet); }
+.shape-params { display: grid; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--hairline); }
+.shape-params label { display: grid; gap: 4px; font-size: 12px; }
+.shape-params label span { display: flex; justify-content: space-between; }
+.shape-params b { font: 400 10px/1 var(--data); color: var(--graphite); }
+.gen-head { display: flex; align-items: center; gap: 6px; }
 
 .stage { grid-area: stage; min-width: 0; min-height: 0; padding: 12px; background: var(--vellum-2); }
 .sheet { position: relative; width: 100%; height: 100%; }

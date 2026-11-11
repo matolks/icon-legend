@@ -5,6 +5,8 @@ import { mapPoints } from './geometry'
 import { connectSelection, Inspector } from './Inspector'
 import { scaleShapes, uid, type Shape } from './model'
 import { Home } from './Home'
+import { ShapePicker } from './ShapePicker'
+import { PRESETS, type Preset } from './shapes'
 import { Preview } from './Preview'
 import { Glyph, ProofStrip } from './ProofStrip'
 import { useEditor } from './store'
@@ -14,10 +16,7 @@ const TOOLS: { id: Tool; key: string; label: string; glyph: ReactNode }[] = [
   { id: 'node', key: 'A', label: 'Edit points', glyph: <><path d="M5 19C5 10 10 5 19 5" /><rect x="3" y="17" width="4" height="4" /><rect x="17" y="3" width="4" height="4" /></> },
   { id: 'rect', key: 'R', label: 'Rectangle', glyph: <rect x="4" y="5" width="16" height="14" rx="2" /> },
   { id: 'ellipse', key: 'O', label: 'Ellipse', glyph: <circle cx="12" cy="12" r="8" /> },
-  { id: 'triangle', key: 'T', label: 'Triangle', glyph: <path d="M12 4l8 15H4z" /> },
-  { id: 'diamond', key: 'D', label: 'Diamond', glyph: <path d="M12 3l8 9-8 9-8-9z" /> },
-  { id: 'polygon', key: 'Y', label: 'Polygon', glyph: <path d="M12 3.5l7.4 4.25v8.5L12 20.5l-7.4-4.25v-8.5z" /> },
-  { id: 'star', key: 'S', label: 'Star', glyph: <path d="M12 3.5l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6-4.5-4.2 6.1-.7z" /> },
+  { id: 'shape', key: 'S', label: 'Shapes: star, heart, polygon…', glyph: <path d="M12 3.5l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6-4.5-4.2 6.1-.7z" /> },
   { id: 'line', key: 'L', label: 'Line', glyph: <path d="M5 19L19 5" /> },
   { id: 'pen', key: 'P', label: 'Pen', glyph: <><path d="M12 3l5 10-5 8-5-8z" /><path d="M12 3v8" /></> },
 ]
@@ -47,7 +46,7 @@ export function App() {
   const [centerSnap, setCenterSnap] = useState(true)
   const [showGaps, setShowGaps] = useState(true)
   const [view, setView] = useState<View>('home')
-  const [sides, setSides] = useState({ polygon: 6, star: 5 })
+  const [preset, setPreset] = useState<Preset>(PRESETS[3])
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const clip = useRef<{ shapes: Shape[]; iconId: string; size: number; pastes: number }>(undefined)
 
@@ -290,25 +289,11 @@ export function App() {
               </svg>
             </button>
           ))}
-          {(tool === 'polygon' || tool === 'star') && (
-            <label className="sides" title={tool === 'star' ? 'Points on the star' : 'Sides on the polygon'}>
-              <span>{tool === 'star' ? 'Points' : 'Sides'}</span>
-              <input
-                type="number"
-                min={tool === 'star' ? 4 : 3}
-                max={16}
-                value={sides[tool]}
-                onChange={(e) => {
-                  const n = Math.round(Number(e.target.value))
-                  if (n >= 3 && n <= 16) setSides({ ...sides, [tool]: n })
-                }}
-              />
-            </label>
-          )}
+          {tool === 'shape' && <ShapePicker preset={preset} setPreset={setPreset} />}
         </div>
 
         <main className="stage">
-          <Canvas ed={ed} tool={tool} setTool={setTool} sel={sel} setSel={setSel} step={step} centerSnap={centerSnap} showGaps={showGaps} sides={sides} />
+          <Canvas ed={ed} tool={tool} setTool={setTool} sel={sel} setSel={setSel} step={step} centerSnap={centerSnap} showGaps={showGaps} preset={preset} />
         </main>
 
         <Inspector ed={ed} sel={sel} setSel={setSel} step={step} say={say} onSelectAll={selectAll} />

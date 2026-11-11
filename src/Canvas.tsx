@@ -8,7 +8,6 @@ import {
   makeEllipse,
   makeLine,
   makePath,
-  makePolygon,
   makeRect,
   mapPoints,
   measureGaps,
@@ -17,16 +16,16 @@ import {
   reverseContour,
   rotateShapes,
   shapeD,
-  starInner,
   toggleSmooth,
   type Box,
 } from './geometry'
 import type { PathNode, Pt, Shape } from './model'
+import { makeShape, type Preset } from './shapes'
 import type { Editor } from './store'
 
-export type Tool = 'select' | 'node' | 'rect' | 'ellipse' | 'triangle' | 'diamond' | 'polygon' | 'star' | 'line' | 'pen'
-type BoxTool = 'rect' | 'ellipse' | 'triangle' | 'diamond' | 'polygon' | 'star'
-const BOX_TOOLS: Tool[] = ['rect', 'ellipse', 'triangle', 'diamond', 'polygon', 'star']
+export type Tool = 'select' | 'node' | 'rect' | 'ellipse' | 'shape' | 'line' | 'pen'
+type BoxTool = 'rect' | 'ellipse' | 'shape'
+const BOX_TOOLS: Tool[] = ['rect', 'ellipse', 'shape']
 export type Selection = { shapes: string[]; nodes: string[] }
 export const EMPTY: Selection = { shapes: [], nodes: [] }
 
@@ -62,8 +61,8 @@ type Props = {
   step: number
   centerSnap: boolean
   showGaps: boolean
-  /** Sides for the polygon tool and points for the star tool. */
-  sides: { polygon: number; star: number }
+  /** What the Shape tool draws, with its settings. */
+  preset: Preset
 }
 
 const CENTER_PULL_PX = 5
@@ -72,7 +71,7 @@ const ANGLE_PULL_DEG = 3
 
 const isEnd = (nodes: PathNode[], n: number) => n === 0 || n === nodes.length - 1
 
-export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showGaps, sides }: Props) {
+export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showGaps, preset }: Props) {
   const { size, shapes } = ed
   const strokeWidth = ed.variant.strokeWidth
   const svgRef = useRef<SVGSVGElement>(null)
@@ -573,15 +572,9 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
           ? makeRect(rect)
           : d.tool === 'ellipse'
             ? makeEllipse(rect)
-            : d.tool === 'triangle'
-              ? makePolygon(rect, 3)
-              : d.tool === 'diamond'
-                ? makePolygon(rect, 4)
-                : d.tool === 'polygon'
-                  ? makePolygon(rect, sides.polygon)
-                  : d.tool === 'star'
-                    ? makePolygon(rect, sides.star, starInner(sides.star))
-                    : makeLine(d.start, { x: d.start.x + w, y: d.start.y + h })
+            : d.tool === 'shape'
+              ? makeShape(preset.type, preset.v, rect)
+              : makeLine(d.start, { x: d.start.x + w, y: d.start.y + h })
       if (d.id) made.id = d.id
       else d.id = made.id
       ed.editShapes(() => [...d.orig, made], true)

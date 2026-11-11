@@ -3,6 +3,8 @@ import { bridge, combine, type BooleanOp } from './boolean'
 import { EMPTY, parseKey, type Selection } from './Canvas'
 import { boundsOf, flipShapes, joinEnds, mapPoints, rotateShapes, skewShapes, snapShapes, toDiamond, type EndRef } from './geometry'
 import type { Shape } from './model'
+import { regenerate, SPECS } from './shapes'
+import { ShapeThumb } from './ShapePicker'
 import type { Editor } from './store'
 
 const COMBINE_OPS: { op: BooleanOp; label: string; title: string; glyph: ReactNode }[] = [
@@ -209,6 +211,11 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll }: Props) {
     const done = new Map(fn(selected, c).map((s) => [s.id, s]))
     ed.editShapes((all) => all.map((s) => done.get(s.id) ?? s))
   }
+  const genShape = selected.length === 1 && !sel.nodes.length ? selected[0].gen && selected[0] : undefined
+  const genSpec = genShape && SPECS[genShape.gen!.type]
+  const setParam = (key: string, v: number) =>
+    ed.editShapes((all) => all.map((s) => (s.id === genShape?.id ? regenerate(s, { [key]: v }) : s)), true)
+
   const diamondable = selected.length > 0 && selected.every((s) => toDiamond(s))
 
   const hasOpen = selected.some((s) => s.contours.some((c) => !c.closed))
@@ -312,6 +319,29 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll }: Props) {
               </label>
             </div>
           </section>
+
+          {genShape && genSpec && (
+            <section>
+              <h2 className="gen-head">
+                <ShapeThumb type={genShape.gen!.type} v={genShape.gen!.v} size={16} />
+                {genSpec.label}
+              </h2>
+              {genSpec.params.map((q) => (
+                <Num
+                  key={q.key}
+                  label={q.label}
+                  slider
+                  value={genShape.gen!.v[q.key]}
+                  min={q.min}
+                  max={q.max}
+                  step={q.step}
+                  onBegin={ed.checkpoint}
+                  onChange={(v) => setParam(q.key, Math.min(q.max, Math.max(q.min, v)))}
+                />
+              ))}
+              <p className="status">Stays adjustable through moves, resizes and rotation. Editing its points makes it a plain path.</p>
+            </section>
+          )}
 
           <section>
             <h2>Transform</h2>
