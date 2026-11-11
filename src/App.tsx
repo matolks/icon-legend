@@ -3,13 +3,14 @@ import { Canvas, EMPTY, parseKey, type Selection, type Tool } from './Canvas'
 import { ExportDialog } from './ExportDialog'
 import { mapPoints } from './geometry'
 import { connectSelection, Inspector } from './Inspector'
+import { relive, OP_LABEL } from './boolean'
 import { scaleShapes, uid, type Shape } from './model'
 import { Home } from './Home'
 import { ShapePicker } from './ShapePicker'
 import { PRESETS, type Preset } from './shapes'
 import { Preview } from './Preview'
 import { Glyph, ProofStrip } from './ProofStrip'
-import { useEditor } from './store'
+import { useEditor, type Editor } from './store'
 
 const TOOLS: { id: Tool; key: string; label: string; glyph: ReactNode }[] = [
   { id: 'select', key: 'V', label: 'Select', glyph: <path d="M5 3l14 8-6 2-3 6z" /> },
@@ -37,7 +38,19 @@ const STEPS = [
 ]
 
 export function App() {
-  const ed = useEditor()
+  const root = useEditor()
+  const [openGroup, setOpenGroup] = useState<string | null>(null)
+  const group = openGroup ? root.shapes.find((s) => s.id === openGroup && s.bool) : undefined
+  // While a combined shape is open, the canvas, panel and shortcuts work on its pieces,
+  // and every change to them works the result out again.
+  const ed: Editor = group
+    ? {
+        ...root,
+        shapes: group.bool!.children,
+        editShapes: (fn, transient) =>
+          root.editShapes((all) => all.flatMap((s) => (s.id === group.id && s.bool ? relive(s, fn(s.bool.children)) : [s])), transient),
+      }
+    : root
   const [tool, setTool] = useState<Tool>('select')
   const [sel, setSel] = useState<Selection>(EMPTY)
   const [step, setStep] = useState(0.5)
@@ -56,7 +69,29 @@ export function App() {
     timer.current = setTimeout(() => setMessage(''), 4000)
   }
 
-  useEffect(() => setSel(EMPTY), [ed.icon.id, ed.size])
+  useEffect(() => {
+    setSel(EMPTY)
+    setOpenGroup(null)
+  }, [ed.icon.id, ed.size])
+
+  // The combination can disappear under us: undo, or deleting down to one piece.
+  useEffect(() => {
+    if (openGroup && !group) {
+      setOpenGroup(null)
+      setSel(EMPTY)
+    }
+  }, [openGroup, group])
+
+  const enterGroup = (id: string) => {
+    setOpenGroup(id)
+    setTool('select')
+    setSel(EMPTY)
+  }
+
+  const exitGroup = () => {
+    if (openGroup) setSel({ shapes: [openGroup], nodes: [] })
+    setOpenGroup(null)
+  }
 
   const open = (id: string) => {
     ed.setActiveId(id)
@@ -195,6 +230,10 @@ export function App() {
         return
       }
       if (k === 'escape') {
+        if (openGroup) {
+          exitGroup()
+          return
+        }
         setSel(EMPTY)
         setTool('select')
         return
@@ -293,10 +332,18 @@ export function App() {
         </div>
 
         <main className="stage">
-          <Canvas ed={ed} tool={tool} setTool={setTool} sel={sel} setSel={setSel} step={step} centerSnap={centerSnap} showGaps={showGaps} preset={preset} />
+        {group && (
+          <div className="group-bar" role="status">
+            <span>
+              Editing the pieces of a <b>{OP_LABEL[group.bool!.op]}</b>. Move or reshape them and the result updates.
+            </span>
+            <button className="primary" onClick={exitGroup}>Done</button>
+          </div>
+        )}
+          <Canvas ed={ed} tool={tool} setTool={setTool} sel={sel} setSel={setSel} step={step} centerSnap={centerSnap} showGaps={showGaps} preset={preset} ink={root.shapes} inGroup={!!group} onEnterGroup={enterGroup} onExitGroup={exitGroup} />
         </main>
 
-        <Inspector ed={ed} sel={sel} setSel={setSel} step={step} say={say} onSelectAll={selectAll} />
+        <Inspector ed={ed} sel={sel} setSel={setSel} step={step} say={say} onSelectAll={selectAll} onEnterGroup={enterGroup} />
         <ProofStrip ed={ed} />
       </>}
     </div>

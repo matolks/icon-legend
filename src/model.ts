@@ -8,7 +8,13 @@ export type Contour = { closed: boolean; nodes: PathNode[] }
  * fills and its rotation. Dropped once the outline is edited by hand.
  */
 export type ShapeGen = { type: string; v: Record<string, number>; frame: { x: number; y: number; w: number; h: number }; angle: number }
-export type Shape = { id: string; contours: Contour[]; fill: boolean; stroke: boolean; gen?: ShapeGen }
+/**
+ * A live combination (merge, cut out…). `contours` holds the result, so drawing and export
+ * use it as is, while `children` keeps the pieces so they can still be moved and the result
+ * worked out again. `op` is a BooleanOp or 'bridge'.
+ */
+export type ShapeBool = { op: 'unite' | 'subtract' | 'intersect' | 'exclude' | 'bridge'; children: Shape[] }
+export type Shape = { id: string; contours: Contour[]; fill: boolean; stroke: boolean; gen?: ShapeGen; bool?: ShapeBool }
 
 /** `shapes: null` means this size follows the source size automatically. */
 export type Variant = { strokeWidth: number; shapes: Shape[] | null }
@@ -48,6 +54,7 @@ export function scaleShapes(shapes: Shape[], k: number): Shape[] {
   const p = (q?: Pt) => (q ? { x: q.x * k, y: q.y * k } : undefined)
   return shapes.map((s) => ({
     ...s,
+    bool: s.bool && { ...s.bool, children: scaleShapes(s.bool.children, k) },
     gen: s.gen && { ...s.gen, frame: { x: s.gen.frame.x * k, y: s.gen.frame.y * k, w: s.gen.frame.w * k, h: s.gen.frame.h * k } },
     contours: s.contours.map((c) => ({
       ...c,

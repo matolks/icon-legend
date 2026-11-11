@@ -271,6 +271,7 @@ export function mapPoints(s: Shape, f: (p: Pt) => Pt): Shape {
   return {
     ...s,
     gen: mapFrame(s.gen, f),
+    bool: s.bool && { ...s.bool, children: s.bool.children.map((c) => mapPoints(c, f)) },
     contours: s.contours.map((c) => ({
       ...c,
       nodes: c.nodes.map((n) => ({
@@ -360,14 +361,15 @@ export function rotateShapes(shapes: Shape[], c: Pt, deg: number): Shape[] {
   const sin = Math.sin(a)
   const r = (v: number) => Math.round(v * 1000) / 1000
   const turn = (p: Pt) => ({ x: r(c.x + (p.x - c.x) * cos - (p.y - c.y) * sin), y: r(c.y + (p.x - c.x) * sin + (p.y - c.y) * cos) })
-  return shapes.map((s) => {
-    const turned = mapPoints(s, turn)
+  const one = (s: Shape): Shape => {
+    const turned = { ...mapPoints(s, turn), bool: s.bool && { ...s.bool, children: s.bool.children.map(one) } }
     if (!s.gen) return turned
     // A parametric shape turns around the middle of its frame and remembers the angle.
     const f = s.gen.frame
     const mid = turn({ x: f.x + f.w / 2, y: f.y + f.h / 2 })
     return { ...turned, gen: { ...s.gen, angle: s.gen.angle + deg, frame: { x: mid.x - f.w / 2, y: mid.y - f.h / 2, w: f.w, h: f.h } } }
-  })
+  }
+  return shapes.map(one)
 }
 
 export function flipShapes(shapes: Shape[], c: Pt, axis: 'x' | 'y'): Shape[] {

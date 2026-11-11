@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { bridge, combine, type BooleanOp } from './boolean'
+import { flatten, makeLive, OP_LABEL, relive, type BooleanOp, type LiveOp } from './boolean'
 import { EMPTY, parseKey, type Selection } from './Canvas'
 import { boundsOf, flipShapes, joinEnds, mapPoints, rotateShapes, skewShapes, snapShapes, toDiamond, type EndRef } from './geometry'
 import type { Shape } from './model'
@@ -151,9 +151,10 @@ type Props = {
   step: number
   say: (m: string) => void
   onSelectAll: () => void
+  onEnterGroup: (id: string) => void
 }
 
-export function Inspector({ ed, sel, setSel, step, say, onSelectAll }: Props) {
+export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGroup }: Props) {
   const { size, shapes, icon, variant } = ed
   const selected = shapes.filter((s) => sel.shapes.includes(s.id))
   const box = boundsOf(selected)
@@ -222,9 +223,16 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll }: Props) {
   const canCombine = selected.length >= 2 && !hasOpen
   const canConnect = findEnds(shapes, sel) !== null
 
+  const live = selected.length === 1 && selected[0].bool ? selected[0] : undefined
+  const setOp = (op: LiveOp) => {
+    if (!live) return
+    if (op === 'bridge' && live.bool!.children.length !== 2) return say('Bridge needs exactly two pieces.')
+    ed.editShapes((all) => all.flatMap((s) => (s.id === live.id ? relive(s, s.bool!.children, op) : [s])))
+  }
+
   const runCombine = (op: BooleanOp | 'bridge') => {
     if (op === 'bridge' && selected.length !== 2) return say('Select exactly two shapes to bridge.')
-    const made = op === 'bridge' ? bridge(selected) : combine(selected, op)
+    const made = makeLive(selected, op)
     if (!made && op === 'bridge') return say('One shape hides the other, so there is nothing to bridge.')
     if (!made) return say('That would leave nothing, so the shapes were kept.')
     const firstIndex = shapes.findIndex((s) => sel.shapes.includes(s.id))
@@ -372,18 +380,39 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll }: Props) {
 
           <section>
             <h2>Combine</h2>
+            {live && (
+              <div className="live">
+                <p className="status">
+                  {OP_LABEL[live.bool!.op]} of {live.bool!.children.length} pieces, still live. Double-click it, or use Edit pieces, to move a piece and
+                  watch the result update.
+                </p>
+                <div className="row">
+                  <button className="primary" onClick={() => onEnterGroup(live.id)}>Edit pieces</button>
+                  <button title="Keep only the result as a plain path, so its points can be edited" onClick={() => ed.editShapes((all) => all.map((s) => (s.id === live.id ? flatten(s) : s)))}>
+                    Flatten
+                  </button>
+                </div>
+                <p className="status">Change it to:</p>
+              </div>
+            )}
             <div className="combine">
               {COMBINE_OPS.map(({ op, label, title, glyph }) => (
-                <button key={op} title={title} disabled={!canCombine} onClick={() => runCombine(op)}>
+                <button
+                  key={op}
+                  title={title}
+                  className={live?.bool!.op === op ? 'on' : undefined}
+                  disabled={!canCombine && !live}
+                  onClick={() => (live ? setOp(op) : runCombine(op))}
+                >
                   <svg viewBox="0 0 16 16" width="16" height="16" fillRule="evenodd" aria-hidden="true">{glyph}</svg>
                   {label}
                 </button>
               ))}
               <button
-                className="wide"
+                className={live?.bool!.op === 'bridge' ? 'wide on' : 'wide'}
                 title="Join two shapes with straight sides, like a neck between a head and shoulders. Then use Edit points and drag a side to curve it."
-                disabled={!canCombine || selected.length !== 2}
-                onClick={() => runCombine('bridge')}
+                disabled={live ? live.bool!.children.length !== 2 : !canCombine || selected.length !== 2}
+                onClick={() => (live ? setOp('bridge') : runCombine('bridge'))}
               >
                 <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
                   <path d="M5 1A3.5 3.5 0 0 1 7.6 6.8L11 10H15V15H1V10H5L1.9 6.8A3.5 3.5 0 0 1 5 1Z" fill="currentColor" />
@@ -391,15 +420,15 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll }: Props) {
                 Bridge
               </button>
             </div>
-            <p className="status">
-              {hasOpen
-                ? 'Open lines can’t be combined. Close them first with Connect ends.'
-                : selected.length < 2
-                  ? 'Shift-click another shape to combine them.'
-                  : selected.length === 2
-                    ? 'The result is flattened into one path. Bridge fills the gap between the two.'
-                    : 'The result is flattened into one path.'}
-            </p>
+            {!live && (
+              <p className="status">
+                {hasOpen
+                  ? 'Open lines can’t be combined. Close them first with Connect ends.'
+                  : selected.length < 2
+                    ? 'Shift-click another shape to combine them.'
+                    : 'The pieces stay movable: double-click the result to adjust them. Cut out removes the upper shapes from the lowest.'}
+              </p>
+            )}
           </section>
 
           <section>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { bridge, combine, simplifyContour } from './boolean'
-import { boundsOf, contourD, makeEllipse, makeRect, shapeD } from './geometry'
+import { bridge, combine, flatten, makeLive, relive, simplifyContour } from './boolean'
+import { boundsOf, contourD, makeEllipse, makeRect, mapPoints, shapeD } from './geometry'
 import type { Contour } from './model'
 
 const left = () => makeRect({ x: 2, y: 2, w: 12, h: 12 })
@@ -91,5 +91,45 @@ describe('bridging two shapes', () => {
 
   it('gives up when one shape hides the other', () => {
     expect(bridge([makeRect({ x: 0, y: 0, w: 20, h: 20 }), makeRect({ x: 5, y: 5, w: 4, h: 4 })])).toBeNull()
+  })
+})
+
+describe('live combinations', () => {
+  const outer = makeRect({ x: 2, y: 2, w: 12, h: 12 })
+  const hole = makeRect({ x: 6, y: 6, w: 4, h: 4 })
+
+  it('keeps the pieces alongside the result', () => {
+    const live = makeLive([outer, hole], 'subtract')!
+    expect(live.contours).toHaveLength(2)
+    expect(live.bool?.children.map((c) => c.id)).toEqual([outer.id, hole.id])
+  })
+
+  it('works the result out again when a piece moves', () => {
+    const live = makeLive([outer, hole], 'subtract')!
+    const moved = mapPoints(hole, (p) => ({ x: p.x + 2, y: p.y - 2 }))
+    const [again] = relive(live, [outer, moved])
+    expect(boundsOf([{ ...again, contours: [again.contours[1]] }])).toEqual({ x: 8, y: 4, w: 4, h: 4 })
+  })
+
+  it('keeps an empty result so moving back restores it', () => {
+    const live = makeLive([outer, hole], 'intersect')!
+    const away = mapPoints(hole, (p) => ({ x: p.x + 20, y: p.y }))
+    const [empty] = relive(live, [outer, away])
+    expect(empty.contours).toEqual([])
+    expect(relive(empty, [outer, hole])[0].contours).toHaveLength(1)
+  })
+
+  it('moves the pieces with the result and unwraps when one piece is left', () => {
+    const live = makeLive([outer, hole], 'subtract')!
+    const shifted = mapPoints(live, (p) => ({ x: p.x + 1, y: p.y }))
+    expect(boundsOf(shifted.bool!.children)!.x).toBe(3)
+    expect(relive(live, [outer])).toEqual([outer])
+    expect(relive(live, [])).toEqual([])
+  })
+
+  it('switches operation and flattens to a plain path', () => {
+    const live = makeLive([outer, hole], 'subtract')!
+    expect(relive(live, live.bool!.children, 'unite')[0].contours).toHaveLength(1)
+    expect(flatten(live).bool).toBeUndefined()
   })
 })

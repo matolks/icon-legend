@@ -1,6 +1,6 @@
 import paper from 'paper/dist/paper-core'
 import { bakeContour, boundsOf, sampleShape } from './geometry'
-import { uid, type Contour, type PathNode, type Pt, type Shape } from './model'
+import { uid, type Contour, type PathNode, type Pt, type Shape, type ShapeBool } from './model'
 
 export type BooleanOp = 'unite' | 'subtract' | 'intersect' | 'exclude'
 
@@ -160,4 +160,45 @@ export function bridge(selected: Shape[]): Shape | null {
     stroke: a.stroke,
   }
   return combine([a, quad, b], 'unite')
+}
+
+/* ---------- Live combinations ---------- */
+
+export type LiveOp = ShapeBool['op']
+
+export const OP_LABEL: Record<LiveOp, string> = {
+  unite: 'Merge',
+  subtract: 'Cut out',
+  intersect: 'Keep overlap',
+  exclude: 'Cut overlap',
+  bridge: 'Bridge',
+}
+
+function result(op: LiveOp, pieces: Shape[]): Shape | null {
+  if (op === 'bridge') return pieces.length === 2 ? bridge(pieces) : combine(pieces, 'unite')
+  return combine(pieces, op)
+}
+
+/** Combine shapes but keep them as pieces, so they can still be moved and the result redone. */
+export function makeLive(pieces: Shape[], op: LiveOp): Shape | null {
+  const made = result(op, pieces)
+  return made && { ...made, id: uid(), bool: { op, children: pieces } }
+}
+
+/**
+ * Work a live combination out again after its pieces or operation changed. With one piece
+ * left it is no longer a combination, so that piece takes its place; with none it goes.
+ * A result that is empty (say the pieces no longer overlap) is kept, so moving back restores it.
+ */
+export function relive(s: Shape, pieces: Shape[], op: LiveOp = s.bool!.op): Shape[] {
+  if (!pieces.length) return []
+  if (pieces.length === 1) return [pieces[0]]
+  const made = result(op, pieces)
+  return [{ ...s, contours: made?.contours ?? [], bool: { op, children: pieces } }]
+}
+
+/** Drop the pieces and keep only the result: a plain path again. */
+export function flatten(s: Shape): Shape {
+  const { bool: _pieces, ...plain } = s
+  return plain
 }

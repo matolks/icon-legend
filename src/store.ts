@@ -2,6 +2,23 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { defaultStroke, newIcon, shapesFor, type Icon, type Library, type Shape } from './model'
 import { syncGen } from './shapes'
 
+const syncDeep = (s: Shape): Shape => {
+  const g = syncGen(s)
+  return g.bool ? { ...g, bool: { ...g.bool, children: g.bool.children.map(syncDeep) } } : g
+}
+
+/**
+ * A live combination whose outline was edited directly (points, corners) no longer matches
+ * its pieces, so it becomes a plain path. Moves and resizes change the pieces too, so they
+ * keep it live.
+ */
+function syncBool(s: Shape, before: Map<string, Shape>): Shape {
+  const was = before.get(s.id)
+  if (!s.bool || !was || was.bool !== s.bool || was.contours === s.contours) return s
+  const { bool: _pieces, ...plain } = s
+  return plain
+}
+
 const KEY = 'icon-legend.library.v1'
 
 function load(): Library {
@@ -83,10 +100,12 @@ export function useEditor() {
   const editShapes = useCallback(
     (fn: (s: Shape[]) => Shape[], transient = false) => {
       editIcon(
-        (i) => ({
-          ...i,
-          variants: { ...i.variants, [size]: { ...i.variants[size], shapes: fn(shapesFor(i, size)).map(syncGen) } },
-        }),
+        (i) => {
+          const before = shapesFor(i, size)
+          const byId = new Map(before.map((s) => [s.id, s]))
+          const shapes = fn(before).map(syncDeep).map((s) => syncBool(s, byId))
+          return { ...i, variants: { ...i.variants, [size]: { ...i.variants[size], shapes } } }
+        },
         transient,
       )
     },

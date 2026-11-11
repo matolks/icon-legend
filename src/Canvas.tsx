@@ -63,6 +63,11 @@ type Props = {
   showGaps: boolean
   /** What the Shape tool draws, with its settings. */
   preset: Preset
+  /** Every shape as drawn. Differs from ed.shapes while a combined shape is open for editing. */
+  ink: Shape[]
+  inGroup: boolean
+  onEnterGroup: (id: string) => void
+  onExitGroup: () => void
 }
 
 const CENTER_PULL_PX = 5
@@ -71,7 +76,7 @@ const ANGLE_PULL_DEG = 3
 
 const isEnd = (nodes: PathNode[], n: number) => n === 0 || n === nodes.length - 1
 
-export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showGaps, preset }: Props) {
+export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showGaps, preset, ink, inGroup, onEnterGroup, onExitGroup }: Props) {
   const { size, shapes } = ed
   const strokeWidth = ed.variant.strokeWidth
   const svgRef = useRef<SVGSVGElement>(null)
@@ -321,7 +326,9 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
     }
 
     if (data.selbody && !e.shiftKey) {
-      drag.current = { kind: 'move', moved: false, start: p, orig: shapes, ids: selectedIds, box, clearOnClick: true }
+      // Clicking a selected combination's hole keeps it selected, so a double-click can open it.
+      const keep = selected.length === 1 && !!selected[0].bool
+      drag.current = { kind: 'move', moved: false, start: p, orig: shapes, ids: selectedIds, box, clearOnClick: !keep }
       return
     }
 
@@ -629,8 +636,21 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
     const el = document.elementFromPoint(e.clientX, e.clientY) as SVGElement | null
     const data = el?.dataset ?? {}
     if (tool === 'select' && data.shape) {
+      if (!inGroup && shapes.find((s) => s.id === data.shape)?.bool) {
+        onEnterGroup(data.shape)
+        return
+      }
       setSel({ shapes: [data.shape], nodes: [] })
       setTool('node')
+      return
+    }
+    // A cut-out's hole has no ink to hit, so anywhere inside a selected combination opens it.
+    if (tool === 'select' && !inGroup && data.selbody && selected.length === 1 && selected[0].bool) {
+      onEnterGroup(selected[0].id)
+      return
+    }
+    if (tool === 'select' && inGroup && !data.selbody && !data.bbox && !data.rotate) {
+      onExitGroup()
       return
     }
     if (tool !== 'node') return
@@ -707,7 +727,7 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
           <path key={`${x}${y}`} className="crop" d={`M${x + (a * margin) / 6} ${y}h${a * crop}M${x} ${y + (b * margin) / 6}v${b * crop}`} />
         ))}
 
-        {shapes.map((s) => (
+        {ink.map((s) => (
           <path
             key={s.id}
             className="ink"
@@ -718,6 +738,8 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
             strokeWidth={strokeWidth}
           />
         ))}
+        {inGroup &&
+          shapes.map((s) => <path key={`piece-${s.id}`} className="piece" d={shapeD(s)} />)}
         {tool === 'select' && box && (
           <rect data-selbody="1" className="selbody" x={box.x} y={box.y} width={box.w} height={box.h} />
         )}
@@ -729,7 +751,8 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
             d={shapeD(s)}
             fill="none"
             strokeWidth={Math.max(strokeWidth, 12 * u)}
-            pointerEvents={s.fill ? 'all' : 'stroke'}
+            // Inside a combination, grab a piece anywhere inside it, not just on its edge.
+            pointerEvents={s.fill || inGroup ? 'all' : 'stroke'}
           />
         ))}
 
