@@ -5,6 +5,8 @@ import { mapPoints } from './geometry'
 import { connectSelection, Inspector } from './Inspector'
 import { relive, OP_LABEL } from './boolean'
 import { scaleShapes, uid, type Shape } from './model'
+import { Guide } from './Guide'
+import { keylineBox, type Keyline, type Master } from './guideRules'
 import { Home } from './Home'
 import { ShapePicker } from './ShapePicker'
 import { PRESETS, type Preset } from './shapes'
@@ -22,12 +24,13 @@ const TOOLS: { id: Tool; key: string; label: string; glyph: ReactNode }[] = [
   { id: 'pen', key: 'P', label: 'Pen', glyph: <><path d="M12 3l5 10-5 8-5-8z" /><path d="M12 3v8" /></> },
 ]
 
-type View = 'home' | 'edit' | 'preview'
+type View = 'home' | 'edit' | 'preview' | 'guide'
 
 const VIEWS: { id: View; label: string }[] = [
   { id: 'home', label: 'Home' },
   { id: 'edit', label: 'Edit' },
   { id: 'preview', label: 'Preview' },
+  { id: 'guide', label: 'Guide' },
 ]
 
 const STEPS = [
@@ -58,6 +61,7 @@ export function App() {
   const [exportOpen, setExportOpen] = useState(false)
   const [centerSnap, setCenterSnap] = useState(true)
   const [showGaps, setShowGaps] = useState(true)
+  const [keylines, setKeylines] = useState(false)
   const [view, setView] = useState<View>('home')
   const [preset, setPreset] = useState<Preset>(PRESETS[3])
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -98,6 +102,16 @@ export function App() {
     const icon = ed.library.icons.find((i) => i.id === id)
     if (icon) ed.setSize(icon.source)
     setView('edit')
+  }
+
+  /** Add a guide shape, centred, to the icon being edited at its current size. */
+  const useKeyline = (k: Keyline, master: Master) => {
+    const made = scaleShapes([k.make(keylineBox(k, master))], root.size / master)[0]
+    root.editShapes((all) => [...all, made])
+    setOpenGroup(null)
+    setView('edit')
+    setTool('select')
+    setSel({ shapes: [made.id], nodes: [] })
   }
 
   const newIcon = () => {
@@ -272,6 +286,10 @@ export function App() {
               <input type="checkbox" checked={centerSnap} onChange={(e) => setCenterSnap(e.target.checked)} />
               <span>Center</span>
             </label>
+            <label className="snap" title="Draw Material's keyline shapes: circle, square and the two rectangles that look the same size">
+              <input type="checkbox" checked={keylines} onChange={(e) => setKeylines(e.target.checked)} />
+              <span>Keylines</span>
+            </label>
             <label className="snap" title="Show the space around a selection, to the nearest shape or the canvas edge.">
               <input type="checkbox" checked={showGaps} onChange={(e) => setShowGaps(e.target.checked)} />
               <span>Spacing</span>
@@ -294,7 +312,7 @@ export function App() {
 
       {exportOpen && <ExportDialog ed={ed} onClose={() => setExportOpen(false)} />}
 
-      {view === 'home' ? <Home ed={ed} onOpen={open} onNew={newIcon} /> : view === 'preview' ? <Preview ed={ed} onOpen={open} /> : <>
+      {view === 'home' ? <Home ed={ed} onOpen={open} onNew={newIcon} /> : view === 'preview' ? <Preview ed={ed} onOpen={open} /> : view === 'guide' ? <Guide onUse={useKeyline} editSize={root.size} /> : <>
         <nav className="library" aria-label="Icons">
           <div className="lib-head">
             <h2>Icons</h2>
@@ -340,7 +358,7 @@ export function App() {
             <button className="primary" onClick={exitGroup}>Done</button>
           </div>
         )}
-          <Canvas ed={ed} tool={tool} setTool={setTool} sel={sel} setSel={setSel} step={step} centerSnap={centerSnap} showGaps={showGaps} preset={preset} ink={root.shapes} inGroup={!!group} onEnterGroup={enterGroup} onExitGroup={exitGroup} />
+          <Canvas ed={ed} tool={tool} setTool={setTool} sel={sel} setSel={setSel} step={step} centerSnap={centerSnap} showGaps={showGaps} preset={preset} ink={root.shapes} inGroup={!!group} keylines={keylines} onEnterGroup={enterGroup} onExitGroup={exitGroup} />
         </main>
 
         <Inspector ed={ed} sel={sel} setSel={setSel} step={step} say={say} onSelectAll={selectAll} onEnterGroup={enterGroup} />

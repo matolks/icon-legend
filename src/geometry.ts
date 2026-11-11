@@ -201,9 +201,31 @@ export function boundsOf(shapes: Shape[]): Box | null {
   for (const s of shapes)
     for (const c of s.contours) {
       c.nodes.forEach(take)
-      for (const g of contourSegs(c)) if (!g.line) for (let i = 1; i < 16; i++) take(pointAt(g, i / 16))
+      for (const g of contourSegs(c)) if (!g.line) for (const t of extremaOf(g)) take(pointAt(g, t))
     }
-  return x0 === Infinity ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+  if (x0 === Infinity) return null
+  // Exact extremes still carry float noise (2.0000001); keep sizes readable.
+  const r = (v: number) => Math.round(v * 10000) / 10000
+  return { x: r(x0), y: r(y0), w: r(x1 - x0), h: r(y1 - y0) }
+}
+
+/** Where a curve turns back on itself in x or y: the roots of its derivative inside (0, 1). */
+function extremaOf(s: Seg): number[] {
+  const ts: number[] = []
+  for (const k of ['x', 'y'] as const) {
+    const a = -s.p0[k] + 3 * s.c1[k] - 3 * s.c2[k] + s.p1[k]
+    const b = 2 * (s.p0[k] - 2 * s.c1[k] + s.c2[k])
+    const c = s.c1[k] - s.p0[k]
+    if (Math.abs(a) < 1e-12) {
+      if (Math.abs(b) > 1e-12) ts.push(-c / b)
+      continue
+    }
+    const disc = b * b - 4 * a * c
+    if (disc < 0) continue
+    const q = Math.sqrt(disc)
+    ts.push((-b + q) / (2 * a), (-b - q) / (2 * a))
+  }
+  return ts.filter((t) => t > 0 && t < 1)
 }
 
 export type Gap = { axis: 'x' | 'y'; from: number; to: number; at: number; wall: boolean }

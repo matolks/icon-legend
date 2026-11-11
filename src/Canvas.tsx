@@ -20,6 +20,7 @@ import {
   type Box,
 } from './geometry'
 import type { PathNode, Pt, Shape } from './model'
+import { keylineGuides } from './guideRules'
 import { makeShape, type Preset } from './shapes'
 import type { Editor } from './store'
 
@@ -66,6 +67,8 @@ type Props = {
   /** Every shape as drawn. Differs from ed.shapes while a combined shape is open for editing. */
   ink: Shape[]
   inGroup: boolean
+  /** Draw Material's keyline shapes as faint guides. */
+  keylines: boolean
   onEnterGroup: (id: string) => void
   onExitGroup: () => void
 }
@@ -75,7 +78,7 @@ const SQUARE_PULL_PX = 6
 
 const isEnd = (nodes: PathNode[], n: number) => n === 0 || n === nodes.length - 1
 
-export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showGaps, preset, ink, inGroup, onEnterGroup, onExitGroup }: Props) {
+export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showGaps, preset, ink, inGroup, keylines, onEnterGroup, onExitGroup }: Props) {
   const { size, shapes } = ed
   const strokeWidth = ed.variant.strokeWidth
   const svgRef = useRef<SVGSVGElement>(null)
@@ -431,12 +434,9 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
       if (!e.shiftKey && !e.metaKey && !e.ctrlKey && b.w > 0.01 && b.h > 0.01) {
         let w = b.w * sx
         let h = b.h * sy
+        // Only corner handles pull width and height together. A side handle changes one
+        // dimension, and jumping it to match the other felt like the shape grabbing a size.
         if (hx && hy) [w, h, locked] = evenUp(w, h, false)
-        else if (Math.abs(Math.abs(w) - Math.abs(h)) < SQUARE_PULL_PX * u) {
-          if (hx) w = Math.sign(w || 1) * Math.abs(h)
-          else h = Math.sign(h || 1) * Math.abs(w)
-          locked = true
-        }
         sx = w / b.w
         sy = h / b.h
       }
@@ -719,6 +719,19 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
       >
         <rect className="paper" width={size} height={size} />
         {lines}
+        {keylines &&
+          (() => {
+            const g = keylineGuides(size)
+            return (
+              <g className="keylines" aria-hidden="true">
+                <rect x={g.live.x} y={g.live.y} width={g.live.w} height={g.live.h} />
+                <circle cx={size / 2} cy={size / 2} r={g.circle.w / 2} />
+                <rect x={g.square.x} y={g.square.y} width={g.square.w} height={g.square.h} />
+                <rect x={g.tall.x} y={g.tall.y} width={g.tall.w} height={g.tall.h} />
+                <rect x={g.wide.x} y={g.wide.y} width={g.wide.w} height={g.wide.h} />
+              </g>
+            )
+          })()}
         {corners.map(([x, y, a, b]) => (
           <path key={`${x}${y}`} className="crop" d={`M${x + (a * margin) / 6} ${y}h${a * crop}M${x} ${y + (b * margin) / 6}v${b * crop}`} />
         ))}
@@ -761,14 +774,18 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
 
         {gaps.map((g) => {
           const mid = (g.from + g.to) / 2
-          const [x1, y1, x2, y2, lx, ly] =
-            g.axis === 'x' ? [g.from, g.at, g.to, g.at, mid, g.at] : [g.at, g.from, g.at, g.to, g.at, mid]
+          const [x1, y1, x2, y2] = g.axis === 'x' ? [g.from, g.at, g.to, g.at] : [g.at, g.from, g.at, g.to]
+          // Labels sit beside their line, not on it, so they stay clear of handles and each other.
+          const [lx, ly] = g.axis === 'x' ? [mid, g.at - 9 * u] : [g.at + 6 * u, mid]
+          const roomy = Math.abs(g.to - g.from) / u >= 18
           return (
             <g key={`${g.axis}${g.from}${g.to}`} className="gap">
               <line className={g.wall ? 'gap-line wall' : 'gap-line'} x1={x1} y1={y1} x2={x2} y2={y2} />
-              <text className="gap-label" x={lx} y={ly} fontSize={11 * u} strokeWidth={3 * u}>
-                {Math.round((g.to - g.from) * 100) / 100}
-              </text>
+              {roomy && (
+                <text className={`gap-label ${g.axis === 'y' ? 'side' : ''}`} x={lx} y={ly} fontSize={11 * u} strokeWidth={3 * u}>
+                  {Math.round((g.to - g.from) * 100) / 100}
+                </text>
+              )}
             </g>
           )
         })}
@@ -777,8 +794,15 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
           <g>
             <rect className="selbox" x={box.x} y={box.y} width={box.w} height={box.h} />
             {Object.entries(HANDLES).map(([name, [hx, hy]]) => {
-              const x = box.x + ((hx + 1) / 2) * box.w
-              const y = box.y + ((hy + 1) / 2) * box.h
+              // Side handles sit right where you'd grab a small shape's edge to move it,
+              // so they only show once there's room between the corners.
+              if ((!hx && box.w / u < 56) || (!hy && box.h / u < 56)) return null
+              // Side handles sit just outside the edge, so grabbing an edge always moves the
+              // shape. On the edge they were easy to grab by mistake, and dragging one across
+              // another shape stretched it to that shape's size.
+              const out = hx && hy ? 0 : 8 * u
+              const x = box.x + ((hx + 1) / 2) * box.w + hx * out
+              const y = box.y + ((hy + 1) / 2) * box.h + hy * out
               const s = 8 * u
               return <rect key={name} data-bbox={name} className={`grip grip-${name}`} x={x - s / 2} y={y - s / 2} width={s} height={s} />
             })}
