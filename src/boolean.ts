@@ -1,5 +1,5 @@
 import paper from 'paper/dist/paper-core'
-import { bakeContour, boundsOf, sampleShape } from './geometry'
+import { bakeContour, boundsOf, holesOf, sampleShape } from './geometry'
 import { uid, type Contour, type PathNode, type Pt, type Shape, type ShapeBool } from './model'
 
 export type BooleanOp = 'unite' | 'subtract' | 'intersect' | 'exclude'
@@ -171,7 +171,7 @@ export const OP_LABEL: Record<LiveOp, string> = {
   unite: 'Merge',
   subtract: 'Cut out',
   intersect: 'Keep overlap',
-  exclude: 'Cut overlap',
+  exclude: 'Exclude',
   bridge: 'Bridge',
 }
 
@@ -219,4 +219,118 @@ export function relive(s: Shape, given: Shape[], op: LiveOp = s.bool!.op): Shape
 export function flatten(s: Shape): Shape {
   const { bool: _pieces, ...plain } = s
   return plain
+}
+
+/* ---------- Outline stroke ---------- */
+
+/** Unite many shapes in pairs, so no single union grows huge. */
+function uniteAll(items: paper.PathItem[]): paper.PathItem | null {
+  let list = items
+  while (list.length > 1) {
+    const next: paper.PathItem[] = []
+    for (let i = 0; i < list.length; i += 2) next.push(i + 1 < list.length ? list[i].unite(list[i + 1], { insert: false }) : list[i])
+    list = next
+  }
+  return list[0] ?? null
+}
+
+/** Points along a contour: corners exactly, curves in small steps. */
+function polyline(c: Contour): { pts: Pt[]; corners: boolean[] } {
+  const b = bakeContour(c)
+  const n = b.nodes.length
+  const segCount = b.closed ? n : n - 1
+  const pts: Pt[] = []
+  const corners: boolean[] = []
+  for (let i = 0; i < segCount; i++) {
+    const a = b.nodes[i]
+    const z = b.nodes[(i + 1) % n]
+    const curve = !!(a.out || z.in)
+    const steps = curve ? 24 : 1
+    for (let k = 0; k < steps; k++) {
+      const t = k / steps
+      if (!curve) pts.push({ x: a.x, y: a.y })
+      else {
+        const p0 = a, c1 = a.out ?? a, c2 = z.in ?? z, p1 = z
+        const u = 1 - t
+        pts.push({
+          x: u * u * u * p0.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * p1.x,
+          y: u * u * u * p0.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * p1.y,
+        })
+      }
+      corners.push(k === 0)
+    }
+  }
+  if (!b.closed && n) {
+    pts.push({ x: b.nodes[n - 1].x, y: b.nodes[n - 1].y })
+    corners.push(true)
+  }
+  return { pts, corners }
+}
+
+/**
+ * Turn a shape's stroke into real filled shape: the fill (if any) united with the band the
+ * stroke covers, with the round joins and caps it draws. The result has no stroke, so later
+ * cuts take out exactly the ink you see. Holes in filled shapes stay unstroked, as drawn.
+ */
+export function outlineStroke(s: Shape, width: number): Shape | null {
+  setup()
+  const r = width / 2
+  const parts: paper.PathItem[] = []
+  if (s.fill) parts.push(toItem({ ...s, contours: s.contours }))
+  if (s.stroke && r > 0) {
+    const holes = s.fill ? holesOf(s) : s.contours.map(() => false)
+    s.contours.forEach((c, ci) => {
+      if (holes[ci] || c.nodes.length < 2) return
+      const { pts, corners } = polyline(c)
+      const count = c.closed ? pts.length : pts.length - 1
+      const normals: (Pt | null)[] = []
+      for (let i = 0; i < count; i++) {
+        const a = pts[i]
+        const b = pts[(i + 1) % pts.length]
+        const len = Math.hypot(b.x - a.x, b.y - a.y)
+        if (len < 1e-6) {
+          normals.push(null)
+          continue
+        }
+        const nx = (-(b.y - a.y) / len) * r
+        const ny = ((b.x - a.x) / len) * r
+        normals.push({ x: nx, y: ny })
+        const band = [
+          [a.x + nx, a.y + ny],
+          [b.x + nx, b.y + ny],
+          [b.x - nx, b.y - ny],
+          [a.x - nx, a.y - ny],
+        ].map(([x, y]) => new paper.Point(x, y))
+        parts.push(new paper.Path({ segments: band, closed: true, insert: false }))
+      }
+      // Where one band turns into the next (all along a curve), the outside of the bend leaves
+      // a thin triangle uncovered. A wedge on each side closes it.
+      const valid = normals.map((n, i) => ({ n, i })).filter((x): x is { n: Pt; i: number } => x.n !== null)
+      for (let k = 0; k < valid.length; k++) {
+        if (!c.closed && k === valid.length - 1) break
+        const prev = valid[k].n
+        const next = valid[(k + 1) % valid.length].n
+        const at = pts[(valid[(k + 1) % valid.length].i) % pts.length]
+        for (const sgn of [1, -1]) {
+          const wedge = [at, { x: at.x + sgn * prev.x, y: at.y + sgn * prev.y }, { x: at.x + sgn * next.x, y: at.y + sgn * next.y }]
+          parts.push(new paper.Path({ segments: wedge.map((q) => new paper.Point(q.x, q.y)), closed: true, insert: false }))
+        }
+      }
+      // Round joins and caps: a disc at every corner and open end. Along curves the small
+      // steps turn so little that the bands meet without gaps.
+      pts.forEach((p, i) => {
+        if (corners[i]) parts.push(new paper.Path.Circle({ center: new paper.Point(p.x, p.y), radius: r, insert: false }))
+      })
+    })
+  }
+  const all = uniteAll(parts)
+  if (!all) return null
+  const paths: paper.Path[] = all instanceof paper.CompoundPath ? (all.children as paper.Path[]) : [all as paper.Path]
+  const contours = paths
+    .filter((p) => Math.abs(p.area) > 0.001)
+    .map((p) => simplifyContour(pathToContour(p)))
+    .filter((c) => c.nodes.length > 1)
+  if (!contours.length) return null
+  const { gen: _g, bool: _b, ...rest } = s
+  return { ...rest, contours, fill: true, stroke: false }
 }

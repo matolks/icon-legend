@@ -1,4 +1,4 @@
-import { boundsOf, type Box } from './geometry'
+import { boundsOf, mapPoints, rotatePt, type Box } from './geometry'
 import { uid, type Contour, type PathNode, type Pt, type Shape, type ShapeGen } from './model'
 
 /**
@@ -243,4 +243,45 @@ export function syncGen(s: Shape): Shape {
   if (ok) return s
   const { gen: _dropped, ...plain } = s
   return plain
+}
+
+/* ---------- Resizing a turned shape along its own sides ---------- */
+
+export type TurnedFrame = { angle: number; pivot: Pt; box: Box }
+
+/**
+ * For a shape turned to an angle that isn't a quarter turn: its angle, its pivot and its
+ * box measured along its own sides (as if it were turned back). Null for upright shapes,
+ * which resize along the canvas as usual.
+ */
+export function turnedFrame(s: Shape): TurnedFrame | null {
+  if (!s.turn) return null
+  const a = s.turn.angle
+  const off = ((a % 90) + 90) % 90
+  if (off < 1e-6 || 90 - off < 1e-6) return null
+  const pivot = { x: s.turn.x, y: s.turn.y }
+  const box = boundsOf([mapPoints(s, (p) => rotatePt(p, pivot, -a))])
+  return box && { angle: a, pivot, box }
+}
+
+/**
+ * Stretch a turned shape along its own sides: turn it back, scale it from `anchor` (in
+ * that turned-back space), and turn it again. It keeps its angle and stays rectangular,
+ * so Straighten brings it back square. Adjustable shapes get a new frame instead.
+ */
+export function scaleTurned(s: Shape, t: TurnedFrame, sx: number, sy: number, anchor: Pt): Shape {
+  const r = (v: number) => Math.round(v * 10000) / 10000
+  const f = (p: Pt) => {
+    const l = rotatePt(p, t.pivot, -t.angle)
+    const w = rotatePt({ x: anchor.x + (l.x - anchor.x) * sx, y: anchor.y + (l.y - anchor.y) * sy }, t.pivot, t.angle)
+    return { x: r(w.x), y: r(w.y) }
+  }
+  const out = mapPoints(s, f)
+  if (!s.gen) return out
+  const fr = s.gen.frame
+  const lc = rotatePt({ x: fr.x + fr.w / 2, y: fr.y + fr.h / 2 }, t.pivot, -t.angle)
+  const cw = rotatePt({ x: anchor.x + (lc.x - anchor.x) * sx, y: anchor.y + (lc.y - anchor.y) * sy }, t.pivot, t.angle)
+  const w = Math.abs(fr.w * sx)
+  const h = Math.abs(fr.h * sy)
+  return regenerate({ ...out, gen: { ...s.gen, frame: { x: cw.x - w / 2, y: cw.y - h / 2, w, h } } }, {})
 }

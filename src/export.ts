@@ -1,5 +1,5 @@
 import { strToU8, zipSync } from 'fflate'
-import { shapeD } from './geometry'
+import { shapeD, strokeD } from './geometry'
 import { shapesFor, sizesOf, type Icon } from './model'
 
 export const slug = (s: string) =>
@@ -7,11 +7,16 @@ export const slug = (s: string) =>
 
 export function svgFor(icon: Icon, size: number): string {
   const v = icon.variants[size]
-  const paths = shapesFor(icon, size).map((s) => {
+  const paths = shapesFor(icon, size).flatMap((s) => {
     const fill = s.fill ? ' fill="currentColor"' : ''
     const stroke = s.stroke ? '' : ' stroke="none"'
     const rule = s.contours.length > 1 ? ' fill-rule="evenodd"' : ''
-    return `  <path d="${shapeD(s)}"${fill}${stroke}${rule}/>`
+    const d = shapeD(s)
+    // A filled and stroked shape strokes only its outer edges, so its holes keep their size:
+    // the fill and the outline go out as two paths.
+    const outline = s.fill && s.stroke ? strokeD(s) : d
+    if (outline !== d) return [`  <path d="${d}" fill="currentColor" stroke="none"${rule}/>`, `  <path d="${outline}"/>`]
+    return [`  <path d="${d}"${fill}${stroke}${rule}/>`]
   })
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" fill="none" stroke="currentColor" stroke-width="${v.strokeWidth}" stroke-linecap="round" stroke-linejoin="round">`,

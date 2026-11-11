@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { databaseReady, listSaved, saveIcons, statusOf, type DbStatus, type SavedIcon } from './database'
+import { databaseProblem, databaseReady, listSaved, saveIcons, statusOf, type DbStatus, type SavedIcon } from './database'
 import { downloadIcons, isBlank } from './export'
 import { Glyph } from './ProofStrip'
 import type { Editor } from './store'
@@ -124,7 +124,7 @@ export function ExportDialog({ ed, onClose }: { ed: Editor; onClose: () => void 
 
         {!databaseReady && (
           <p className="status">
-            The database is not connected. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to .env (or .env.local), then restart the dev server.
+            The database is not connected. {databaseProblem ?? 'The project URL or key is not valid.'} Put them in .env in the project folder (VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY, or Supabase's usual names), then stop and restart the dev server.
           </p>
         )}
         <p className={note?.error ? 'ex-note error' : 'ex-note'} role="status" aria-live="polite">{note?.text}</p>

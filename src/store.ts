@@ -175,6 +175,12 @@ export function useEditor() {
     setSize(icon.source)
   }, [update])
 
+  /** Swap in another version of an icon (say, the one saved in the database). Undoable. */
+  const replaceIcon = useCallback(
+    (icon: Icon) => update((l) => ({ icons: l.icons.map((i) => (i.id === icon.id ? icon : i)) })),
+    [update],
+  )
+
   const removeIcon = useCallback(
     (id: string) => {
       update((l) => {
@@ -207,6 +213,7 @@ export function useEditor() {
     rename,
     addIcon,
     removeIcon,
+    replaceIcon,
   }
 }
 

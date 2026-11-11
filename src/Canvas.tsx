@@ -15,14 +15,16 @@ import {
   pointOnShape,
   reverseContour,
   pivotFor,
+  rotatePt,
   rotateShapes,
   shapeD,
+  strokeD,
   toggleSmooth,
   type Box,
 } from './geometry'
 import type { PathNode, Pt, Shape } from './model'
 import { edgePadding, keylineGuides } from './guideRules'
-import { makeShape, type Preset } from './shapes'
+import { makeShape, scaleTurned, turnedFrame, type Preset, type TurnedFrame } from './shapes'
 import type { Editor } from './store'
 
 export type Tool = 'select' | 'node' | 'rect' | 'ellipse' | 'shape' | 'line' | 'pen'
@@ -45,7 +47,7 @@ const HANDLES: Record<string, [number, number]> = {
 type NodeHit = { shape: string; c: number; n: number; pt: Pt }
 type Drag = { moved: boolean; start: Pt } & (
   | { kind: 'move'; orig: Shape[]; ids: Set<string>; box: Box | null; clearOnClick: boolean }
-  | { kind: 'resize'; orig: Shape[]; ids: Set<string>; box: Box; handle: string }
+  | { kind: 'resize'; orig: Shape[]; ids: Set<string>; box: Box; handle: string; turned?: TurnedFrame }
   | { kind: 'marquee'; additive: boolean }
   | { kind: 'nodes'; orig: Shape[]; keys: Set<string>; grabbed: Pt }
   | { kind: 'bez'; orig: Shape[]; key: string; which: 'in' | 'out' }
@@ -232,6 +234,9 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
   const selectedIds = new Set(clampIds(sel.shapes))
   const selected = shapes.filter((s) => selectedIds.has(s.id))
   const box = boundsOf(selected)
+  // A single shape turned off the quarter turns gets a box that turns with it, so its
+  // handles resize along its own sides instead of slanting it.
+  const turned = selected.length === 1 ? turnedFrame(selected[0]) : null
 
   const touch = (d: Drag) => {
     if (!d.moved) {
@@ -316,7 +321,9 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
     }
 
     if (data.bbox && box) {
-      drag.current = { kind: 'resize', moved: false, start: p, orig: shapes, ids: selectedIds, box, handle: data.bbox }
+      drag.current = turned
+        ? { kind: 'resize', moved: false, start: p, orig: shapes, ids: selectedIds, box: turned.box, handle: data.bbox, turned }
+        : { kind: 'resize', moved: false, start: p, orig: shapes, ids: selectedIds, box, handle: data.bbox }
       return
     }
 
@@ -477,8 +484,11 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
       const cy = hy < 0 ? b.y : b.y + b.h
       const hits = { x: [] as number[], y: [] as number[] }
       const pad = bandPad(d.orig.filter((s) => d.ids.has(s.id)))
-      const ex = e.metaKey || e.ctrlKey ? q(p.x) : toSafe(p.x, q(p.x), pad, hits.x)
-      const ey = e.metaKey || e.ctrlKey ? q(p.y) : toSafe(p.y, q(p.y), pad, hits.y)
+      // A turned shape is measured in its own turned-back space; the band is upright, so it
+      // only snaps upright shapes.
+      const pl = d.turned ? rotatePt(p, d.turned.pivot, -d.turned.angle) : p
+      const ex = d.turned || e.metaKey || e.ctrlKey ? q(pl.x) : toSafe(p.x, q(p.x), pad, hits.x)
+      const ey = d.turned || e.metaKey || e.ctrlKey ? q(pl.y) : toSafe(p.y, q(p.y), pad, hits.y)
       setSafe({ x: hx ? hits.x : [], y: hy ? hits.y : [] })
       let sx = hx && cx !== ax ? (ex - ax) / (cx - ax) : 1
       let sy = hy && cy !== ay ? (ey - ay) / (cy - ay) : 1
@@ -497,9 +507,18 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
         sx = w / b.w
         sy = h / b.h
       }
-      setEven(locked ? { at: { x: ax + (cx - ax) * sx, y: ay + (cy - ay) * sy }, label: 'W = H' } : null)
+      const evenAt = { x: ax + (cx - ax) * sx, y: ay + (cy - ay) * sy }
+      setEven(locked ? { at: d.turned ? rotatePt(evenAt, d.turned.pivot, d.turned.angle) : evenAt, label: 'W = H' } : null)
+      const t = d.turned
       ed.editShapes(
-        () => d.orig.map((s) => (d.ids.has(s.id) ? mapPoints(s, (a) => ({ x: ax + (a.x - ax) * sx, y: ay + (a.y - ay) * sy })) : s)),
+        () =>
+          d.orig.map((s) =>
+            !d.ids.has(s.id)
+              ? s
+              : t
+                ? scaleTurned(s, t, sx, sy, { x: ax, y: ay })
+                : mapPoints(s, (a) => ({ x: ax + (a.x - ax) * sx, y: ay + (a.y - ay) * sy })),
+          ),
         true,
       )
       return
@@ -808,21 +827,34 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
           <path key={`${x}${y}`} className="crop" d={`M${x + (a * margin) / 6} ${y}h${a * crop}M${x} ${y + (b * margin) / 6}v${b * crop}`} />
         ))}
 
-        {ink.map((s) => (
-          <path
-            key={s.id}
-            className="ink"
-            d={shapeD(s)}
-            fill={s.fill ? 'currentColor' : 'none'}
-            fillRule="evenodd"
-            stroke={s.stroke ? 'currentColor' : 'none'}
-            strokeWidth={strokeWidth}
-          />
-        ))}
+        {ink.map((s) =>
+          s.fill && s.stroke ? (
+            <g key={s.id} className="ink">
+              <path d={shapeD(s)} fill="currentColor" fillRule="evenodd" stroke="none" />
+              <path d={strokeD(s)} fill="none" stroke="currentColor" strokeWidth={strokeWidth} />
+            </g>
+          ) : (
+            <path
+              key={s.id}
+              className="ink"
+              d={shapeD(s)}
+              fill={s.fill ? 'currentColor' : 'none'}
+              fillRule="evenodd"
+              stroke={s.stroke ? 'currentColor' : 'none'}
+              strokeWidth={strokeWidth}
+            />
+          ),
+        )}
         {inGroup &&
           shapes.map((s) => <path key={`piece-${s.id}`} className="piece" d={shapeD(s)} />)}
         {tool === 'select' && box && (
           <rect data-selbody="1" className="selbody" x={box.x} y={box.y} width={box.w} height={box.h} />
+        )}
+        {/* Clicks on insides first, then every edge on top of them: an outline always wins
+            over another shape's filled inside, so a small shape sitting inside a filled one
+            can still be clicked and Shift-clicked. */}
+        {shapes.map((s) =>
+          s.fill || inGroup ? <path key={`fill-${s.id}`} data-shape={s.id} className="hit" d={shapeD(s)} fill="none" pointerEvents="fill" /> : null,
         )}
         {shapes.map((s) => (
           <path
@@ -831,9 +863,10 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
             className="hit"
             d={shapeD(s)}
             fill="none"
-            strokeWidth={Math.max(strokeWidth, 12 * u)}
-            // Inside a combination, grab a piece anywhere inside it, not just on its edge.
-            pointerEvents={s.fill || inGroup ? 'all' : 'stroke'}
+            // Wide enough to grab: the ink for stroked shapes, a small margin for fill-only ones,
+            // whose edge is just their outline (a stroke-wide band would cover neighbours).
+            strokeWidth={Math.max(s.stroke ? strokeWidth : 0, 12 * u)}
+            pointerEvents="stroke"
           />
         ))}
 
@@ -879,28 +912,53 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
           )
         })}
 
-        {tool === 'select' && box && (
-          <g>
-            <rect className="selbox" x={box.x} y={box.y} width={box.w} height={box.h} />
-            {Object.entries(HANDLES).map(([name, [hx, hy]]) => {
-              // Side handles sit right where you'd grab a small shape's edge to move it,
-              // so they only show once there's room between the corners.
-              if ((!hx && box.w / u < 56) || (!hy && box.h / u < 56)) return null
-              // Side handles sit just outside the edge, so grabbing an edge always moves the
-              // shape. On the edge they were easy to grab by mistake, and dragging one across
-              // another shape stretched it to that shape's size.
-              const out = hx && hy ? 0 : 8 * u
-              const x = box.x + ((hx + 1) / 2) * box.w + hx * out
-              const y = box.y + ((hy + 1) / 2) * box.h + hy * out
-              const s = 8 * u
-              return <rect key={name} data-bbox={name} className={`grip grip-${name}`} x={x - s / 2} y={y - s / 2} width={s} height={s} />
-            })}
-            <line className="rotate-arm" x1={box.x + box.w / 2} y1={box.y} x2={box.x + box.w / 2} y2={box.y - 22 * u} />
-            <circle data-rotate="1" className="rotate-knob" cx={box.x + box.w / 2} cy={box.y - 22 * u} r={5 * u}>
-              <title>Drag to rotate in 15° steps. Hold Alt for single degrees.</title>
-            </circle>
-          </g>
-        )}
+        {tool === 'select' &&
+          box &&
+          (() => {
+            // Upright shapes use their box; a turned shape uses its own box, turned with it.
+            const fb = turned ? turned.box : box
+            const w = (pt: Pt) => (turned ? rotatePt(pt, turned.pivot, turned.angle) : pt)
+            const corners4 = [
+              { x: fb.x, y: fb.y },
+              { x: fb.x + fb.w, y: fb.y },
+              { x: fb.x + fb.w, y: fb.y + fb.h },
+              { x: fb.x, y: fb.y + fb.h },
+            ].map(w)
+            const top = w({ x: fb.x + fb.w / 2, y: fb.y })
+            const knob = w({ x: fb.x + fb.w / 2, y: fb.y - 22 * u })
+            return (
+              <g>
+                <polygon className="selbox" points={corners4.map((c) => `${c.x},${c.y}`).join(' ')} />
+                {Object.entries(HANDLES).map(([name, [hx, hy]]) => {
+                  // Side handles sit right where you'd grab a small shape's edge to move it,
+                  // so they only show once there's room between the corners.
+                  if ((!hx && fb.w / u < 56) || (!hy && fb.h / u < 56)) return null
+                  // Side handles sit just outside the edge, so grabbing an edge always moves the
+                  // shape. On the edge they were easy to grab by mistake, and dragging one across
+                  // another shape stretched it to that shape's size.
+                  const out = hx && hy ? 0 : 8 * u
+                  const at = w({ x: fb.x + ((hx + 1) / 2) * fb.w + hx * out, y: fb.y + ((hy + 1) / 2) * fb.h + hy * out })
+                  const sz = 8 * u
+                  return (
+                    <rect
+                      key={name}
+                      data-bbox={name}
+                      className={`grip grip-${name}`}
+                      x={at.x - sz / 2}
+                      y={at.y - sz / 2}
+                      width={sz}
+                      height={sz}
+                      transform={turned ? `rotate(${turned.angle} ${at.x} ${at.y})` : undefined}
+                    />
+                  )
+                })}
+                <line className="rotate-arm" x1={top.x} y1={top.y} x2={knob.x} y2={knob.y} />
+                <circle data-rotate="1" className="rotate-knob" cx={knob.x} cy={knob.y} r={5 * u}>
+                  <title>Drag to rotate in 15° steps. Hold Alt for single degrees.</title>
+                </circle>
+              </g>
+            )
+          })()}
 
         {tool !== 'select' &&
           selected.map((s) =>

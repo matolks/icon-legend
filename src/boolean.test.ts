@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { bridge, combine, flatten, makeLive, relive, simplifyContour } from './boolean'
-import { boundsOf, contourD, makeEllipse, makeRect, mapPoints, shapeD } from './geometry'
+import { bridge, combine, flatten, makeLive, outlineStroke, relive, simplifyContour } from './boolean'
+import { boundsOf, contourD, makeEllipse, makeLine, makeRect, mapPoints, sampleShape, shapeD } from './geometry'
 import type { Contour } from './model'
 
 const left = () => makeRect({ x: 2, y: 2, w: 12, h: 12 })
@@ -191,5 +191,60 @@ describe('combining filled open paths', () => {
     const merged = combine([body, tip], 'unite')!
     const cut = combine([merged, makeRect({ x: 4, y: 7, w: 3, h: 2 })], 'subtract')!
     expect(cut.contours).toHaveLength(2)
+  })
+})
+
+describe('outline stroke', () => {
+  const box = (s: Parameters<typeof boundsOf>[0][number]) => {
+    const b = boundsOf([s])!
+    return [b.x, b.y, b.w, b.h].map((v) => Math.round(v * 100) / 100)
+  }
+
+  it('turns a filled, stroked square into one solid shape the size of its ink', () => {
+    const sq = { ...makeRect({ x: 2, y: 2, w: 12, h: 12 }), fill: true, stroke: true }
+    const out = outlineStroke(sq, 2)!
+    expect(out.stroke).toBe(false)
+    expect(out.fill).toBe(true)
+    expect(out.contours).toHaveLength(1)
+    expect(box(out)).toEqual([1, 1, 14, 14])
+  })
+
+  it('keeps an unfilled outline as a ring', () => {
+    const ring = outlineStroke(makeRect({ x: 2, y: 2, w: 12, h: 12 }), 2)!
+    expect(ring.contours).toHaveLength(2)
+    expect(box(ring)).toEqual([1, 1, 14, 14])
+  })
+
+  it('gives a line round ends', () => {
+    const out = outlineStroke(makeLine({ x: 2, y: 8 }, { x: 14, y: 8 }), 2)!
+    expect(box(out)).toEqual([1, 7, 14, 2])
+  })
+
+  it('lets a cut take out exactly the ink it covers, edge included', () => {
+    const pencil = { ...makeRect({ x: 2, y: 5, w: 12, h: 6 }), fill: true, stroke: true }
+    const solid = outlineStroke(pencil, 1.5)! // ink now 1.25 … 14.75 across
+    const cut = combine([solid, makeRect({ x: 0, y: 7, w: 3, h: 2 })], 'subtract')!
+    // The notch goes right through the old stroke: nothing is left of the edge inside x < 3.
+    const left = cut.contours.flatMap((c) => c.nodes).filter((n) => n.y > 7 && n.y < 9)
+    expect(left.every((n) => n.x >= 3 - 1e-6)).toBe(true)
+  })
+})
+
+describe('outline stroke around curves', () => {
+  const area = (pts: { x: number; y: number }[]) =>
+    Math.abs(pts.reduce((a, p, i) => { const q = pts[(i + 1) % pts.length]; return a + p.x * q.y - q.x * p.y }, 0) / 2)
+  const solidArea = (s: ReturnType<typeof outlineStroke>) => area(sampleShape({ ...s!, contours: [s!.contours[0]] }, 24))
+
+  it('leaves no gaps round rounded corners', () => {
+    const sq = { ...makeRect({ x: 1, y: 1, w: 14, h: 14 }, 3), fill: true, stroke: true }
+    const out = outlineStroke(sq, 2)!
+    expect(out.contours).toHaveLength(1)
+    // Grown by 1 all round: a 16 × 16 square with radius 4 corners.
+    expect(solidArea(out)).toBeCloseTo(16 * 16 - (4 - Math.PI) * 16, 0)
+  })
+
+  it('leaves no gaps round a circle', () => {
+    const out = outlineStroke({ ...makeEllipse({ x: 2, y: 2, w: 12, h: 12 }), fill: true, stroke: true }, 2)!
+    expect(solidArea(out)).toBeCloseTo(Math.PI * 7 * 7, 0)
   })
 })

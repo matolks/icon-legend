@@ -437,6 +437,14 @@ export const starInner = (points: number) => (points <= 4 ? 0.42 : Math.cos(Math
 
 /* ---------- Transforms ---------- */
 
+/** Turn a point around `c` by `deg` degrees. */
+export function rotatePt(p: Pt, c: Pt, deg: number): Pt {
+  const a = (deg * Math.PI) / 180
+  const cos = Math.cos(a)
+  const sin = Math.sin(a)
+  return { x: c.x + (p.x - c.x) * cos - (p.y - c.y) * sin, y: c.y + (p.x - c.x) * sin + (p.y - c.y) * cos }
+}
+
 /**
  * The point a shape turns around: the one it has been turning around already, else the
  * middle of a parametric shape's frame, else the middle of its box. Turning around the
@@ -460,7 +468,8 @@ export function rotateShapes(shapes: Shape[], c: Pt, deg: number): Shape[] {
   const a = (deg * Math.PI) / 180
   const cos = Math.cos(a)
   const sin = Math.sin(a)
-  const r = (v: number) => Math.round(v * 1000) / 1000
+  // Fine rounding: turning there and back has to land within a hair of the start.
+  const r = (v: number) => Math.round(v * 100000) / 100000
   const turn = (p: Pt) => ({ x: r(c.x + (p.x - c.x) * cos - (p.y - c.y) * sin), y: r(c.y + (p.x - c.x) * sin + (p.y - c.y) * cos) })
   const one = (s: Shape): Shape => {
     // Remember the total angle and keep the pivot travelling with the shape.
@@ -780,4 +789,41 @@ export function removeSides(shapes: Shape[], keys: string[]): Shape[] {
   return shapes
     .map((s) => ({ ...s, contours: s.contours.flatMap((c, ci) => (want.has(`${s.id}:${ci}`) ? removeSegments(c, want.get(`${s.id}:${ci}`)!) : [c])) }))
     .filter((s) => s.contours.length)
+}
+
+/* ---------- Strokes on the outside only ---------- */
+
+function inside(p: Pt, poly: Pt[]): boolean {
+  let hit = false
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i]
+    const b = poly[j]
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) hit = !hit
+  }
+  return hit
+}
+
+/**
+ * Which outlines of a shape are holes: closed outlines sitting inside an odd number of the
+ * shape's other closed outlines (the same rule as the even-odd fill that draws them).
+ */
+export function holesOf(s: Shape): boolean[] {
+  const polys = s.contours.map((c) => (c.closed ? sampleShape({ ...s, contours: [c] }, 12) : []))
+  return s.contours.map((c, i) => {
+    if (!c.closed || !polys[i].length) return false
+    const p = polys[i][0]
+    const count = polys.filter((q, j) => j !== i && q.length > 2 && inside(p, q)).length
+    return count % 2 === 1
+  })
+}
+
+/**
+ * The outlines a shape's stroke is drawn on. A filled shape strokes only its outer edges, so
+ * a hole cut into it shows at the size it was cut instead of being narrowed by the stroke.
+ * Unfilled shapes and lines stroke every outline.
+ */
+export function strokeD(s: Shape): string {
+  if (!s.fill) return shapeD(s)
+  const holes = holesOf(s)
+  return s.contours.filter((_, i) => !holes[i]).map(contourD).join('')
 }

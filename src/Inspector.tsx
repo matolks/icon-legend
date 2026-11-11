@@ -1,9 +1,9 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { flatten, makeLive, OP_LABEL, relive, type BooleanOp, type LiveOp } from './boolean'
+import { flatten, makeLive, OP_LABEL, outlineStroke, relive, type BooleanOp, type LiveOp } from './boolean'
 import { EMPTY, parseKey, type Selection } from './Canvas'
 import { alignShapes, boundsOf, cornerAngles, evenRadii, flipShapes, pivotFor, pivotOf, openAt, removeSides, joinEnds, mapPoints, rotateShapes, skewShapes, snapShapes, toDiamond, type Align, type EndRef } from './geometry'
 import { sizesOf, type Shape } from './model'
-import { regenerate, SPECS } from './shapes'
+import { regenerate, scaleTurned, SPECS, turnedFrame } from './shapes'
 import { MatchPanel } from './MatchPanel'
 import { ShapeThumb } from './ShapePicker'
 import type { Editor } from './store'
@@ -29,7 +29,7 @@ const COMBINE_OPS: { op: BooleanOp; label: string; title: string; glyph: ReactNo
   },
   {
     op: 'exclude',
-    label: 'Cut overlap',
+    label: 'Exclude',
     title: 'Keep both shapes but leave the area where they overlap empty. Parts that stick out stay filled.',
     glyph: <path d="M1 1H10V6H6V10H1ZM10 6H15V15H6V10H10Z" fill="currentColor" />,
   },
@@ -275,8 +275,19 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
     )
   const uneven = showCorners && new Set(cornerList.map((k) => k.n.r)).size > 1
 
+  // A turned shape's W and H are its own sides, so typing them doesn't slant it.
+  const tf = selected.length === 1 && !sel.nodes.length ? turnedFrame(selected[0]) : null
+  const shown = box && tf ? { ...box, w: tf.box.w, h: tf.box.h } : box
+
   const setBox = (key: 'x' | 'y' | 'w' | 'h', v: number) => {
     if (!box) return
+    if (tf && (key === 'w' || key === 'h')) {
+      const sx = key === 'w' && tf.box.w ? Math.max(0.01, v) / tf.box.w : 1
+      const sy = key === 'h' && tf.box.h ? Math.max(0.01, v) / tf.box.h : 1
+      const mid = { x: tf.box.x + tf.box.w / 2, y: tf.box.y + tf.box.h / 2 }
+      ed.editShapes((all) => all.map((s) => (s.id === selected[0].id ? scaleTurned(s, tf, sx, sy, mid) : s)), true)
+      return
+    }
     const next = { ...box, [key]: key === 'w' || key === 'h' ? Math.max(0.01, v) : v }
     const sx = box.w ? next.w / box.w : 1
     const sy = box.h ? next.h / box.h : 1
@@ -338,15 +349,33 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
   const canConnect = findEnds(shapes, sel) !== null
 
   const live = selected.length === 1 && selected[0].bool ? selected[0] : undefined
+  const strokeW = ed.variant.strokeWidth
+  const fmtN = (n: number) => String(Math.round(n * 100) / 100)
+  // Holes in a filled shape aren't stroked, so they keep their size. Notches cut into its
+  // outer edge still are, so narrow ones can close up under the stroke.
+  const strokeHidesCuts = selected.some((s) => s.fill && s.stroke && s.bool?.op === 'subtract')
   const setOp = (op: LiveOp) => {
     if (!live) return
     if (op === 'bridge' && live.bool!.children.length !== 2) return say('Bridge needs exactly two pieces.')
     ed.editShapes((all) => all.flatMap((s) => (s.id === live.id ? relive(s, s.bool!.children, op) : [s])))
   }
 
+  /**
+   * Cut out cuts the other shapes out of one base shape. Stacking order is easy to get wrong
+   * without seeing it, so the base is the biggest selected shape: the thing being cut.
+   */
+  const biggestFirst = (list: Shape[]) => {
+    const area = (x: Shape) => {
+      const b = boundsOf([x])
+      return b ? b.w * b.h : 0
+    }
+    const base = list.reduce((a, b) => (area(b) > area(a) ? b : a))
+    return [base, ...list.filter((x) => x !== base)]
+  }
+
   const runCombine = (op: BooleanOp | 'bridge') => {
     if (op === 'bridge' && selected.length !== 2) return say('Select exactly two shapes to bridge.')
-    const made = makeLive(selected, op)
+    const made = makeLive(op === 'subtract' ? biggestFirst(selected) : selected, op)
     if (!made && op === 'bridge') return say('One shape hides the other, so there is nothing to bridge.')
     if (!made) return say('That would leave nothing, so the shapes were kept.')
     const firstIndex = shapes.findIndex((s) => sel.shapes.includes(s.id))
@@ -520,7 +549,7 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
             )}
             <div className="grid2">
               {(['x', 'y', 'w', 'h'] as const).map((k) => (
-                <Num key={k} label={k.toUpperCase()} value={box[k]} step={step || 0.25} onBegin={ed.checkpoint} onChange={(v) => setBox(k, v)} />
+                <Num key={k} label={k.toUpperCase()} value={shown![k]} step={step || 0.25} onBegin={ed.checkpoint} onChange={(v) => setBox(k, v)} />
               ))}
             </div>
             <Tools label="Paint">
@@ -533,6 +562,19 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                 Fill
               </Tool>
             </Tools>
+            {selected.some((s) => s.stroke) && (
+              <button
+                className="outline-btn"
+                title="Turn the stroke into real filled shape, so the shape is exactly the ink you see. Cuts then take out exactly what they cover. The stroke can't be adjusted afterwards (⌘Z undoes it)."
+                onClick={() =>
+                  ed.editShapes((all) =>
+                    all.map((x) => (sel.shapes.includes(x.id) && x.stroke ? (outlineStroke(x, ed.variant.strokeWidth) ?? x) : x)),
+                  )
+                }
+              >
+                Outline stroke
+              </button>
+            )}
           </section>
 
           {genShape && genSpec && (
@@ -598,6 +640,27 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                 </Tool>
               </Tools>
             </div>
+            {turnedBy !== null && (
+              <div className="angle-row">
+                <Num
+                  label="Angle"
+                  value={turnedBy}
+                  step={1}
+                  onBegin={ed.checkpoint}
+                  onChange={(v) => {
+                    const delta = v - turnedBy
+                    if (!delta) return
+                    ed.editShapes((all) => {
+                      const ids = new Set(sel.shapes)
+                      const mine = all.filter((s) => ids.has(s.id))
+                      const done = new Map(rotateShapes(mine, pivotFor(mine), delta).map((s) => [s.id, s]))
+                      return all.map((s) => done.get(s.id) ?? s)
+                    }, true)
+                  }}
+                />
+                <span className="angle-hint">° · ↑↓ nudge 1°</span>
+              </div>
+            )}
             {anyTurned && (
               <div className="turned">
                 <span>{turnedBy !== null ? `Turned ${Math.round(turnedBy * 10) / 10}°` : 'Turned by different amounts'}</span>
@@ -631,42 +694,70 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                     Flatten
                   </button>
                 </div>
+                {live.bool!.op === 'subtract' && live.bool!.children.length === 2 && (
+                  <button
+                    className="live-swap"
+                    title="Swap which shape is cut and which does the cutting"
+                    onClick={() => {
+                      const [a, b] = live.bool!.children
+                      // Keep the result's paint: it belongs to the shape you see, not to either piece.
+                      ed.editShapes((all) =>
+                        all.flatMap((s) => (s.id === live.id ? relive(s, [b, a]).map((x) => ({ ...x, fill: s.fill, stroke: s.stroke })) : [s])),
+                      )
+                    }}
+                  >
+                    Cut the other way
+                  </button>
+                )}
               </div>
             )}
+            {live && (
+              <div className="tg live-switch">
+                <span className="tg-label">Change this one to</span>
+                <div className="tg-row">
+                  {COMBINE_OPS.map(({ op, label, glyph }) => (
+                    <Tool key={op} title={label} on={live.bool!.op === op} onClick={() => setOp(op)}>
+                      <svg viewBox="0 0 16 16" width="16" height="16" fillRule="evenodd" aria-hidden="true">{glyph}</svg>
+                    </Tool>
+                  ))}
+                  <Tool title="Bridge" on={live.bool!.op === 'bridge'} disabled={live.bool!.children.length !== 2} onClick={() => setOp('bridge')}>
+                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">{BRIDGE_GLYPH}</svg>
+                  </Tool>
+                </div>
+              </div>
+            )}
+            {/* Combining always needs two or more shapes. With one combined shape selected these
+                stay off, so a missed Shift-click can't quietly change the shape you have. */}
             <div className="combine">
               {COMBINE_OPS.map(({ op, label, title, glyph }) => (
-                <button
-                  key={op}
-                  title={title}
-                  className={live?.bool!.op === op ? 'on' : undefined}
-                  disabled={!canCombine && !live}
-                  onClick={() => (live ? setOp(op) : runCombine(op))}
-                >
+                <button key={op} title={title} disabled={!canCombine} onClick={() => runCombine(op)}>
                   <svg viewBox="0 0 16 16" width="16" height="16" fillRule="evenodd" aria-hidden="true">{glyph}</svg>
                   {label}
                 </button>
               ))}
               <button
-                className={live?.bool!.op === 'bridge' ? 'wide on' : 'wide'}
+                className="wide"
                 title="Join two shapes with straight sides, like a neck between a head and shoulders. Then use Edit points and drag a side to curve it."
-                disabled={live ? live.bool!.children.length !== 2 : !canCombine || selected.length !== 2}
-                onClick={() => (live ? setOp('bridge') : runCombine('bridge'))}
+                disabled={!canCombine || selected.length !== 2}
+                onClick={() => runCombine('bridge')}
               >
                 <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">{BRIDGE_GLYPH}</svg>
                 Bridge
               </button>
             </div>
             <p className="hint">
-              {live
-                ? live.bool!.op === 'exclude'
-                  ? 'Cut overlap keeps both shapes. To remove the top shape and everything it covers, switch to Cut out.'
-                  : 'Pick another operation to switch it.'
-                : hasOpen
-                  ? 'Open lines can’t be combined. Close them first with Connect ends, or turn on Fill.'
-                  : selected.length < 2
-                    ? 'Shift-click another shape to combine them.'
-                    : 'Cut out removes the top shapes and everything they cover. Cut overlap keeps both and only empties where they overlap. Pieces stay movable afterwards.'}
+              {hasOpen
+                ? 'Open lines can’t be combined. Close them first with Connect ends, or turn on Fill.'
+                : selected.length < 2
+                  ? 'To cut with another shape or join one, Shift-click it so both are selected.'
+                  : 'Cut out removes the top shapes and the part they cover. Exclude keeps both and only empties where they overlap.'}
             </p>
+            {strokeHidesCuts && (
+              <p className="hint warn">
+                Holes cut fully inside keep their size: a filled shape's stroke only runs round its outside. A notch cut into the edge is part of the outside,
+                so the stroke narrows it by {fmtN(strokeW)}. To cut through the stroke too, use Outline stroke (under Paint) on the shape first, then cut.
+              </p>
+            )}
           </section>
 
           <section>

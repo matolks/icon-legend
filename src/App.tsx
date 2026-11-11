@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Canvas, EMPTY, parseKey, type Selection, type Tool } from './Canvas'
+import { databaseReady, getSaved, loadSaved, saveIcons, statusOf, type SavedIcon } from './database'
+import { DeleteDialog } from './DeleteDialog'
+import { isBlank } from './export'
 import { ExportDialog } from './ExportDialog'
 import { mapPoints, removeSides } from './geometry'
 import { connectSelection, Inspector } from './Inspector'
@@ -62,6 +65,12 @@ export function App() {
   const [centerSnap, setCenterSnap] = useState(true)
   const [showGaps, setShowGaps] = useState(true)
   const [keylines, setKeylines] = useState(false)
+  /** The icon waiting on the delete confirmation, and a counter that tells Home to re-check the database. */
+  const [deleting, setDeleting] = useState<string | null>(null)
+  const [dbVersion, setDbVersion] = useState(0)
+  // The stored copy of the icon being edited: undefined while unknown, null when it isn't stored.
+  const [savedRow, setSavedRow] = useState<SavedIcon | null | undefined>(undefined)
+  const [dbBusy, setDbBusy] = useState(false)
   const [view, setView] = useState<View>('home')
   const [preset, setPreset] = useState<Preset>(PRESETS[3])
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -85,6 +94,49 @@ export function App() {
       setSel(EMPTY)
     }
   }, [openGroup, group])
+
+  useEffect(() => {
+    if (!databaseReady) return
+    let live = true
+    setSavedRow(undefined)
+    getSaved(root.icon.id)
+      .then((row) => live && setSavedRow(row))
+      .catch(() => live && setSavedRow(undefined))
+    return () => {
+      live = false
+    }
+  }, [root.icon.id, dbVersion])
+  const dbState = savedRow === undefined ? null : savedRow === null ? 'new' : statusOf(root.icon, savedRow)
+
+  /** Store the icon being edited, replacing the saved copy if there is one. */
+  const saveOver = async () => {
+    setDbBusy(true)
+    try {
+      await saveIcons([root.icon])
+      setDbVersion((v) => v + 1)
+      say(savedRow ? 'Saved over the copy in the database.' : 'Added to the database.')
+    } catch (e) {
+      say(`Not saved: ${(e as Error).message}`)
+    } finally {
+      setDbBusy(false)
+    }
+  }
+
+  /** Bring back the version saved in the database. ⌘Z returns to the edits. */
+  const revert = async () => {
+    setDbBusy(true)
+    try {
+      const saved = await loadSaved(root.icon.id)
+      if (!saved) return say('There is no saved version to go back to.')
+      root.replaceIcon(saved)
+      setSel(EMPTY)
+      say('Back to the saved version. ⌘Z brings your edits back.')
+    } catch (e) {
+      say(`Couldn’t load the saved version: ${(e as Error).message}`)
+    } finally {
+      setDbBusy(false)
+    }
+  }
 
   const enterGroup = (id: string) => {
     // Combinations nested before pieces were unpacked: lay them out flat so each shape can move.
@@ -287,6 +339,27 @@ export function App() {
             onChange={(e) => ed.rename(e.target.value)}
           />
         )}
+        {view === 'edit' && dbState && !(dbState === 'new' && isBlank(root.icon)) && (
+          <span className={`db-pill ${dbState}`} role="status">
+            {dbState === 'saved' && <span title="The copy in the database matches this one">✓ In database</span>}
+            {dbState === 'changed' && (
+              <>
+                <span title="Edited since it was last saved to the database">Changed since saved</span>
+                <button className="primary" disabled={dbBusy} title="Replace the copy in the database with this one" onClick={saveOver}>
+                  Save over
+                </button>
+                <button disabled={dbBusy} title="Go back to the version in the database (⌘Z undoes it)" onClick={revert}>
+                  Revert
+                </button>
+              </>
+            )}
+            {dbState === 'new' && (
+              <button disabled={dbBusy} title="Store this icon in the database" onClick={saveOver}>
+                Add to database
+              </button>
+            )}
+          </span>
+        )}
         <div className="spacer" role="status" aria-live="polite">{message}</div>
         {view === 'edit' && (
           <>
@@ -318,9 +391,29 @@ export function App() {
         <button className="primary" onClick={() => setExportOpen(true)}>Export</button>
       </header>
 
-      {exportOpen && <ExportDialog ed={ed} onClose={() => setExportOpen(false)} />}
+      {exportOpen && (
+        <ExportDialog
+          ed={ed}
+          onClose={() => {
+            setExportOpen(false)
+            setDbVersion((v) => v + 1)
+          }}
+        />
+      )}
+      {deleting && root.library.icons.some((i) => i.id === deleting) && (
+        <DeleteDialog
+          icon={root.library.icons.find((i) => i.id === deleting)!}
+          onCancel={() => setDeleting(null)}
+          onDeleted={(fromDatabase) => {
+            root.removeIcon(deleting)
+            setDeleting(null)
+            if (fromDatabase) setDbVersion((v) => v + 1)
+            say(fromDatabase ? 'Deleted, here and from the database.' : 'Deleted. ⌘Z brings it back.')
+          }}
+        />
+      )}
 
-      {view === 'home' ? <Home ed={ed} onOpen={open} onNew={newIcon} /> : view === 'preview' ? <Preview ed={ed} onOpen={open} /> : view === 'guide' ? <Guide onUse={useKeyline} editSize={root.size} /> : <>
+      {view === 'home' ? <Home ed={ed} onOpen={open} onNew={newIcon} onDelete={setDeleting} dbVersion={dbVersion} /> : view === 'preview' ? <Preview ed={ed} onOpen={open} /> : view === 'guide' ? <Guide onUse={useKeyline} editSize={root.size} /> : <>
         <nav className="library" aria-label="Icons">
           <div className="lib-head">
             <h2>Icons</h2>
@@ -333,7 +426,7 @@ export function App() {
                   <Glyph icon={i} size={i.source} display={24} />
                   <span>{i.name || 'Untitled'}</span>
                 </button>
-                <button className="lib-x" aria-label={`Delete ${i.name}`} onClick={() => ed.removeIcon(i.id)}>×</button>
+                <button className="lib-x" aria-label={`Delete ${i.name}`} onClick={() => setDeleting(i.id)}>×</button>
               </li>
             ))}
           </ul>

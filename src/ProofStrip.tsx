@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { shapeD } from './geometry'
+import { shapeD, strokeD } from './geometry'
 import { shapesFor, sizesOf, type Icon } from './model'
 import type { Editor } from './store'
 
@@ -9,18 +9,25 @@ export function Glyph({ icon, size, display }: { icon: Icon; size: number; displ
   const v = icon.variants[size]
   return (
     <svg width={display} height={display} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
-      {shapesFor(icon, size).map((s) => (
-        <path
-          key={s.id}
-          d={shapeD(s)}
-          fill={s.fill ? 'currentColor' : 'none'}
-          fillRule="evenodd"
-          stroke={s.stroke ? 'currentColor' : 'none'}
-          strokeWidth={v.strokeWidth}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      ))}
+      {shapesFor(icon, size).map((s) =>
+        s.fill && s.stroke ? (
+          <g key={s.id}>
+            <path d={shapeD(s)} fill="currentColor" fillRule="evenodd" />
+            <path d={strokeD(s)} fill="none" stroke="currentColor" strokeWidth={v.strokeWidth} strokeLinecap="round" strokeLinejoin="round" />
+          </g>
+        ) : (
+          <path
+            key={s.id}
+            d={shapeD(s)}
+            fill={s.fill ? 'currentColor' : 'none'}
+            fillRule="evenodd"
+            stroke={s.stroke ? 'currentColor' : 'none'}
+            strokeWidth={v.strokeWidth}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        ),
+      )}
     </svg>
   )
 }

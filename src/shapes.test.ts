@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { boundsOf, flipShapes, mapPoints, rotateShapes } from './geometry'
+import { boundsOf, flipShapes, makeRect, mapPoints, pivotFor, rotateShapes } from './geometry'
 import { scaleShapes } from './model'
-import { makeShape, PRESETS, regenerate, syncGen } from './shapes'
+import { makeShape, PRESETS, regenerate, scaleTurned, syncGen, turnedFrame } from './shapes'
 
 const frame = { x: 2, y: 3, w: 12, h: 10 }
 const close = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
@@ -53,5 +53,45 @@ describe('parametric shapes', () => {
     expect(syncGen(nudged).gen).toBeUndefined()
     const sparkle = makeShape('sparkle', { points: 4, pinch: 0.75 }, frame)
     expect(syncGen(flipShapes([sparkle], { x: 8, y: 8 }, 'y')[0]).gen).toBeUndefined()
+  })
+})
+
+describe('resizing a turned shape', () => {
+  const upright = (s: { contours: { nodes: { x: number; y: number }[] }[] }) =>
+    s.contours[0].nodes.every((n, i, all) => {
+      const m = all[(i + 1) % all.length]
+      return Math.abs(n.x - m.x) < 1e-3 || Math.abs(n.y - m.y) < 1e-3
+    })
+
+  it('shrinks along its own width and straightens back square', () => {
+    const rect = makeRect({ x: 4, y: 6, w: 8, h: 4 })
+    const [turned] = rotateShapes([rect], pivotFor([rect]), 45)
+    const t = turnedFrame(turned)!
+    expect(t.box.w).toBeCloseTo(8, 3)
+    expect(t.box.h).toBeCloseTo(4, 3)
+    // Drag the right-hand handle in: half as wide, anchored on the left side.
+    const narrow = scaleTurned(turned, t, 0.5, 1, { x: t.box.x, y: t.box.y })
+    expect(turnedFrame(narrow)!.box.w).toBeCloseTo(4, 3)
+    expect(turnedFrame(narrow)!.box.h).toBeCloseTo(4, 3)
+    const [straight] = rotateShapes([narrow], pivotFor([narrow]), -45)
+    expect(upright(straight)).toBe(true)
+    const b = boundsOf([straight])!
+    expect(b.w).toBeCloseTo(4, 3)
+    expect(b.h).toBeCloseTo(4, 3)
+  })
+
+  it('keeps an adjustable shape adjustable', () => {
+    const star = makeShape('star', { points: 5, inner: 0.4 }, { x: 2, y: 2, w: 12, h: 12 })
+    const [turned] = rotateShapes([star], pivotFor([star]), 30)
+    const t = turnedFrame(turned)!
+    const wide = syncGen(scaleTurned(turned, t, 1, 0.5, { x: t.box.x + t.box.w / 2, y: t.box.y + t.box.h / 2 }))
+    expect(wide.gen).toBeDefined()
+    expect(wide.gen!.frame.h).toBeCloseTo(6, 3)
+    expect(wide.gen!.angle).toBe(30)
+  })
+
+  it('treats quarter turns as upright', () => {
+    const rect = makeRect({ x: 4, y: 6, w: 8, h: 4 })
+    expect(turnedFrame(rotateShapes([rect], pivotFor([rect]), 90)[0])).toBeNull()
   })
 })

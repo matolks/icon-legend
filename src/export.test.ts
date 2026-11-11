@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { combine } from './boolean'
 import { statusOf, toRow } from './database'
 import { exportFiles, isBlank, svgFor, svgsFor } from './export'
-import { makeRect } from './geometry'
+import { holesOf, makeRect, strokeD } from './geometry'
 import { newIcon, type Icon } from './model'
 
 function drawn(name: string): Icon {
@@ -59,5 +59,36 @@ describe('database rows', () => {
     const redrawn = drawn('Box')
     redrawn.variants[16].shapes = [makeRect({ x: 4, y: 4, w: 4, h: 4 })]
     expect(statusOf(redrawn, stored)).toBe('changed')
+  })
+})
+
+describe('strokes on the outside only', () => {
+  const holed = (fill: boolean, stroke: boolean) => {
+    const icon = newIcon('Pencil')
+    const outer = makeRect({ x: 2, y: 2, w: 12, h: 8 })
+    const hole = makeRect({ x: 4, y: 4, w: 2, h: 2 })
+    icon.variants[16].shapes = [{ ...combine([outer, hole], 'subtract')!, fill, stroke }]
+    return icon
+  }
+
+  it('finds the hole', () => {
+    const s = holed(true, true).variants[16].shapes![0]
+    expect(holesOf(s)).toEqual([false, true])
+  })
+
+  it('strokes only the outside of a filled shape, so the hole keeps its size', () => {
+    const s = holed(true, true).variants[16].shapes![0]
+    expect(strokeD(s)).toBe('M2 2L14 2L14 10L2 10Z')
+  })
+
+  it('exports the fill and the outer stroke as two paths', () => {
+    const svg = svgFor(holed(true, true), 16)
+    expect(svg).toContain('fill="currentColor" stroke="none" fill-rule="evenodd"/>')
+    expect(svg).toContain('<path d="M2 2L14 2L14 10L2 10Z"/>')
+  })
+
+  it('leaves unfilled outlines and fill-only shapes as one path', () => {
+    expect(svgFor(holed(false, true), 16).match(/<path/g)).toHaveLength(1)
+    expect(svgFor(holed(true, false), 16).match(/<path/g)).toHaveLength(1)
   })
 })
