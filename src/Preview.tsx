@@ -276,8 +276,9 @@ const rank = (name: string) => {
   return i < 0 ? PRIORITY.length : i
 }
 
+/** Biggest icon first; same-size columns keep the importance order above. */
 const MAIN_COLS: Col[] = [...ALL_SPOTS]
-  .sort((a, b) => rank(a.name) - rank(b.name))
+  .sort((a, b) => b.pt - a.pt || rank(a.name) - rank(b.name))
   .map((x) => ({
     key: `${x.group}/${x.name}`,
     group: x.group,
@@ -303,7 +304,9 @@ function moreCols(groups: Group[]): Col[] {
       on: t.on,
       render: (p: P) => <Cell icon={p.icon} pt={t.size ?? g.size} t={t} theme={p.theme} zoom={p.z} />,
     })),
-  ).map((c, i) => (i === 0 ? { ...c, divider: true } : c))
+  )
+    .sort((a, b) => b.pt - a.pt)
+    .map((c, i) => (i === 0 ? { ...c, divider: true } : c))
 }
 
 function Surf({ on, z, children }: { on: Surface; z: number; children: ReactNode }) {
@@ -319,8 +322,7 @@ function Surf({ on, z, children }: { on: Surface; z: number; children: ReactNode
 export function Preview({ ed, onOpen }: { ed: Editor; onOpen: (id: string) => void }) {
   const [themeName, setThemeName] = useState('Jade')
   const [hidden, setHidden] = useState<Set<string>>(new Set())
-  // Discover's 136 pt tile makes every row tall, so it starts hidden.
-  const [hiddenSections, setHiddenSections] = useState<Set<string>>(() => new Set(['Discover']))
+  const [hiddenSections, setHiddenSections] = useState<Set<string>>(() => new Set())
   const [sizeFilter, setSizeFilter] = useState('all')
   const [which, setWhich] = useState<'all' | 'current'>('all')
   const [query, setQuery] = useState('')
