@@ -199,17 +199,6 @@ const GROUPS: Group[] = [
       { c: 'secondary', on: 'panel', size: 15, note: 'hourglass' },
     ],
   },
-  {
-    size: 17,
-    title: 'iOS ≈ 17',
-    where: 'Drawn by the system: tab bar and long-press menus (approximate)',
-    t: [
-      { c: 'accent', on: 'background', chip: glass(40, 'pill'), note: 'tab selected' },
-      { c: 'grey', on: 'background', chip: glass(40, 'pill'), note: 'tab' },
-      { c: 'primary', on: 'background', chip: { fill: 'menu', shape: 'tile', size: 40 }, note: 'menu' },
-      { c: 'systemRed', on: 'background', chip: { fill: 'menu', shape: 'tile', size: 40 }, note: 'Delete' },
-    ],
-  },
 ]
 
 const SURFACE_LABEL: Record<Place, string> = { background: 'background', panel: 'panel', sheet: 'sheet' }
@@ -239,7 +228,7 @@ type Col = {
 
 /**
  * The main controls, most important first: the 44 pt round buttons and chips that
- * appear on almost every screen, then cards and rows, the folded pill and the tab bar,
+ * appear on almost every screen, then cards and rows and the folded pill,
  * down to the rarer pager letters, stat pills and Discover.
  */
 const PRIORITY: [name: string, short: string][] = [
@@ -256,8 +245,6 @@ const PRIORITY: [name: string, short: string][] = [
   ['Folded title pill · actions, ⋯', 'Pill action'],
   ['Folded title pill · done', 'Pill done'],
   ['Floating +', 'Floating +'],
-  ['Tab bar · selected', 'Tab on'],
-  ['Tab bar · not selected', 'Tab'],
   ['Labelled choice chip · off', 'Label chip'],
   ['Labelled choice chip · on', 'Label chip on'],
   ['Header profile', 'Profile'],
