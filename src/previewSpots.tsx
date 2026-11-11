@@ -272,6 +272,22 @@ export const SECTIONS: Section[] = [
         render: (p) => circle(p, 'accentGlass', 56, ico(p, 22, 'onAccent')),
       },
       {
+        name: 'Tab bar · selected',
+        spec: '≈ 26 pt, set by iOS (25–28) · accent · iOS glass bar · used for bp.home.fill and bp.activity',
+        c: 'accent',
+        pt: 26,
+        on: 'glassbar',
+        render: (p) => ico(p, 26, 'accent', [56, 44]),
+      },
+      {
+        name: 'Tab bar · not selected',
+        spec: '≈ 26 pt, set by iOS · colour chosen by iOS: shown as primary (white-ish on dark themes, dark on Mist)',
+        c: 'primary',
+        pt: 26,
+        on: 'glassbar',
+        render: (p) => ico(p, 26, 'primary', [56, 44]),
+      },
+      {
         name: 'Pager letter · on',
         spec: '13 pt, bold · 32 × 44 frame · 4 pt accent dot · on the background',
         c: 'accent',

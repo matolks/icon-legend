@@ -245,6 +245,8 @@ const PRIORITY: [name: string, short: string][] = [
   ['Folded title pill · actions, ⋯', 'Pill action'],
   ['Folded title pill · done', 'Pill done'],
   ['Floating +', 'Floating +'],
+  ['Tab bar · selected', 'Tab on'],
+  ['Tab bar · not selected', 'Tab'],
   ['Labelled choice chip · off', 'Label chip'],
   ['Labelled choice chip · on', 'Label chip on'],
   ['Header profile', 'Profile'],

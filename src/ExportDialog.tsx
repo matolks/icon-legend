@@ -124,7 +124,7 @@ export function ExportDialog({ ed, onClose }: { ed: Editor; onClose: () => void 
 
         {!databaseReady && (
           <p className="status">
-            The database is not connected. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to .env.local, then restart the dev server.
+            The database is not connected. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to .env (or .env.local), then restart the dev server.
           </p>
         )}
         <p className={note?.error ? 'ex-note error' : 'ex-note'} role="status" aria-live="polite">{note?.text}</p>

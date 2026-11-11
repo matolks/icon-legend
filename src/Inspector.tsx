@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { flatten, makeLive, OP_LABEL, relive, type BooleanOp, type LiveOp } from './boolean'
 import { EMPTY, parseKey, type Selection } from './Canvas'
-import { boundsOf, flipShapes, joinEnds, mapPoints, rotateShapes, skewShapes, snapShapes, toDiamond, type EndRef } from './geometry'
+import { alignShapes, boundsOf, flipShapes, joinEnds, mapPoints, rotateShapes, skewShapes, snapShapes, toDiamond, type Align, type EndRef } from './geometry'
 import type { Shape } from './model'
 import { regenerate, SPECS } from './shapes'
 import { ShapeThumb } from './ShapePicker'
@@ -261,6 +261,23 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
   const setParam = (key: string, v: number) =>
     ed.editShapes((all) => all.map((s) => (s.id === genShape?.id ? regenerate(s, { [key]: v }) : s)), true)
 
+  /** Two or more shapes line up with each other; a single shape lines up with the canvas. */
+  const toCanvas = selected.length === 1
+  const align = (how: Align) => {
+    if (!box) return
+    const ref = toCanvas ? { x: 0, y: 0, w: size, h: size } : box
+    const done = new Map(alignShapes(selected, how, ref).map((s) => [s.id, s]))
+    ed.editShapes((all) => all.map((s) => done.get(s.id) ?? s))
+  }
+  const ALIGNS: { how: Align; label: string; line: string; bars: string }[] = [
+    { how: 'left', label: 'Align left', line: 'M2 1.5v13', bars: 'M4.5 4h8v3h-8zM4.5 9h5v3h-5z' },
+    { how: 'center', label: 'Align centres', line: 'M8 1.5v13', bars: 'M3 4h10v3H3zM5 9h6v3H5z' },
+    { how: 'right', label: 'Align right', line: 'M14 1.5v13', bars: 'M3.5 4h8v3h-8zM6.5 9h5v3h-5z' },
+    { how: 'top', label: 'Align top', line: 'M1.5 2h13', bars: 'M4 4.5h3v8H4zM9 4.5h3v5H9z' },
+    { how: 'middle', label: 'Align middles', line: 'M1.5 8h13', bars: 'M4 3h3v10H4zM9 5h3v6H9z' },
+    { how: 'bottom', label: 'Align bottom', line: 'M1.5 14h13', bars: 'M4 3.5h3v8H4zM9 6.5h3v5H9z' },
+  ]
+
   const diamondable = selected.length > 0 && selected.every((s) => toDiamond(s))
 
   const hasOpen = selected.some((s) => s.contours.some((c) => !c.closed))
@@ -494,6 +511,13 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
           <section>
             <h2>Arrange</h2>
             <div className="tg-grid">
+              <Tools label={toCanvas ? 'Align to canvas' : 'Align'}>
+                {ALIGNS.map((a) => (
+                  <Tool key={a.how} title={toCanvas ? `${a.label} on the canvas` : a.label} onClick={() => align(a.how)}>
+                    <G d={a.line} solid={a.bars} />
+                  </Tool>
+                ))}
+              </Tools>
               <Tools label="Order">
                 <Tool title="Bring forward" onClick={() => reorder(1)}>
                   <G d="M2 2h8v8H2z" solid="M6 6h8v8H6z" />

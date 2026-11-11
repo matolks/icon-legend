@@ -383,6 +383,25 @@ export function skewShapes(shapes: Shape[], c: Pt, deg: number): Shape[] {
   return shapes.map((s) => mapPoints(s, (p) => ({ x: r(p.x - (p.y - c.y) * t), y: p.y })))
 }
 
+export type Align = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom'
+
+/**
+ * Line shapes up against a reference box (the selection's bounds, or the canvas). Each
+ * shape moves as a whole; nothing is snapped, so centring can land on quarter steps.
+ */
+export function alignShapes(shapes: Shape[], how: Align, ref: Box): Shape[] {
+  const r = (v: number) => Math.round(v * 1000) / 1000
+  return shapes.map((s) => {
+    const b = boundsOf([s])
+    if (!b) return s
+    const dx =
+      how === 'left' ? ref.x - b.x : how === 'center' ? ref.x + ref.w / 2 - (b.x + b.w / 2) : how === 'right' ? ref.x + ref.w - (b.x + b.w) : 0
+    const dy =
+      how === 'top' ? ref.y - b.y : how === 'middle' ? ref.y + ref.h / 2 - (b.y + b.h / 2) : how === 'bottom' ? ref.y + ref.h - (b.y + b.h) : 0
+    return dx || dy ? mapPoints(s, (p) => ({ x: r(p.x + dx), y: r(p.y + dy) })) : s
+  })
+}
+
 /**
  * Move a four-point outline's corners to the middle of each side of its bounds, so a
  * rectangle becomes a rhombus that fills the same box.

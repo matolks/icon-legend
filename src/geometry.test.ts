@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  alignShapes,
   bakeContour,
   bendSegment,
   boundsOf,
@@ -174,5 +175,29 @@ describe('more shapes', () => {
     expect(pts(f)[0]).toEqual([8, 12])
     const [k] = skewShapes([makeRect({ x: 0, y: 0, w: 4, h: 4 })], { x: 2, y: 2 }, 45)
     expect(pts(k)).toEqual([[2, 0], [6, 0], [2, 4], [-2, 4]])
+  })
+})
+
+describe('aligning', () => {
+  const big = makeRect({ x: 2, y: 2, w: 12, h: 12 })
+  const small = makeRect({ x: 2, y: 9, w: 11.75, h: 4 })
+
+  it('centres a shape inside another even when that lands on an eighth', () => {
+    const ref = boundsOf([big, small])!
+    const [b, s] = alignShapes([big, small], 'center', ref)
+    expect(boundsOf([b])!.x).toBe(2)
+    expect(boundsOf([s])!.x).toBe(2.125)
+  })
+
+  it('lines up edges and middles', () => {
+    const ref = boundsOf([big, small])!
+    expect(boundsOf([alignShapes([small], 'top', ref)[0]])!.y).toBe(2)
+    expect(boundsOf([alignShapes([small], 'right', ref)[0]])!.x).toBe(2.25)
+    expect(boundsOf([alignShapes([small], 'middle', ref)[0]])!.y).toBe(6)
+  })
+
+  it('aligns to the canvas when given its box', () => {
+    const [s] = alignShapes([small], 'bottom', { x: 0, y: 0, w: 16, h: 16 })
+    expect(boundsOf([s])!.y).toBe(12)
   })
 })
