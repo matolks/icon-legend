@@ -165,6 +165,28 @@ input.name:hover, input.name:focus { background: var(--sheet); border-color: var
 .grid2 .num input[type='number'] { width: 76px; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
 .check { display: flex; align-items: center; gap: 6px; margin-right: 10px; }
+.tg-grid { display: flex; flex-wrap: wrap; gap: 10px 12px; }
+.tg { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+.tg-label { font: 400 9.5px/1 var(--data); color: var(--graphite); }
+.tg-row { display: inline-flex; border: 1px solid var(--hairline); border-radius: 4px; background: var(--sheet); overflow: hidden; }
+.tg-btn { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 32px; height: 30px; padding: 0 7px; border: 0; border-radius: 0; background: transparent; font: 500 11.5px/1 var(--body); }
+.tg-btn + .tg-btn { border-left: 1px solid var(--hairline); }
+.tg-btn:hover:not(:disabled) { background: var(--vellum); }
+.tg-btn.on, .tg-btn.on:hover:not(:disabled) { background: var(--ink); color: var(--sheet); }
+.tg-btn.on svg .cover { fill: var(--ink); }
+.tg-btn.danger:hover:not(:disabled) { color: var(--magenta); }
+.tg-btn svg { display: block; flex: none; }
+.tg-btn small { font: 400 9.5px/1 var(--data); }
+.tg-btn:disabled { opacity: 0.4; }
+.inspector .grid2 + .tg { margin-top: 10px; }
+.hint { margin-top: 10px; font-size: 11px; line-height: 1.4; color: var(--graphite); }
+.live-card { margin-bottom: 10px; padding: 10px; background: var(--sheet); border: 1px solid var(--magenta); border-radius: 4px; }
+.live-head { display: flex; align-items: center; gap: 8px; }
+.live-head svg { flex: none; }
+.live-head b { font-size: 13px; font-weight: 600; }
+.live-chip { margin-left: auto; font: 400 9.5px/1 var(--data); color: var(--magenta); white-space: nowrap; }
+.live-actions { display: flex; gap: 6px; margin-top: 10px; }
+.live-actions button { flex: 1; }
 .combine { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .combine button { display: flex; align-items: center; gap: 7px; padding: 7px 8px; text-align: left; white-space: nowrap; }
 .combine svg { flex: none; }

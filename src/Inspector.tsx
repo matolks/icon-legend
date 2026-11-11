@@ -34,6 +34,50 @@ const COMBINE_OPS: { op: BooleanOp; label: string; title: string; glyph: ReactNo
   },
 ]
 
+const BRIDGE_GLYPH = <path d="M5 1A3.5 3.5 0 0 1 7.6 6.8L11 10H15V15H1V10H5L1.9 6.8A3.5 3.5 0 0 1 5 1Z" fill="currentColor" />
+
+/**
+ * A small icon: `solid` is painted first and filled, `d` is outlined on top. `fill` fills `d`
+ * too, and `cover` fills it with the panel colour so it hides what is behind it.
+ */
+function G({ d, solid, fill, cover }: { d?: string; solid?: string; fill?: boolean; cover?: boolean }) {
+  const line = { stroke: 'currentColor', strokeWidth: 1.25, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+      {solid && <path d={solid} fill="currentColor" {...line} />}
+      {d && <path className={cover ? 'cover' : undefined} d={d} fill={fill ? 'currentColor' : cover ? 'var(--sheet)' : 'none'} {...line} />}
+    </svg>
+  )
+}
+
+/** A labelled group of tool buttons joined into one strip. */
+function Tools({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="tg" role="group" aria-label={label}>
+      <span className="tg-label">{label}</span>
+      <div className="tg-row">{children}</div>
+    </div>
+  )
+}
+
+function Tool({
+  title, onClick, disabled, on, danger, children,
+}: {
+  title: string
+  onClick: () => void
+  disabled?: boolean
+  on?: boolean
+  danger?: boolean
+  children: ReactNode
+}) {
+  const cls = ['tg-btn', on && 'on', danger && 'danger'].filter(Boolean).join(' ')
+  return (
+    <button className={cls} title={title} aria-label={title} aria-pressed={on} disabled={disabled} onClick={onClick}>
+      {children}
+    </button>
+  )
+}
+
 function Num({
   value, min, max, step, onBegin, onChange, label, slider,
 }: {
@@ -316,16 +360,16 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                 <Num key={k} label={k.toUpperCase()} value={box[k]} step={step || 0.25} onBegin={ed.checkpoint} onChange={(v) => setBox(k, v)} />
               ))}
             </div>
-            <div className="row">
-              <label className="check">
-                <input type="checkbox" checked={selected.every((s) => s.stroke)} onChange={(e) => setPaint('stroke', e.target.checked)} />
+            <Tools label="Paint">
+              <Tool title="Draw the outline" on={selected.every((s) => s.stroke)} onClick={() => setPaint('stroke', !selected.every((s) => s.stroke))}>
+                <G d="M3 3h10v10H3z" />
                 Stroke
-              </label>
-              <label className="check">
-                <input type="checkbox" checked={selected.every((s) => s.fill)} onChange={(e) => setPaint('fill', e.target.checked)} />
+              </Tool>
+              <Tool title="Fill the inside" on={selected.every((s) => s.fill)} onClick={() => setPaint('fill', !selected.every((s) => s.fill))}>
+                <G d="M3 3h10v10H3z" fill />
                 Fill
-              </label>
-            </div>
+              </Tool>
+            </Tools>
           </section>
 
           {genShape && genSpec && (
@@ -353,46 +397,64 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
 
           <section>
             <h2>Transform</h2>
-            <div className="row">
-              {[-90, -45, 45, 90].map((deg) => (
-                <button key={deg} title={`Rotate ${Math.abs(deg)}° ${deg < 0 ? 'left' : 'right'}`} onClick={() => transform((sh, c) => rotateShapes(sh, c, deg))}>
-                  {deg < 0 ? '↺' : '↻'} {Math.abs(deg)}°
-                </button>
-              ))}
+            <div className="tg-grid">
+              <Tools label="Rotate">
+                {([-90, -15, 15, 90] as const).map((deg) => (
+                  <Tool key={deg} title={`Rotate ${Math.abs(deg)}° ${deg < 0 ? 'left' : 'right'}`} onClick={() => transform((sh, c) => rotateShapes(sh, c, deg))}>
+                    <G d={deg < 0 ? 'M3.5 8.5a4.5 4.5 0 1 0 1.4-3.3M3.4 2.4v3h3' : 'M12.5 8.5a4.5 4.5 0 1 1-1.4-3.3M12.6 2.4v3h-3'} />
+                    <small>{Math.abs(deg)}</small>
+                  </Tool>
+                ))}
+              </Tools>
+              <Tools label="Flip">
+                <Tool title="Flip left to right" onClick={() => transform((sh, c) => flipShapes(sh, c, 'x'))}>
+                  <G solid="M6.5 4L2 12h4.5z" d="M9.5 4L14 12H9.5zM8 1.5v13" />
+                </Tool>
+                <Tool title="Flip top to bottom" onClick={() => transform((sh, c) => flipShapes(sh, c, 'y'))}>
+                  <G solid="M4 6.5h8L12 2z" d="M4 9.5h8V14zM1.5 8h13" />
+                </Tool>
+              </Tools>
+              <Tools label="Slant">
+                <Tool title="Slant the top to the left by 15°" onClick={() => transform((sh, c) => skewShapes(sh, c, -15))}>
+                  <G d="M2 4h9l3 8H5z" />
+                </Tool>
+                <Tool title="Slant the top to the right by 15°" onClick={() => transform((sh, c) => skewShapes(sh, c, 15))}>
+                  <G d="M5 4h9l-3 8H2z" />
+                </Tool>
+              </Tools>
+              <Tools label="Reshape">
+                <Tool
+                  title="Move each corner to the middle of a side, so a rectangle becomes a rhombus filling the same box"
+                  disabled={!diamondable}
+                  onClick={() => transform((sh) => sh.map((s) => toDiamond(s) ?? s))}
+                >
+                  <G d="M8 1.5l6.5 6.5L8 14.5 1.5 8z" />
+                  Diamond
+                </Tool>
+              </Tools>
             </div>
-            <div className="row">
-              <button title="Flip left to right" onClick={() => transform((sh, c) => flipShapes(sh, c, 'x'))}>Flip ↔</button>
-              <button title="Flip top to bottom" onClick={() => transform((sh, c) => flipShapes(sh, c, 'y'))}>Flip ↕</button>
-              <button title="Slant the top to the left by 15°" onClick={() => transform((sh, c) => skewShapes(sh, c, -15))}>Slant ⟍</button>
-              <button title="Slant the top to the right by 15°" onClick={() => transform((sh, c) => skewShapes(sh, c, 15))}>Slant ⟋</button>
-            </div>
-            <div className="row">
-              <button
-                disabled={!diamondable}
-                title="Move each corner to the middle of a side, so a rectangle becomes a rhombus filling the same box"
-                onClick={() => transform((sh) => sh.map((s) => toDiamond(s) ?? s))}
-              >
-                Make diamond
-              </button>
-            </div>
-            <p className="status">Or drag the round handle above the selection to rotate. Shift turns in 15° steps.</p>
+            <p className="hint">Drag the ○ above the selection to rotate in 15° steps. Hold Alt for single degrees.</p>
           </section>
 
           <section>
             <h2>Combine</h2>
             {live && (
-              <div className="live">
-                <p className="status">
-                  {OP_LABEL[live.bool!.op]} of {live.bool!.children.length} pieces, still live. Double-click it, or use Edit pieces, to move a piece and
-                  watch the result update.
-                </p>
-                <div className="row">
-                  <button className="primary" onClick={() => onEnterGroup(live.id)}>Edit pieces</button>
+              <div className="live-card">
+                <div className="live-head">
+                  <svg viewBox="0 0 16 16" width="16" height="16" fillRule="evenodd" aria-hidden="true">
+                    {COMBINE_OPS.find((o) => o.op === live.bool!.op)?.glyph ?? BRIDGE_GLYPH}
+                  </svg>
+                  <b>{OP_LABEL[live.bool!.op]}</b>
+                  <span className="live-chip">live · {live.bool!.children.length} pieces</span>
+                </div>
+                <div className="live-actions">
+                  <button className="primary" title="Move or reshape the pieces (or double-click the shape)" onClick={() => onEnterGroup(live.id)}>
+                    Edit pieces
+                  </button>
                   <button title="Keep only the result as a plain path, so its points can be edited" onClick={() => ed.editShapes((all) => all.map((s) => (s.id === live.id ? flatten(s) : s)))}>
                     Flatten
                   </button>
                 </div>
-                <p className="status">Change it to:</p>
               </div>
             )}
             <div className="combine">
@@ -414,45 +476,50 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                 disabled={live ? live.bool!.children.length !== 2 : !canCombine || selected.length !== 2}
                 onClick={() => (live ? setOp('bridge') : runCombine('bridge'))}
               >
-                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                  <path d="M5 1A3.5 3.5 0 0 1 7.6 6.8L11 10H15V15H1V10H5L1.9 6.8A3.5 3.5 0 0 1 5 1Z" fill="currentColor" />
-                </svg>
+                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">{BRIDGE_GLYPH}</svg>
                 Bridge
               </button>
             </div>
-            {!live && (
-              <p className="status">
-                {hasOpen
+            <p className="hint">
+              {live
+                ? 'Pick another operation to switch it.'
+                : hasOpen
                   ? 'Open lines can’t be combined. Close them first with Connect ends.'
                   : selected.length < 2
                     ? 'Shift-click another shape to combine them.'
-                    : 'The pieces stay movable: double-click the result to adjust them. Cut out removes the upper shapes from the lowest.'}
-              </p>
-            )}
-          </section>
-
-          <section>
-            <h2>Connect</h2>
-            <div className="row">
-              <button disabled={!canConnect} title="Join open ends into one path (J)" onClick={() => connectSelection(ed, sel, setSel)}>
-                Connect ends
-              </button>
-            </div>
+                    : 'The pieces stay movable afterwards. Cut out removes the upper shapes from the lowest.'}
+            </p>
           </section>
 
           <section>
             <h2>Arrange</h2>
-            <div className="row">
-              <button onClick={() => reorder(1)}>Forward</button>
-              <button onClick={() => reorder(-1)}>Backward</button>
-              <button
-                onClick={() => {
-                  ed.editShapes((all) => all.filter((s) => !sel.shapes.includes(s.id)))
-                  setSel(EMPTY)
-                }}
-              >
-                Delete
-              </button>
+            <div className="tg-grid">
+              <Tools label="Order">
+                <Tool title="Bring forward" onClick={() => reorder(1)}>
+                  <G d="M2 2h8v8H2z" solid="M6 6h8v8H6z" />
+                </Tool>
+                <Tool title="Send backward" onClick={() => reorder(-1)}>
+                  <G solid="M2 2h8v8H2z" d="M6 6h8v8H6z" cover />
+                </Tool>
+              </Tools>
+              <Tools label="Path">
+                <Tool title="Join open ends into one path (J)" disabled={!canConnect} onClick={() => connectSelection(ed, sel, setSel)}>
+                  <G d="M3 12C3 5 13 5 13 12" solid="M3 12m-1.5 0a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0M13 12m-1.5 0a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0" />
+                  Connect
+                </Tool>
+              </Tools>
+              <Tools label="Remove">
+                <Tool
+                  title="Delete (⌫)"
+                  danger
+                  onClick={() => {
+                    ed.editShapes((all) => all.filter((s) => !sel.shapes.includes(s.id)))
+                    setSel(EMPTY)
+                  }}
+                >
+                  <G d="M2.5 4.5h11M6.5 4.5V2.5h3v2M4 4.5l.7 9.5h6.6l.7-9.5" />
+                </Tool>
+              </Tools>
             </div>
           </section>
         </>

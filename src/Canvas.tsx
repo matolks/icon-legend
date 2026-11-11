@@ -72,7 +72,6 @@ type Props = {
 
 const CENTER_PULL_PX = 5
 const SQUARE_PULL_PX = 6
-const ANGLE_PULL_DEG = 3
 
 const isEnd = (nodes: PathNode[], n: number) => n === 0 || n === nodes.length - 1
 
@@ -402,11 +401,8 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
     if (d.kind === 'rotate') {
       let deg = ((Math.atan2(p.y - d.center.y, p.x - d.center.x) - d.a0) * 180) / Math.PI
       deg = ((deg + 540) % 360) - 180
-      if (e.shiftKey) deg = Math.round(deg / 15) * 15
-      else {
-        const near45 = Math.round(deg / 45) * 45
-        deg = Math.abs(deg - near45) < ANGLE_PULL_DEG ? near45 : Math.round(deg)
-      }
+      // 15° steps keep angles consistent across a set; Alt allows single degrees.
+      deg = e.altKey ? Math.round(deg) : Math.round(deg / 15) * 15
       if (!d.moved && !deg) return
       touch(d)
       setTurn({ at: p, deg })
@@ -788,7 +784,7 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
             })}
             <line className="rotate-arm" x1={box.x + box.w / 2} y1={box.y} x2={box.x + box.w / 2} y2={box.y - 22 * u} />
             <circle data-rotate="1" className="rotate-knob" cx={box.x + box.w / 2} cy={box.y - 22 * u} r={5 * u}>
-              <title>Drag to rotate. Hold Shift for 15° steps.</title>
+              <title>Drag to rotate in 15° steps. Hold Alt for single degrees.</title>
             </circle>
           </g>
         )}
