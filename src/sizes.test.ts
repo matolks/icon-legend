@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { boundsOf, makeRect } from './geometry'
-import { copySize, newIcon, shapesFor, withShapes, type Icon } from './model'
+import { copySize, newIcon, shapesFor, withShapes, withStroke, type Icon } from './model'
 
 const box = (i: Icon, size: number) => boundsOf(shapesFor(i, size))
 const own = (i: Icon, size: number) => i.variants[size].shapes !== null
@@ -45,5 +45,24 @@ describe('drawing on two sizes', () => {
     expect(other.source).toBe(24)
     expect(box(other, 16)).toEqual(boundsOf([makeRect({ x: 4 * (2 / 3), y: 4 * (2 / 3), w: 10 * (2 / 3), h: 10 * (2 / 3) })]))
     expect(box(other, 24)).toEqual({ x: 4, y: 4, w: 10, h: 10 })
+  })
+})
+
+describe('strokes on copies', () => {
+  it('carries a new main stroke to the copy in proportion', () => {
+    const icon = withStroke(newIcon(), 16, 2)
+    expect(icon.variants[24].strokeWidth).toBe(3)
+  })
+
+  it('leaves a size with its own drawing alone', () => {
+    const a = withShapes(newIcon(), 16, [makeRect({ x: 2, y: 2, w: 12, h: 12 })])
+    const b = withShapes(withStroke(a, 24, 1.25), 24, [makeRect({ x: 4, y: 4, w: 10, h: 10 })])
+    expect(withStroke(b, 16, 2).variants[24].strokeWidth).toBe(1.25)
+  })
+
+  it('gives a size that goes back to copying the proportional stroke', () => {
+    const a = withStroke(withShapes(newIcon(), 16, [makeRect({ x: 2, y: 2, w: 12, h: 12 })]), 16, 2)
+    const own = withShapes(withStroke(a, 24, 1), 24, [makeRect({ x: 4, y: 4, w: 10, h: 10 })])
+    expect(copySize(own, 24, 16).variants[24].strokeWidth).toBe(3)
   })
 })

@@ -248,3 +248,60 @@ describe('outline stroke around curves', () => {
     expect(solidArea(out)).toBeCloseTo(Math.PI * 7 * 7, 0)
   })
 })
+
+describe('cut line', () => {
+  const base = { ...makeRect({ x: 1, y: 1, w: 14, h: 14 }), fill: true, stroke: false }
+  const circle = makeEllipse({ x: 4, y: 4, w: 8, h: 8 }) // stroke only
+
+  it('cuts a ring along the circle outline, leaving its inside', () => {
+    const cut = makeLive([base, circle], 'subtract', 1)!
+    expect(cut.bool!.line).toBe(1)
+    // The square, the ring's outer edge (a hole) and the island left inside it.
+    expect(cut.contours).toHaveLength(3)
+    const island = cut.contours.map((c) => boundsOf([{ ...cut, contours: [c] }])!).find((b) => b.w < 8)!
+    expect(island.w).toBeCloseTo(7, 1) // 8 across, less half the 1-wide line on each side
+  })
+
+  it('stays a line cut when the circle moves, and can switch back to a full cut', () => {
+    const cut = makeLive([base, circle], 'subtract', 1)!
+    const moved = cut.bool!.children.map((c) => (c.id === circle.id ? mapPoints(c, (p) => ({ x: p.x + 1, y: p.y })) : c))
+    const [again] = relive(cut, moved)
+    expect(again.bool!.line).toBe(1)
+    expect(again.contours).toHaveLength(3)
+    const [full] = relive(cut, cut.bool!.children, 'subtract', 0)
+    expect(full.bool!.line).toBeUndefined()
+    expect(full.contours).toHaveLength(2) // a plain round hole
+  })
+})
+
+describe('merge as drawn', () => {
+  const block = { ...makeRect({ x: 8, y: 8, w: 6, h: 6 }), fill: true, stroke: false }
+  const ring = makeEllipse({ x: 2, y: 2, w: 8, h: 8 }) // stroke only
+  const dot = { ...makeEllipse({ x: 5, y: 5, w: 2, h: 2 }), fill: true, stroke: false } // inside the ring
+
+  it('keeps a stroked circle a ring instead of filling it', () => {
+    const plain = makeLive([block, ring], 'unite')!
+    expect(plain.contours).toHaveLength(1) // one solid outline: the circle filled in
+    const drawn = makeLive([block, ring], 'unite', 1)!
+    expect(drawn.fill).toBe(true)
+    expect(drawn.stroke).toBe(false)
+    expect(drawn.contours).toHaveLength(2) // outer edge and the ring's hole
+  })
+
+  it('keeps a shape sitting inside a stroked one', () => {
+    const drawn = makeLive([ring, dot], 'unite', 1)!
+    expect(drawn.contours).toHaveLength(3) // ring outside, ring inside, the dot
+  })
+
+  it('merges open lines by their ink, and stays as drawn when pieces move', () => {
+    const a = makeLine({ x: 2, y: 8 }, { x: 14, y: 8 })
+    const b = makeLine({ x: 8, y: 2 }, { x: 8, y: 14 })
+    const plus = makeLive([a, b], 'unite', 2)!
+    expect(plus.contours).toHaveLength(1)
+    expect(boundsOf([plus])!.w).toBeCloseTo(14, 1) // 12 long plus round caps of 1
+    const moved = plus.bool!.children.map((c) => (c.id === b.id ? mapPoints(c, (p) => ({ x: p.x + 1, y: p.y })) : c))
+    const [again] = relive(plus, moved)
+    expect(again.bool!.line).toBe(2)
+    expect(again.fill).toBe(true)
+  })
+})

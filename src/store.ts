@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { copySize, defaultStroke, newIcon, shapesFor, withShapes, type Icon, type Library, type Shape } from './model'
+import { copySize, defaultStroke, newIcon, shapesFor, withShapes, withStroke, type Icon, type Library, type Shape } from './model'
 import { syncGen } from './shapes'
 
 const syncDeep = (s: Shape): Shape => {
@@ -115,7 +115,7 @@ export function useEditor() {
 
   const setStroke = useCallback(
     (w: number, transient = false) => {
-      editIcon((i) => ({ ...i, variants: { ...i.variants, [size]: { ...i.variants[size], strokeWidth: w } } }), transient)
+      editIcon((i) => withStroke(i, size, w), transient)
     },
     [editIcon, size],
   )

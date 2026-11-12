@@ -175,10 +175,25 @@ export const OP_LABEL: Record<LiveOp, string> = {
   bridge: 'Bridge',
 }
 
-function result(op: LiveOp, pieces: Shape[]): Shape | null {
+function result(op: LiveOp, pieces: Shape[], line?: number): Shape | null {
   if (op === 'bridge') return pieces.length === 2 ? bridge(pieces) : combine(pieces, 'unite')
-  return combine(pieces, op)
+  // A line cut takes away only the band each cutter's outline covers, not its whole inside.
+  const cut = op === 'subtract' && line ? [pieces[0], ...pieces.slice(1).map((p) => outlineStroke({ ...p, fill: false, stroke: true }, line) ?? p)] : pieces
+  if (op === 'unite' && line) {
+    // Merge as drawn: each piece's stroke becomes solid ink first, so the result is exactly
+    // what's on screen. Rings stay rings and shapes inside a stroked shape stay visible.
+    const inked = pieces.map((p) => (p.stroke ? (outlineStroke(p, line) ?? p) : p))
+    const made = combine(inked, 'unite')
+    return made && { ...made, fill: true, stroke: false }
+  }
+  return combine(cut, op)
 }
+
+/** Ops whose `line` width matters: a cut along outlines, and a merge of what's drawn. */
+const usesLine = (op: LiveOp) => op === 'subtract' || op === 'unite'
+
+/** What a combination is called: a cut-out along outlines is a "Cut line". */
+export const liveLabel = (b: ShapeBool) => (b.line ? (b.op === 'subtract' ? 'Cut line' : b.op === 'unite' ? 'Merge as drawn' : OP_LABEL[b.op]) : OP_LABEL[b.op])
 
 /**
  * Unpack combinations that use the same operation into their pieces, so every shape stays
@@ -187,19 +202,25 @@ function result(op: LiveOp, pieces: Shape[]): Shape | null {
  * both out of A. A cut-out only unpacks as the base (the bottom piece), since cutting a
  * cut-out out of something is not the same.
  */
-export function unpack(pieces: Shape[], op: LiveOp): Shape[] {
+export function unpack(pieces: Shape[], op: LiveOp, line?: number): Shape[] {
   if (op === 'bridge') return pieces
-  return pieces.flatMap((p, i) => (p.bool && p.bool.op === op && (op !== 'subtract' || i === 0) ? p.bool.children : [p]))
+  const same = (b: ShapeBool) => b.op === op && (b.line ?? 0) === (line ?? 0)
+  return pieces.flatMap((p, i) => (p.bool && same(p.bool) && (op !== 'subtract' || i === 0) ? p.bool.children : [p]))
 }
 
 /** Combine shapes but keep them as pieces, so they can still be moved and the result redone. */
-export function makeLive(pieces: Shape[], op: LiveOp): Shape | null {
-  const flat = unpack(pieces, op)
-  const made = result(op, flat)
+export function makeLive(pieces: Shape[], op: LiveOp, line?: number): Shape | null {
+  const flat = unpack(pieces, op, line)
+  const made = result(op, flat, line)
   if (!made) return null
   // An unpacked bottom combination keeps the paint it had, not its first piece's.
-  const paint = flat !== pieces && pieces[0].bool ? { fill: pieces[0].fill, stroke: pieces[0].stroke } : {}
-  return { ...made, ...paint, id: uid(), bool: { op, children: flat } }
+  const paint =
+    op === 'unite' && line
+      ? { fill: true, stroke: false }
+      : flat !== pieces && pieces[0].bool
+        ? { fill: pieces[0].fill, stroke: pieces[0].stroke }
+        : {}
+  return { ...made, ...paint, id: uid(), bool: line ? { op, children: flat, line } : { op, children: flat } }
 }
 
 /**
@@ -207,12 +228,14 @@ export function makeLive(pieces: Shape[], op: LiveOp): Shape | null {
  * left it is no longer a combination, so that piece takes its place; with none it goes.
  * A result that is empty (say the pieces no longer overlap) is kept, so moving back restores it.
  */
-export function relive(s: Shape, given: Shape[], op: LiveOp = s.bool!.op): Shape[] {
-  const pieces = unpack(given, op)
+export function relive(s: Shape, given: Shape[], op: LiveOp = s.bool!.op, line: number | undefined = op === s.bool!.op ? s.bool!.line : undefined): Shape[] {
+  const pieces = unpack(given, op, line)
   if (!pieces.length) return []
   if (pieces.length === 1) return [pieces[0]]
-  const made = result(op, pieces)
-  return [{ ...s, contours: made?.contours ?? [], bool: { op, children: pieces } }]
+  const made = result(op, pieces, line)
+  const drawn = !!line && op === 'unite'
+  const paint = drawn ? { fill: true, stroke: false } : {}
+  return [{ ...s, ...paint, contours: made?.contours ?? [], bool: line && usesLine(op) ? { op, children: pieces, line } : { op, children: pieces } }]
 }
 
 /** Drop the pieces and keep only the result: a plain path again. */

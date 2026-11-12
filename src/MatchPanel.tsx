@@ -1,6 +1,7 @@
 import type { Selection } from './Canvas'
 import { alignShapes, boundsOf, mapPoints, shapeD, type Box } from './geometry'
 import { useState } from 'react'
+import { Panel } from './Panel'
 import { besideOptions, classify, keylineBox, KEYLINES, matchesFor, onGrid, type Keyline, type Side } from './guideRules'
 import type { Shape } from './model'
 import type { Editor } from './store'
@@ -70,8 +71,7 @@ function MatchOne({ ed, s, step, setSel }: { ed: Editor; s: Shape; step: number;
   }
 
   return (
-    <section>
-      <h2>Add beside</h2>
+    <Panel id="beside" title="Add beside">
       <p className="match-line">
         This {name} is{' '}
         <b>
@@ -148,7 +148,7 @@ function MatchOne({ ed, s, step, setSel }: { ed: Editor; s: Shape; step: number;
       <p className="hint">
         Each size is {fmt(grid * 2)} smaller than the last, so centring it on the {name} lands on the {fmt(grid)} grid. Click one to place it.
       </p>
-    </section>
+    </Panel>
   )
 }
 
@@ -195,8 +195,7 @@ function Together({ ed, pair, step }: { ed: Editor; pair: [Shape, Shape]; step: 
       replace({ ...inner, contours: inner.contours.map((c) => ({ ...c, nodes: c.nodes.map((n) => ({ ...n, r: want })) })) })
 
     return (
-      <section>
-        <h2>Together</h2>
+      <Panel id="together" title="Together">
         <ul className="checks">
           <li>
             {ok(centred)}
@@ -230,7 +229,7 @@ function Together({ ed, pair, step }: { ed: Editor; pair: [Shape, Shape]; step: 
             </li>
           )}
         </ul>
-      </section>
+      </Panel>
     )
   }
 
@@ -239,14 +238,13 @@ function Together({ ed, pair, step }: { ed: Editor; pair: [Shape, Shape]; step: 
   if (across <= 0 && down <= 0) {
     const filled = pair.every((s) => s.fill)
     return (
-      <section>
-        <h2>Together</h2>
+      <Panel id="together" title="Together">
         <p className="hint">
           {filled
-            ? 'Two filled shapes that touch show a faint seam where they meet. Merge them below into one shape and the seam goes.'
-            : 'They overlap. Merge or Cut out below joins them, or move one clear to check the gap.'}
+            ? 'Two filled shapes that touch show a faint seam where they meet. Merge them (under Combine) into one shape and the seam goes.'
+            : 'They overlap. Merge or Cut out (under Combine) joins them, or move one clear to check the gap.'}
         </p>
-      </section>
+      </Panel>
     )
   }
   const sideBySide = across > 0
@@ -257,8 +255,7 @@ function Together({ ed, pair, step }: { ed: Editor; pair: [Shape, Shape]; step: 
   const off = sideBySide ? sb.y + sb.h / 2 - (big.y + big.h / 2) : sb.x + sb.w / 2 - (big.x + big.w / 2)
   const lined = Math.abs(off) < 1e-3
   return (
-    <section>
-      <h2>Together</h2>
+    <Panel id="together" title="Together">
       <ul className="checks">
         <li>
           {ok(gap >= stroke)}
@@ -272,6 +269,6 @@ function Together({ ed, pair, step }: { ed: Editor; pair: [Shape, Shape]; step: 
           {!lined && <button onClick={() => replace(alignShapes([small], sideBySide ? 'middle' : 'center', big)[0])}>Line up</button>}
         </li>
       </ul>
-    </section>
+    </Panel>
   )
 }

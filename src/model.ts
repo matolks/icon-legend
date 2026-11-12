@@ -16,7 +16,8 @@ export type ShapeGen = { type: string; v: Record<string, number>; frame: { x: nu
  * use it as is, while `children` keeps the pieces so they can still be moved and the result
  * worked out again. `op` is a BooleanOp or 'bridge'.
  */
-export type ShapeBool = { op: 'unite' | 'subtract' | 'intersect' | 'exclude' | 'bridge'; children: Shape[] }
+/** `line` (a cut-out only): cut along the top pieces' outlines, this wide, instead of their whole area. */
+export type ShapeBool = { op: 'unite' | 'subtract' | 'intersect' | 'exclude' | 'bridge'; children: Shape[]; line?: number }
 /**
  * How far a shape has been turned in total, and the point it turns around. The point moves
  * with the shape, so turning it back always lands where it started.
@@ -62,7 +63,7 @@ export function scaleShapes(shapes: Shape[], k: number): Shape[] {
   const p = (q?: Pt) => (q ? { x: q.x * k, y: q.y * k } : undefined)
   return shapes.map((s) => ({
     ...s,
-    bool: s.bool && { ...s.bool, children: scaleShapes(s.bool.children, k) },
+    bool: s.bool && { ...s.bool, children: scaleShapes(s.bool.children, k), ...(s.bool.line ? { line: s.bool.line * k } : {}) },
     gen: s.gen && { ...s.gen, frame: { x: s.gen.frame.x * k, y: s.gen.frame.y * k, w: s.gen.frame.w * k, h: s.gen.frame.h * k } },
     contours: s.contours.map((c) => ({
       ...c,
@@ -99,9 +100,31 @@ export function withShapes(icon: Icon, at: number, shapes: Shape[]): Icon {
 export function copySize(icon: Icon, at: number, from: number): Icon {
   if (at === from || !icon.variants[at] || !icon.variants[from]) return icon
   const v = icon.variants
-  if (from === icon.source) return { ...icon, variants: { ...v, [at]: { ...v[at], shapes: null } } }
+  if (from === icon.source) {
+    const w = Math.round(((v[from].strokeWidth * at) / from) * 100) / 100
+    return { ...icon, variants: { ...v, [at]: { ...v[at], shapes: null, strokeWidth: w } } }
+  }
   if (at === icon.source) {
     return { ...icon, source: from, variants: { ...v, [from]: { ...v[from], shapes: shapesFor(icon, from) }, [at]: { ...v[at], shapes: null } } }
   }
   return { ...icon, variants: { ...v, [at]: { ...v[at], shapes: scaleShapes(shapesFor(icon, from), at / from) } } }
+}
+
+/**
+ * Set a size's stroke width. Setting it on the main drawing carries it, in proportion, to
+ * every size that copies that drawing: their shapes are the main ones scaled, so their
+ * strokes have to scale too or lines drift thinner or thicker than filled shapes.
+ * A size with its own drawing keeps its own stroke.
+ */
+export function withStroke(icon: Icon, at: number, w: number): Icon {
+  const variants = { ...icon.variants, [at]: { ...icon.variants[at], strokeWidth: w } }
+  if (at === icon.source) {
+    for (const key of Object.keys(icon.variants)) {
+      const s = Number(key)
+      if (s !== at && icon.variants[s].shapes === null) {
+        variants[s] = { ...icon.variants[s], strokeWidth: Math.round(((w * s) / at) * 100) / 100 }
+      }
+    }
+  }
+  return { ...icon, variants }
 }

@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { flatten, makeLive, OP_LABEL, outlineStroke, relive, type BooleanOp, type LiveOp } from './boolean'
+import { Panel } from './Panel'
+import { flatten, liveLabel, makeLive, outlineStroke, relive, type BooleanOp, type LiveOp } from './boolean'
 import { EMPTY, parseKey, type Selection } from './Canvas'
 import { alignShapes, boundsOf, cornerAngles, evenRadii, flipShapes, pivotFor, pivotOf, openAt, removeSides, joinEnds, mapPoints, rotateShapes, skewShapes, snapShapes, toDiamond, type Align, type EndRef } from './geometry'
 import { sizesOf, type Shape } from './model'
@@ -34,6 +35,12 @@ const COMBINE_OPS: { op: BooleanOp; label: string; title: string; glyph: ReactNo
     glyph: <path d="M1 1H10V6H6V10H1ZM10 6H15V15H6V10H10Z" fill="currentColor" />,
   },
 ]
+
+/** A filled square with a ring cut into it. */
+const CUT_LINE_GLYPH = <path d="M1 1H15V15H1ZM8 3.5A4.5 4.5 0 1 0 8 12.5A4.5 4.5 0 1 0 8 3.5ZM8 5A3 3 0 1 1 8 11A3 3 0 1 1 8 5Z" fill="currentColor" />
+
+/** A ring and a filled square kept as they look. */
+const DRAWN_GLYPH = <><circle cx="6" cy="6" r="4.25" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M8.5 8.5H15V15H8.5Z" fill="currentColor" /></>
 
 const BRIDGE_GLYPH = <path d="M5 1A3.5 3.5 0 0 1 7.6 6.8L11 10H15V15H1V10H5L1.9 6.8A3.5 3.5 0 0 1 5 1Z" fill="currentColor" />
 
@@ -354,11 +361,14 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
   // Holes in a filled shape aren't stroked, so they keep their size. Notches cut into its
   // outer edge still are, so narrow ones can close up under the stroke.
   const strokeHidesCuts = selected.some((s) => s.fill && s.stroke && s.bool?.op === 'subtract')
-  const setOp = (op: LiveOp) => {
+  /** Switch a combination's operation. `line` makes a cut-out cut along outlines that wide. */
+  const setOp = (op: LiveOp, line = 0) => {
     if (!live) return
     if (op === 'bridge' && live.bool!.children.length !== 2) return say('Bridge needs exactly two pieces.')
-    ed.editShapes((all) => all.flatMap((s) => (s.id === live.id ? relive(s, s.bool!.children, op) : [s])))
+    ed.editShapes((all) => all.flatMap((s) => (s.id === live.id ? relive(s, s.bool!.children, op, line) : [s])))
   }
+  const isLineCut = !!(live?.bool!.op === 'subtract' && live.bool!.line)
+  const isDrawnMerge = !!(live?.bool!.op === 'unite' && live.bool!.line)
 
   /**
    * Cut out cuts the other shapes out of one base shape. Stacking order is easy to get wrong
@@ -373,9 +383,14 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
     return [base, ...list.filter((x) => x !== base)]
   }
 
-  const runCombine = (op: BooleanOp | 'bridge') => {
+  const runCombine = (op: BooleanOp | 'bridge' | 'cutline' | 'drawn') => {
     if (op === 'bridge' && selected.length !== 2) return say('Select exactly two shapes to bridge.')
-    const made = makeLive(op === 'subtract' ? biggestFirst(selected) : selected, op)
+    const made =
+      op === 'cutline'
+        ? makeLive(biggestFirst(selected), 'subtract', strokeW)
+        : op === 'drawn'
+          ? makeLive(selected, 'unite', strokeW)
+          : makeLive(op === 'subtract' ? biggestFirst(selected) : selected, op)
     if (!made && op === 'bridge') return say('One shape hides the other, so there is nothing to bridge.')
     if (!made) return say('That would leave nothing, so the shapes were kept.')
     const firstIndex = shapes.findIndex((s) => sel.shapes.includes(s.id))
@@ -402,8 +417,7 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
 
   return (
     <aside className="inspector" aria-label="Properties">
-      <section>
-        <h2>{size} px version</h2>
+      <Panel id="size" title={`${size} px`} meta={isSource ? 'Main drawing' : follows ? `Copies ${icon.source} px` : 'Own drawing'}>
         <Num
           label="Stroke width"
           slider
@@ -437,7 +451,7 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
           </>
         ) : follows ? (
           <p className="status">
-            Copies the {icon.source} px drawing. Editing here gives this size its own drawing; the {icon.source} px won't change.
+            Copies the {icon.source} px drawing, and its stroke in proportion. Editing here gives this size its own drawing; the {icon.source} px won't change.
           </p>
         ) : (
           <div className="own">
@@ -459,15 +473,12 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
             Snap to grid
           </button>
         </div>
-      </section>
+      </Panel>
 
       {selected.length > 0 && box ? (
         <>
           {(sel.segs?.length ?? 0) > 0 && (
-            <section>
-              <h2>
-                {sel.segs!.length} {sel.segs!.length === 1 ? 'side' : 'sides'}
-              </h2>
+            <Panel id="sides" title={`${sel.segs!.length} ${sel.segs!.length === 1 ? 'side' : 'sides'} selected`}>
               <div className="row">
                 <button
                   className="primary"
@@ -480,11 +491,10 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                 </button>
               </div>
               <p className="hint">The points at each end stay; the path opens where a side is removed. Shift-click to pick more sides. ⌫ works too.</p>
-            </section>
+            </Panel>
           )}
           {sel.nodes.length === 1 && (
-            <section>
-              <h2>Point</h2>
+            <Panel id="point" title="Point">
               <div className="row">
                 <button
                   title="Split the path at this point: a closed shape gets two ends here, a line splits in two"
@@ -499,10 +509,39 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                   Open at this point
                 </button>
               </div>
-            </section>
+            </Panel>
           )}
-          <section>
-            <h2>{sel.nodes.length ? `${sel.nodes.length} ${sel.nodes.length === 1 ? 'point' : 'points'}` : selected.length === 1 ? 'Shape' : `${selected.length} shapes`}</h2>
+          <Panel id="shape" title={sel.nodes.length ? `${sel.nodes.length} ${sel.nodes.length === 1 ? 'point' : 'points'}` : selected.length === 1 ? 'Shape' : `${selected.length} shapes`}>
+            <div className="paint-row">
+            <Tools label="Paint">
+              <Tool title="Draw the outline" on={selected.every((s) => s.stroke)} onClick={() => setPaint('stroke', !selected.every((s) => s.stroke))}>
+                <G d="M3 3h10v10H3z" />
+                Stroke
+              </Tool>
+              <Tool title="Fill the inside" on={selected.every((s) => s.fill)} onClick={() => setPaint('fill', !selected.every((s) => s.fill))}>
+                <G d="M3 3h10v10H3z" fill />
+                Fill
+              </Tool>
+            </Tools>
+            {selected.some((s) => s.stroke) && (
+              <button
+                className="outline-btn"
+                title="Turn the stroke into real filled shape, so the shape is exactly the ink you see. Cuts then take out exactly what they cover. The stroke can't be adjusted afterwards (⌘Z undoes it)."
+                onClick={() =>
+                  ed.editShapes((all) =>
+                    all.map((x) => (sel.shapes.includes(x.id) && x.stroke ? (outlineStroke(x, ed.variant.strokeWidth) ?? x) : x)),
+                  )
+                }
+              >
+                Outline stroke
+              </button>
+            )}
+            </div>
+            <div className="grid2">
+              {(['x', 'y', 'w', 'h'] as const).map((k) => (
+                <Num key={k} label={k.toUpperCase()} value={shown![k]} step={step || 0.25} onBegin={ed.checkpoint} onChange={(v) => setBox(k, v)} />
+              ))}
+            </div>
             <Num
               label="Corner radius"
               slider
@@ -547,42 +586,10 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                 </div>
               </div>
             )}
-            <div className="grid2">
-              {(['x', 'y', 'w', 'h'] as const).map((k) => (
-                <Num key={k} label={k.toUpperCase()} value={shown![k]} step={step || 0.25} onBegin={ed.checkpoint} onChange={(v) => setBox(k, v)} />
-              ))}
-            </div>
-            <Tools label="Paint">
-              <Tool title="Draw the outline" on={selected.every((s) => s.stroke)} onClick={() => setPaint('stroke', !selected.every((s) => s.stroke))}>
-                <G d="M3 3h10v10H3z" />
-                Stroke
-              </Tool>
-              <Tool title="Fill the inside" on={selected.every((s) => s.fill)} onClick={() => setPaint('fill', !selected.every((s) => s.fill))}>
-                <G d="M3 3h10v10H3z" fill />
-                Fill
-              </Tool>
-            </Tools>
-            {selected.some((s) => s.stroke) && (
-              <button
-                className="outline-btn"
-                title="Turn the stroke into real filled shape, so the shape is exactly the ink you see. Cuts then take out exactly what they cover. The stroke can't be adjusted afterwards (⌘Z undoes it)."
-                onClick={() =>
-                  ed.editShapes((all) =>
-                    all.map((x) => (sel.shapes.includes(x.id) && x.stroke ? (outlineStroke(x, ed.variant.strokeWidth) ?? x) : x)),
-                  )
-                }
-              >
-                Outline stroke
-              </button>
-            )}
-          </section>
+          </Panel>
 
           {genShape && genSpec && (
-            <section>
-              <h2 className="gen-head">
-                <ShapeThumb type={genShape.gen!.type} v={genShape.gen!.v} size={16} />
-                {genSpec.label}
-              </h2>
+            <Panel id="params" title={genSpec.label} icon={<ShapeThumb type={genShape.gen!.type} v={genShape.gen!.v} size={16} />} meta="Adjustable">
               {genSpec.params.map((q) => (
                 <Num
                   key={q.key}
@@ -596,14 +603,11 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                   onChange={(v) => setParam(q.key, Math.min(q.max, Math.max(q.min, v)))}
                 />
               ))}
-              <p className="status">Stays adjustable through moves, resizes and rotation. Editing its points makes it a plain path.</p>
-            </section>
+              <p className="hint">Stays adjustable through moves, resizes and rotation. Editing its points makes it a plain path.</p>
+            </Panel>
           )}
 
-          {!sel.nodes.length && <MatchPanel ed={ed} selected={selected} step={step} setSel={setSel} />}
-
-          <section>
-            <h2>Transform</h2>
+          <Panel id="transform" title="Transform">
             <div className="tg-grid">
               <Tools label="Rotate">
                 {([-90, -15, 15, 90] as const).map((deg) => (
@@ -669,21 +673,17 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                 </button>
               </div>
             )}
-            <p className="hint">
-              Drag the ○ above the selection to rotate in 15° steps. Hold Alt for single degrees. Resize a turned shape after straightening it, or it
-              stretches along the canvas and slants.
-            </p>
-          </section>
+            <p className="hint">Drag the ○ above the selection to turn in 15° steps, or hold Alt for single degrees.</p>
+          </Panel>
 
-          <section>
-            <h2>Combine</h2>
+          <Panel id="combine" title="Combine" meta={live ? 'Live' : undefined}>
             {live && (
               <div className="live-card">
                 <div className="live-head">
                   <svg viewBox="0 0 16 16" width="16" height="16" fillRule="evenodd" aria-hidden="true">
-                    {COMBINE_OPS.find((o) => o.op === live.bool!.op)?.glyph ?? BRIDGE_GLYPH}
+                    {isDrawnMerge ? DRAWN_GLYPH : (COMBINE_OPS.find((o) => o.op === live.bool!.op)?.glyph ?? BRIDGE_GLYPH)}
                   </svg>
-                  <b>{OP_LABEL[live.bool!.op]}</b>
+                  <b>{liveLabel(live.bool!)}</b>
                   <span className="live-chip">live · {live.bool!.children.length} pieces</span>
                 </div>
                 <div className="live-actions">
@@ -716,10 +716,16 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                 <span className="tg-label">Change this one to</span>
                 <div className="tg-row">
                   {COMBINE_OPS.map(({ op, label, glyph }) => (
-                    <Tool key={op} title={label} on={live.bool!.op === op} onClick={() => setOp(op)}>
+                    <Tool key={op} title={label} on={live.bool!.op === op && !(op === 'subtract' && isLineCut) && !(op === 'unite' && isDrawnMerge)} onClick={() => setOp(op)}>
                       <svg viewBox="0 0 16 16" width="16" height="16" fillRule="evenodd" aria-hidden="true">{glyph}</svg>
                     </Tool>
                   ))}
+                  <Tool title="Merge as drawn" on={isDrawnMerge} onClick={() => setOp('unite', strokeW)}>
+                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">{DRAWN_GLYPH}</svg>
+                  </Tool>
+                  <Tool title="Cut line" on={isLineCut} disabled={live.bool!.children.length < 2} onClick={() => setOp('subtract', strokeW)}>
+                    <svg viewBox="0 0 16 16" width="16" height="16" fillRule="evenodd" aria-hidden="true">{CUT_LINE_GLYPH}</svg>
+                  </Tool>
                   <Tool title="Bridge" on={live.bool!.op === 'bridge'} disabled={live.bool!.children.length !== 2} onClick={() => setOp('bridge')}>
                     <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">{BRIDGE_GLYPH}</svg>
                   </Tool>
@@ -736,7 +742,22 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                 </button>
               ))}
               <button
-                className="wide"
+                title="Merge exactly what you see: strokes become solid ink first, so outlines stay outlines and shapes inside them stay visible. The result is filled, with no stroke."
+                disabled={selected.length < 2}
+                onClick={() => runCombine('drawn')}
+              >
+                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">{DRAWN_GLYPH}</svg>
+                Merge as drawn
+              </button>
+              <button
+                title="Cut along the top shapes' outlines, one stroke wide, instead of their whole area: a circle outline cuts a ring, not a hole"
+                disabled={!canCombine}
+                onClick={() => runCombine('cutline')}
+              >
+                <svg viewBox="0 0 16 16" width="16" height="16" fillRule="evenodd" aria-hidden="true">{CUT_LINE_GLYPH}</svg>
+                Cut line
+              </button>
+              <button
                 title="Join two shapes with straight sides, like a neck between a head and shoulders. Then use Edit points and drag a side to curve it."
                 disabled={!canCombine || selected.length !== 2}
                 onClick={() => runCombine('bridge')}
@@ -747,10 +768,10 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
             </div>
             <p className="hint">
               {hasOpen
-                ? 'Open lines can’t be combined. Close them first with Connect ends, or turn on Fill.'
+                ? 'Open lines can only be merged as drawn. For the rest, join their ends with Connect, or turn on Fill.'
                 : selected.length < 2
-                  ? 'To cut with another shape or join one, Shift-click it so both are selected.'
-                  : 'Cut out removes the top shapes and the part they cover. Exclude keeps both and only empties where they overlap.'}
+                  ? 'Shift-click another shape to merge with it or cut with it.'
+                  : 'Hover a button to see what it does. Merge as drawn keeps exactly what you see.'}
             </p>
             {strokeHidesCuts && (
               <p className="hint warn">
@@ -758,10 +779,9 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                 so the stroke narrows it by {fmtN(strokeW)}. To cut through the stroke too, use Outline stroke (under Paint) on the shape first, then cut.
               </p>
             )}
-          </section>
+          </Panel>
 
-          <section>
-            <h2>Arrange</h2>
+          <Panel id="arrange" title="Arrange">
             <div className="tg-grid">
               <Tools label={toCanvas ? 'Align to canvas' : 'Align'}>
                 {ALIGNS.map((a) => (
@@ -797,11 +817,12 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                 </Tool>
               </Tools>
             </div>
-          </section>
+          </Panel>
+
+          {!sel.nodes.length && <MatchPanel ed={ed} selected={selected} step={step} setSel={setSel} />}
         </>
       ) : (
-        <section>
-          <h2>Selection</h2>
+        <section className="panel empty-sel">
           <p className="status">Select a shape to set its corners or change its size. Shift-click or drag around several to merge or cut them. In Edit points (A), click a side to select it and ⌫ to remove it.</p>
         </section>
       )}

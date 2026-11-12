@@ -6,7 +6,7 @@ import { isBlank } from './export'
 import { ExportDialog } from './ExportDialog'
 import { mapPoints, removeSides } from './geometry'
 import { connectSelection, Inspector } from './Inspector'
-import { OP_LABEL, relive, unpack } from './boolean'
+import { liveLabel, relive, unpack } from './boolean'
 import { scaleShapes, uid, type Shape } from './model'
 import { Guide } from './Guide'
 import { keylineBox, type Keyline, type Master } from './guideRules'
@@ -81,6 +81,12 @@ export function App() {
     clearTimeout(timer.current)
     timer.current = setTimeout(() => setMessage(''), 4000)
   }
+
+  // Keep the open icon in sight in the side list, e.g. after New adds one at the bottom.
+  const libRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    libRef.current?.querySelector('li.on')?.scrollIntoView({ block: 'nearest' })
+  }, [ed.icon.id, view])
 
   useEffect(() => {
     setSel(EMPTY)
@@ -414,7 +420,7 @@ export function App() {
       )}
 
       {view === 'home' ? <Home ed={ed} onOpen={open} onNew={newIcon} onDelete={setDeleting} dbVersion={dbVersion} /> : view === 'preview' ? <Preview ed={ed} onOpen={open} /> : view === 'guide' ? <Guide onUse={useKeyline} editSize={root.size} /> : <>
-        <nav className="library" aria-label="Icons">
+        <nav className="library" aria-label="Icons" ref={libRef}>
           <div className="lib-head">
             <h2>Icons</h2>
             <button onClick={ed.addIcon}>New</button>
@@ -472,7 +478,7 @@ export function App() {
         {group && (
           <div className="group-bar" role="status">
             <span>
-              Editing the pieces of a <b>{OP_LABEL[group.bool!.op]}</b>. Move or reshape them and the result updates.
+              Editing the pieces of a <b>{liveLabel(group.bool!)}</b>. Move or reshape them and the result updates.
             </span>
             <button className="primary" onClick={exitGroup}>Done</button>
           </div>
