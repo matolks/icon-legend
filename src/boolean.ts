@@ -357,3 +357,35 @@ export function outlineStroke(s: Shape, width: number): Shape | null {
   const { gen: _g, bool: _b, ...rest } = s
   return { ...rest, contours, fill: true, stroke: false }
 }
+
+/* ---------- Mirror a half ---------- */
+
+/**
+ * Make a shape symmetric by keeping one half and mirroring it onto the other: everything on
+ * the `keep` side of the line is kept, and its mirror image replaces the rest. The two sides
+ * don't need matching points, so this works however far one side has been edited. Works on
+ * closed (or filled) shapes; returns null for open lines, or when nothing is on the kept side.
+ */
+export function mirrorHalf(s: Shape, axis: 'x' | 'y', at: number, keep: 'low' | 'high'): Shape | null {
+  if (!s.fill && s.contours.some((c) => !c.closed)) return null
+  setup()
+  const far = 10000
+  const lowSide = keep === 'low'
+  const box =
+    axis === 'x'
+      ? new paper.Rectangle(lowSide ? at - far : at, -far, far, 2 * far)
+      : new paper.Rectangle(-far, lowSide ? at - far : at, 2 * far, far)
+  const half = toItem(s).intersect(new paper.Path.Rectangle({ rectangle: box, insert: false }), { insert: false })
+  if (Math.abs((half as paper.PathItem & { area: number }).area) < 0.001) return null
+  const flipped = half.clone({ insert: false }) as paper.PathItem
+  flipped.scale(axis === 'x' ? -1 : 1, axis === 'y' ? -1 : 1, axis === 'x' ? new paper.Point(at, 0) : new paper.Point(0, at))
+  const whole = half.unite(flipped, { insert: false })
+  const paths: paper.Path[] = whole instanceof paper.CompoundPath ? (whole.children as paper.Path[]) : [whole as paper.Path]
+  const contours = paths
+    .filter((p) => Math.abs(p.area) > 0.001)
+    .map((p) => simplifyContour(pathToContour(p)))
+    .filter((c) => c.nodes.length > 1)
+  if (!contours.length) return null
+  const { gen: _g, bool: _b, turn: _t, ...rest } = s
+  return { ...rest, contours }
+}

@@ -1,11 +1,13 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { Panel } from './Panel'
-import { flatten, liveLabel, makeLive, outlineStroke, relive, type BooleanOp, type LiveOp } from './boolean'
+import { mirrorHalf, flatten, liveLabel, makeLive, outlineStroke, relive, type BooleanOp, type LiveOp } from './boolean'
 import { EMPTY, parseKey, type Selection } from './Canvas'
+import { mirrorLine, shapeD, symmetrize, type MirrorAxis } from './geometry'
 import { alignShapes, boundsOf, cornerAngles, evenRadii, flipShapes, pivotFor, pivotOf, openAt, removeSides, joinEnds, mapPoints, rotateShapes, skewShapes, snapShapes, toDiamond, type Align, type EndRef } from './geometry'
 import { sizesOf, type Shape } from './model'
 import { regenerate, scaleTurned, SPECS, turnedFrame } from './shapes'
 import { MatchPanel } from './MatchPanel'
+import { classify } from './guideRules'
 import { ShapeThumb } from './ShapePicker'
 import type { Editor } from './store'
 
@@ -54,6 +56,33 @@ function G({ d, solid, fill, cover }: { d?: string; solid?: string; fill?: boole
     <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
       {solid && <path d={solid} fill="currentColor" {...line} />}
       {d && <path className={cover ? 'cover' : undefined} d={d} fill={fill ? 'currentColor' : cover ? 'var(--sheet)' : 'none'} {...line} />}
+    </svg>
+  )
+}
+
+function EyeGlyph({ open }: { open: boolean }) {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z" />
+      <circle cx="8" cy="8" r="2" fill={open ? 'currentColor' : 'none'} />
+      {!open && <path d="M2.5 13.5l11-11" />}
+    </svg>
+  )
+}
+
+/** A short name for a layer row: what it was made as, or what it looks like. */
+function layerName(s: Shape): string {
+  if (s.bool) return liveLabel(s.bool)
+  if (s.gen) return SPECS[s.gen.type]?.label ?? 'Shape'
+  if (s.contours.every((c) => !c.closed)) return s.contours.length === 1 && s.contours[0].nodes.length === 2 ? 'Line' : 'Open path'
+  return classify(s)?.k.label ?? 'Path'
+}
+
+function LockGlyph({ open }: { open: boolean }) {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <rect x="3.5" y="7" width="9" height="7" rx="1.5" fill="currentColor" />
+      <path d={open ? 'M5.5 7V5a2.5 2.5 0 0 1 5-0.5' : 'M5.5 7V5a2.5 2.5 0 0 1 5 0v2'} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
     </svg>
   )
 }
@@ -212,6 +241,22 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
   const box = boundsOf(selected)
   const isSource = size === icon.source
   const follows = variant.shapes === null
+
+  // Make symmetric: which way the halves face, and where the mirror line sits. The line is
+  // guessed for the selection, and a typed-in position holds until the selection changes.
+  const [symAxis, setSymAxis] = useState<MirrorAxis>('x')
+  const [lineTyped, setLineTyped] = useState<{ key: string; v: number } | null>(null)
+  const selKey = `${symAxis}|${sel.shapes.join(',')}`
+  const guessed = selected.length ? mirrorLine(selected[0], symAxis, size) : size / 2
+  const symLine = lineTyped?.key === selKey ? lineTyped.v : guessed
+  const makeSymmetric = (keep: 'low' | 'high') =>
+    ed.editShapes((all) =>
+      all.map((x) => {
+        if (!sel.shapes.includes(x.id)) return x
+        const at = selected.length === 1 ? symLine : mirrorLine(x, symAxis, size)
+        return mirrorHalf(x, symAxis, at, keep) ?? symmetrize(x, symAxis, 0.5, keep, at)
+      }),
+    )
 
   const nodeSet = new Set(sel.nodes)
   const radiusTargets = selected.flatMap((s) =>
@@ -402,6 +447,23 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
     setSel({ shapes: [made.id], nodes: [] })
   }
 
+  /** Turn `flag` on or off for these shapes. Turning it on drops them from the selection. */
+  const setFlag = (flag: 'locked' | 'hidden', ids: string[], on: boolean) => {
+    ed.editShapes((all) =>
+      all.map((s) => {
+        if (!ids.includes(s.id)) return s
+        const { [flag]: _old, ...rest } = s
+        return on ? { ...rest, [flag]: true } : rest
+      }),
+    )
+    if (on) setSel({ shapes: sel.shapes.filter((id) => !ids.includes(id)), nodes: [] })
+  }
+  /** Lock the selection: it can't be clicked, drag-selected or moved until unlocked. */
+  const lock = () => setFlag('locked', sel.shapes, true)
+  /** Hide the selection from the canvas while you work on something else. */
+  const hide = () => setFlag('hidden', sel.shapes, true)
+  const hiddenCount = shapes.filter((s) => s.hidden).length
+
   const reorder = (dir: 1 | -1) =>
     ed.editShapes((all) => {
       const next = [...all]
@@ -467,13 +529,57 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
           </button>
           <button
             title={`Move every point onto the ${step || 0.25} px grid`}
-            onClick={() => ed.editShapes((all) => snapShapes(all, step || 0.25))}
+            // Locked shapes stay exactly where they are.
+            onClick={() => ed.editShapes((all) => all.map((s) => (s.locked || s.hidden ? s : snapShapes([s], step || 0.25)[0])))}
             disabled={!shapes.length}
           >
             Snap to grid
           </button>
         </div>
       </Panel>
+
+      {shapes.length > 0 && (
+        <Panel id="layers" title="Layers" meta={[hiddenCount && `${hiddenCount} hidden`, `${shapes.length}`].filter(Boolean).join(' · ')}>
+          <ul className="layers" aria-label="Shapes, front to back">
+            {[...shapes].reverse().map((s) => {
+              const on = sel.shapes.includes(s.id)
+              const touchable = !s.hidden && !s.locked
+              return (
+                <li key={s.id} className={['layer', on && 'on', s.hidden && 'is-hidden', s.locked && 'is-locked'].filter(Boolean).join(' ')}>
+                  <button
+                    className="layer-pick"
+                    disabled={!touchable}
+                    title={touchable ? 'Select (Shift-click to add)' : s.hidden ? 'Hidden: show it to select it' : 'Locked: unlock it to select it'}
+                    onClick={(e) =>
+                      setSel({
+                        shapes: e.shiftKey ? (on ? sel.shapes.filter((id) => id !== s.id) : [...sel.shapes, s.id]) : [s.id],
+                        nodes: [],
+                      })
+                    }
+                  >
+                    <svg viewBox={`0 0 ${size} ${size}`} width="20" height="20" aria-hidden="true">
+                      <path d={shapeD(s)} fill={s.fill ? 'currentColor' : 'none'} stroke={s.stroke ? 'currentColor' : 'none'} strokeWidth={variant.strokeWidth} fillRule="evenodd" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                    <span>{layerName(s)}</span>
+                  </button>
+                  <button className="layer-flag" aria-pressed={!!s.hidden} title={s.hidden ? 'Show' : 'Hide while you work (still exports)'} onClick={() => setFlag('hidden', [s.id], !s.hidden)}>
+                    <EyeGlyph open={!s.hidden} />
+                  </button>
+                  <button className="layer-flag" aria-pressed={!!s.locked} title={s.locked ? 'Unlock' : 'Lock so it can’t be selected or moved'} onClick={() => setFlag('locked', [s.id], !s.locked)}>
+                    <LockGlyph open={!s.locked} />
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+          {hiddenCount > 0 && (
+            <div className="row">
+              <button onClick={() => setFlag('hidden', shapes.filter((s) => s.hidden).map((s) => s.id), false)}>Show all</button>
+              <span className="hint">Hidden shapes still export and show in Preview.</span>
+            </div>
+          )}
+        </Panel>
+      )}
 
       {selected.length > 0 && box ? (
         <>
@@ -644,6 +750,47 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                 </Tool>
               </Tools>
             </div>
+            <div className="sym">
+              <div className="sym-head">
+                <span className="tg-label">Make symmetric</span>
+                <div className="tg-row">
+                  <Tool title="Mirror left and right" on={symAxis === 'x'} onClick={() => setSymAxis('x')}>
+                    <G d="M8 1.5v13" />↔
+                  </Tool>
+                  <Tool title="Mirror top and bottom" on={symAxis === 'y'} onClick={() => setSymAxis('y')}>
+                    <G d="M1.5 8h13" />↕
+                  </Tool>
+                </div>
+              </div>
+              <div className="sym-keep">
+                {(['low', 'high'] as const).map((keep) => {
+                  const from = symAxis === 'x' ? (keep === 'low' ? 'left' : 'right') : keep === 'low' ? 'top' : 'bottom'
+                  const to = symAxis === 'x' ? (keep === 'low' ? 'right' : 'left') : keep === 'low' ? 'bottom' : 'top'
+                  // The kept half solid, the half it replaces dashed.
+                  const kept = symAxis === 'x' ? (keep === 'low' ? 'M2 3h5v10H2z' : 'M9 3h5v10H9z') : keep === 'low' ? 'M3 2h10v5H3z' : 'M3 9h10v5H3z'
+                  const lost = symAxis === 'x' ? (keep === 'low' ? 'M9 3h5v10H9z' : 'M2 3h5v10H2z') : keep === 'low' ? 'M3 9h10v5H3z' : 'M3 2h10v5H3z'
+                  return (
+                    <button key={keep} title={`Keep the ${from} half and mirror it onto the ${to}, across the line below`} onClick={() => makeSymmetric(keep)}>
+                      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                        <path d={kept} fill="currentColor" />
+                        <path d={lost} fill="none" stroke="currentColor" strokeWidth="1" strokeDasharray="1.5 1.5" />
+                      </svg>
+                      Copy {from} → {to}
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="sym-line">
+                <Num
+                  label={`Mirror line at ${symAxis === 'x' ? 'x' : 'y'}`}
+                  value={symLine}
+                  step={step || 0.25}
+                  onBegin={() => {}}
+                  onChange={(v) => setLineTyped({ key: selKey, v })}
+                />
+                <span className="angle-hint">{symLine === size / 2 ? 'canvas middle' : 'shape middle'}</span>
+              </div>
+            </div>
             {turnedBy !== null && (
               <div className="angle-row">
                 <Num
@@ -802,6 +949,14 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                 <Tool title="Join open ends into one path (J)" disabled={!canConnect} onClick={() => connectSelection(ed, sel, setSel)}>
                   <G d="M3 12C3 5 13 5 13 12" solid="M3 12m-1.5 0a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0M13 12m-1.5 0a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0" />
                   Connect
+                </Tool>
+              </Tools>
+              <Tools label="Hide · lock">
+                <Tool title="Hide it from the canvas while you work on something else. It still exports. Show it again from Layers." onClick={hide}>
+                  <EyeGlyph open={false} />
+                </Tool>
+                <Tool title="Lock: it stays visible but can't be clicked, drag-selected or moved. Unlock it from Layers." onClick={lock}>
+                  <LockGlyph open={false} />
                 </Tool>
               </Tools>
               <Tools label="Remove">

@@ -4,7 +4,7 @@ import { databaseReady, getSaved, loadSaved, saveIcons, statusOf, type SavedIcon
 import { DeleteDialog } from './DeleteDialog'
 import { isBlank } from './export'
 import { ExportDialog } from './ExportDialog'
-import { mapPoints, removeSides } from './geometry'
+import { mapPoints, removeSides, type MirrorAxis } from './geometry'
 import { connectSelection, Inspector } from './Inspector'
 import { liveLabel, relive, unpack } from './boolean'
 import { scaleShapes, uid, type Shape } from './model'
@@ -65,6 +65,7 @@ export function App() {
   const [centerSnap, setCenterSnap] = useState(true)
   const [showGaps, setShowGaps] = useState(true)
   const [keylines, setKeylines] = useState(false)
+  const [mirror, setMirror] = useState<MirrorAxis | null>(null)
   /** The icon waiting on the delete confirmation, and a counter that tells Home to re-check the database. */
   const [deleting, setDeleting] = useState<string | null>(null)
   const [dbVersion, setDbVersion] = useState(0)
@@ -184,7 +185,7 @@ export function App() {
 
   const selectAll = () => {
     setTool('select')
-    setSel({ shapes: ed.shapes.map((s) => s.id), nodes: [] })
+    setSel({ shapes: ed.shapes.filter((s) => !s.locked && !s.hidden).map((s) => s.id), nodes: [] })
   }
 
   useEffect(() => {
@@ -381,6 +382,21 @@ export function App() {
               <input type="checkbox" checked={showGaps} onChange={(e) => setShowGaps(e.target.checked)} />
               <span>Spacing</span>
             </label>
+            <label className="snap" title="Edit points symmetrically: moving a point, a curve handle or a side changes its match on the other side of the shape too. Works in Edit points (A).">
+              <span>Mirror</span>
+              <select
+                value={mirror ?? ''}
+                onChange={(e) => {
+                  const v = (e.target.value || null) as MirrorAxis | null
+                  setMirror(v)
+                  if (v && tool !== 'node') setTool('node')
+                }}
+              >
+                <option value="">Off</option>
+                <option value="x" title="Left and right mirror each other">↔</option>
+                <option value="y" title="Top and bottom mirror each other">↕</option>
+              </select>
+            </label>
             <label className="snap">
               <span>Snap</span>
               <select value={step} onChange={(e) => setStep(Number(e.target.value))}>
@@ -431,6 +447,12 @@ export function App() {
                 <button className="lib-item" onClick={() => ed.setActiveId(i.id)}>
                   <Glyph icon={i} size={i.source} display={24} />
                   <span>{i.name || 'Untitled'}</span>
+                </button>
+                <button className="lib-x" title="Duplicate: a copy to start a variation from" aria-label={`Duplicate ${i.name}`} onClick={() => ed.duplicateIcon(i.id)}>
+                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
+                    <rect x="5" y="5" width="8.5" height="8.5" rx="1.5" />
+                    <path d="M3 10.5V3.5A1 1 0 0 1 4 2.5h6.5" strokeLinecap="round" />
+                  </svg>
                 </button>
                 <button className="lib-x" aria-label={`Delete ${i.name}`} onClick={() => setDeleting(i.id)}>×</button>
               </li>
@@ -483,7 +505,7 @@ export function App() {
             <button className="primary" onClick={exitGroup}>Done</button>
           </div>
         )}
-          <Canvas ed={ed} tool={tool} setTool={setTool} sel={sel} setSel={setSel} step={step} centerSnap={centerSnap} showGaps={showGaps} preset={preset} ink={root.shapes} inGroup={!!group} keylines={keylines} onEnterGroup={enterGroup} onExitGroup={exitGroup} />
+          <Canvas ed={ed} tool={tool} setTool={setTool} sel={sel} setSel={setSel} step={step} centerSnap={centerSnap} showGaps={showGaps} preset={preset} ink={root.shapes} inGroup={!!group} keylines={keylines} mirror={mirror} onEnterGroup={enterGroup} onExitGroup={exitGroup} />
         </main>
 
         <Inspector ed={ed} sel={sel} setSel={setSel} step={step} say={say} onSelectAll={selectAll} onEnterGroup={enterGroup} />

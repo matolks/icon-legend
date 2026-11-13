@@ -1,5 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPE } from 'react'
 import {
+  applyMirror,
+  mirrorPairs,
+  type Mirror,
+  type MirrorAxis,
   bendSegment,
   boundsOf,
   dist,
@@ -45,7 +49,7 @@ const HANDLES: Record<string, [number, number]> = {
 }
 
 type NodeHit = { shape: string; c: number; n: number; pt: Pt }
-type Drag = { moved: boolean; start: Pt } & (
+type Drag = { moved: boolean; start: Pt; mirrors?: Map<string, Mirror | null> } & (
   | { kind: 'move'; orig: Shape[]; ids: Set<string>; box: Box | null; clearOnClick: boolean }
   | { kind: 'resize'; orig: Shape[]; ids: Set<string>; box: Box; handle: string; turned?: TurnedFrame }
   | { kind: 'marquee'; additive: boolean }
@@ -73,6 +77,8 @@ type Props = {
   inGroup: boolean
   /** Draw Material's keyline shapes as faint guides. */
   keylines: boolean
+  /** Copy point edits across the middle of the shape: 'x' left ↔ right, 'y' top ↕ bottom. */
+  mirror: MirrorAxis | null
   onEnterGroup: (id: string) => void
   onExitGroup: () => void
 }
@@ -83,8 +89,25 @@ const SQUARE_PULL_PX = 6
 
 const isEnd = (nodes: PathNode[], n: number) => n === 0 || n === nodes.length - 1
 
-export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showGaps, preset, ink, inGroup, keylines, onEnterGroup, onExitGroup }: Props) {
+export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showGaps, preset, ink, inGroup, keylines, mirror, onEnterGroup, onExitGroup }: Props) {
   const { size, shapes } = ed
+
+  /**
+   * With Mirror on, copy what a point drag changed onto the matching points across the
+   * middle of each shape. The pairs and the middle line come from the shape as it was when
+   * the drag began, so they hold still while you drag.
+   */
+  const mirrored = (d: Drag & { orig: Shape[] }, next: Shape[]): Shape[] => {
+    if (!mirror) return next
+    const cache = (d.mirrors ??= new Map())
+    return next.map((s) => {
+      const before = d.orig.find((o) => o.id === s.id)
+      if (!before || before === s) return s
+      if (!cache.has(s.id)) cache.set(s.id, mirrorPairs(before, mirror))
+      const m = cache.get(s.id)
+      return m ? applyMirror(before, s, m) : s
+    })
+  }
   const strokeWidth = ed.variant.strokeWidth
   const svgRef = useRef<SVGSVGElement>(null)
   const drag = useRef<Drag | null>(null)
@@ -145,6 +168,7 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
 
   const q = (v: number) => (step > 0 ? Math.round(v / step) * step : Math.round(v * 100) / 100)
   const grid = (p: Pt): Pt => ({ x: q(p.x), y: q(p.y) })
+  const fine = (p: Pt): Pt => ({ x: Math.round(p.x * 1000) / 1000, y: Math.round(p.y * 1000) / 1000 })
 
   /**
    * Snap onto the inner edge of the clear-space band, measured on the ink: a stroked path
@@ -186,7 +210,8 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
   ): { pt: Pt; hit: NodeHit | null; edge: boolean; safe?: { x: number[]; y: number[] } } => {
     let best: NodeHit | null = null
     let bestD = 8 * u
-    shapes.forEach((s) =>
+    // Hidden shapes are out of the way entirely: nothing snaps to them.
+    shapes.filter((s) => !s.hidden).forEach((s) =>
       s.contours.forEach((c, ci) =>
         c.nodes.forEach((n, ni) => {
           const h = { shape: s.id, c: ci, n: ni, pt: { x: n.x, y: n.y } }
@@ -203,7 +228,7 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
     let onEdge: Pt | null = null
     let edgeD = 6 * u
     for (const s of shapes) {
-      if (skipEdges(s.id)) continue
+      if (s.hidden || skipEdges(s.id)) continue
       const h = nearestOnShape(s, p)
       if (!h || h.d >= edgeD) continue
       // nearestOnShape samples coarsely, so refine around the best sample.
@@ -399,10 +424,13 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
       const delta = { x: p.x - d.start.x, y: p.y - d.start.y }
       ed.editShapes(
         () =>
-          d.orig.map((s) =>
-            s.id !== d.shape
-              ? s
-              : { ...s, contours: s.contours.map((c, ci) => (ci === d.c ? bendSegment(c, d.seg, d.t, delta) : c)) },
+          mirrored(
+            d,
+            d.orig.map((s) =>
+              s.id !== d.shape
+                ? s
+                : { ...s, contours: s.contours.map((c, ci) => (ci === d.c ? bendSegment(c, d.seg, d.t, delta) : c)) },
+            ),
           ),
         true,
       )
@@ -526,11 +554,15 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
 
     if (d.kind === 'nodes') {
       const target = { x: d.grabbed.x + p.x - d.start.x, y: d.grabbed.y + p.y - d.start.y }
-      const { pt, hit, edge, safe: banded } = snapPoint(
-        target,
-        (h) => d.keys.has(nodeKey(h.shape, h.c, h.n)),
-        (id) => [...d.keys].some((k) => k.startsWith(`${id}:`)),
-      )
+      // ⌘ (Ctrl) drags freely: no grid, no magnets, for the last nudge of a pose.
+      const { pt, hit, edge, safe: banded } =
+        e.metaKey || e.ctrlKey
+          ? { pt: fine(target), hit: null, edge: false, safe: { x: [] as number[], y: [] as number[] } }
+          : snapPoint(
+              target,
+              (h) => d.keys.has(nodeKey(h.shape, h.c, h.n)),
+              (id) => [...d.keys].some((k) => k.startsWith(`${id}:`)),
+            )
       const dx = pt.x - d.grabbed.x
       const dy = pt.y - d.grabbed.y
       if (!d.moved && !dx && !dy) return
@@ -540,17 +572,22 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
       const mv = (a: Pt) => ({ x: a.x + dx, y: a.y + dy })
       ed.editShapes(
         () =>
-          d.orig.map((s) => ({
-            ...s,
-            contours: s.contours.map((c, ci) => ({
-              ...c,
-              nodes: c.nodes.map((n, ni) =>
-                d.keys.has(nodeKey(s.id, ci, ni))
-                  ? { ...n, ...mv(n), in: n.in && mv(n.in), out: n.out && mv(n.out) }
-                  : n,
-              ),
-            })),
-          })),
+          mirrored(
+            d,
+            d.orig.map((s) =>
+              [...d.keys].some((k) => k.startsWith(`${s.id}:`))
+                ? {
+                    ...s,
+                    contours: s.contours.map((c, ci) => ({
+                      ...c,
+                      nodes: c.nodes.map((n, ni) =>
+                        d.keys.has(nodeKey(s.id, ci, ni)) ? { ...n, ...mv(n), in: n.in && mv(n.in), out: n.out && mv(n.out) } : n,
+                      ),
+                    })),
+                  }
+                : s,
+            ),
+          ),
         true,
       )
       return
@@ -559,10 +596,13 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
     if (d.kind === 'bez') {
       touch(d)
       const r = parseKey(d.key)
-      const pt = grid(p)
+      // ⌘ (Ctrl) drags the handle freely, off the grid.
+      const was = d.orig.find((s) => s.id === r.shape)?.contours[r.c]?.nodes[r.n]?.[d.which]
+      const target = was ? { x: was.x + p.x - d.start.x, y: was.y + p.y - d.start.y } : p
+      const pt = e.metaKey || e.ctrlKey ? fine(target) : grid(target)
       ed.editShapes(
         () =>
-          d.orig.map((s) =>
+          mirrored(d, d.orig.map((s) =>
             s.id !== r.shape
               ? s
               : {
@@ -575,13 +615,13 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
                           nodes: c.nodes.map((n, ni) => {
                             if (ni !== r.n) return n
                             const other = d.which === 'in' ? 'out' : 'in'
-                            const mirror = e.altKey || !n[other] ? n[other] : { x: 2 * n.x - pt.x, y: 2 * n.y - pt.y }
-                            return { ...n, [d.which]: pt, [other]: mirror }
+                            const twin = e.altKey || !n[other] ? n[other] : { x: 2 * n.x - pt.x, y: 2 * n.y - pt.y }
+                            return { ...n, [d.which]: pt, [other]: twin }
                           }),
                         },
                   ),
                 },
-          ),
+          )),
         true,
       )
       return
@@ -685,7 +725,7 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
       if (tool === 'node') {
         const nodes: string[] = []
         const ids = new Set<string>()
-        shapes.forEach((s) =>
+        shapes.filter((s) => !s.locked && !s.hidden).forEach((s) =>
           s.contours.forEach((c, ci) =>
             c.nodes.forEach((n, ni) => {
               if (inside({ x: n.x, y: n.y, w: 0, h: 0 })) {
@@ -698,6 +738,7 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
         setSel({ shapes: [...ids], nodes })
       } else {
         const hits = shapes.filter((s) => {
+          if (s.locked || s.hidden) return false
           const b = boundsOf([s])
           return b && inside(b)
         })
@@ -775,7 +816,7 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
           box,
           Math.max(...selected.map(inkPad)),
           shapes
-            .filter((s) => !selectedIds.has(s.id))
+            .filter((s) => !selectedIds.has(s.id) && !s.hidden)
             .flatMap((s) => {
               const b = boundsOf([s])
               return b ? [{ box: b, pad: inkPad(s) }] : []
@@ -827,7 +868,7 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
           <path key={`${x}${y}`} className="crop" d={`M${x + (a * margin) / 6} ${y}h${a * crop}M${x} ${y + (b * margin) / 6}v${b * crop}`} />
         ))}
 
-        {ink.map((s) =>
+        {ink.filter((s) => !s.hidden).map((s) =>
           s.fill && s.stroke ? (
             <g key={s.id} className="ink">
               <path d={shapeD(s)} fill="currentColor" fillRule="evenodd" stroke="none" />
@@ -853,10 +894,11 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
         {/* Clicks on insides first, then every edge on top of them: an outline always wins
             over another shape's filled inside, so a small shape sitting inside a filled one
             can still be clicked and Shift-clicked. */}
+        {/* Locked shapes get no hit area, so clicks fall through to whatever is under them. */}
         {shapes.map((s) =>
-          s.fill || inGroup ? <path key={`fill-${s.id}`} data-shape={s.id} className="hit" d={shapeD(s)} fill="none" pointerEvents="fill" /> : null,
+          s.locked || s.hidden ? null : s.fill || inGroup ? <path key={`fill-${s.id}`} data-shape={s.id} className="hit" d={shapeD(s)} fill="none" pointerEvents="fill" /> : null,
         )}
-        {shapes.map((s) => (
+        {shapes.filter((s) => !s.locked && !s.hidden).map((s) => (
           <path
             key={s.id}
             data-shape={s.id}
@@ -873,6 +915,21 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
         {selected.map((s) => (
           <path key={s.id} className="outline" d={shapeD(s)} />
         ))}
+        {mirror &&
+          tool === 'node' &&
+          selected.map((s) => {
+            // While dragging, the line stays where the drag began.
+            const m = drag.current?.mirrors?.get(s.id)
+            const b = boundsOf([s])
+            if (!b) return null
+            const at = m ? m.at : mirror === 'x' ? b.x + b.w / 2 : b.y + b.h / 2
+            const pad = 1
+            return mirror === 'x' ? (
+              <line key={`mirror-${s.id}`} className="mirror-line" x1={at} x2={at} y1={b.y - pad} y2={b.y + b.h + pad} />
+            ) : (
+              <line key={`mirror-${s.id}`} className="mirror-line" y1={at} y2={at} x1={b.x - pad} x2={b.x + b.w + pad} />
+            )
+          })}
         {tool === 'node' &&
           (sel.segs ?? []).map((key) => {
             const [id, ci, si] = key.split(':')

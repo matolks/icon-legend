@@ -827,3 +827,140 @@ export function strokeD(s: Shape): string {
   const holes = holesOf(s)
   return s.contours.filter((_, i) => !holes[i]).map(contourD).join('')
 }
+
+/* ---------- Mirror editing ---------- */
+
+/** 'x' mirrors left ↔ right across a vertical line; 'y' mirrors top ↕ bottom. */
+export type MirrorAxis = 'x' | 'y'
+export type Mirror = { axis: MirrorAxis; at: number; pairs: Map<string, string> }
+
+const flipPt = (p: Pt, axis: MirrorAxis, at: number): Pt => (axis === 'x' ? { x: 2 * at - p.x, y: p.y } : { x: p.x, y: 2 * at - p.y })
+
+/** Twice the signed area: tells which way round a contour runs. */
+function turning(c: Contour): number {
+  let a = 0
+  c.nodes.forEach((n, i) => {
+    const m = c.nodes[(i + 1) % c.nodes.length]
+    a += n.x * m.y - m.x * n.y
+  })
+  return a
+}
+
+/**
+ * Pair each point of a shape with the point mirrored across the middle of the shape, so an
+ * edit to one can be copied to the other. Points that are only nearly mirrored (within `tol`)
+ * still pair up, which is what lets the mirror tidy up hand-placed points. A point on the
+ * line pairs with itself.
+ */
+export function mirrorPairs(s: Shape, axis: MirrorAxis, tol = 0.5, line?: number): Mirror | null {
+  const b = boundsOf([s])
+  if (!b) return null
+  const at = line ?? (axis === 'x' ? b.x + b.w / 2 : b.y + b.h / 2)
+  const pts = s.contours.flatMap((c, ci) => c.nodes.map((n, ni) => ({ key: `${ci}:${ni}`, n })))
+  const options: { a: string; b: string; d: number }[] = []
+  for (const p of pts) {
+    const f = flipPt(p.n, axis, at)
+    for (const q of pts) {
+      const d = dist(f, q.n)
+      if (d <= tol) options.push({ a: p.key, b: q.key, d })
+    }
+  }
+  options.sort((x, y) => x.d - y.d)
+  const pairs = new Map<string, string>()
+  for (const o of options) {
+    if (pairs.has(o.a) || pairs.has(o.b)) continue
+    pairs.set(o.a, o.b)
+    pairs.set(o.b, o.a)
+  }
+  return pairs.size ? { axis, at, pairs } : null
+}
+
+/** The node `n` as it should look in its partner's place. */
+function mirroredNode(n: PathNode, axis: MirrorAxis, at: number, swap: boolean, keep: PathNode): PathNode {
+  const f = (p?: Pt) => (p ? flipPt(p, axis, at) : undefined)
+  const p = flipPt(n, axis, at)
+  // Mirroring reverses which way a path runs, so the handles trade places unless the
+  // partner's contour already runs the other way.
+  return { ...keep, x: p.x, y: p.y, in: f(swap ? n.out : n.in), out: f(swap ? n.in : n.out), r: n.r }
+}
+
+/** A point on the mirror line: put it exactly on the line, with handles mirroring each other. */
+function onLine(n: PathNode, axis: MirrorAxis, at: number, lead: 'in' | 'out'): PathNode {
+  const p = axis === 'x' ? { x: at, y: n.y } : { x: n.x, y: at }
+  const dx = p.x - n.x
+  const dy = p.y - n.y
+  const lh = n[lead] && { x: n[lead]!.x + dx, y: n[lead]!.y + dy }
+  const other = lead === 'in' ? 'out' : 'in'
+  return { ...n, ...p, [lead]: lh, [other]: lh ? flipPt(lh, axis, at) : n[other] && { x: n[other]!.x + dx, y: n[other]!.y + dy } }
+}
+
+/**
+ * Copy an edit across the mirror: every point that changed from `before` to `after` sets its
+ * partner to match. If both points of a pair changed (both were dragged), they're left alone.
+ */
+export function applyMirror(before: Shape, after: Shape, m: Mirror): Shape {
+  const get = (s: Shape, key: string) => {
+    const [ci, ni] = key.split(':').map(Number)
+    return s.contours[ci]?.nodes[ni]
+  }
+  const same = (a?: Pt, b?: Pt) => (!a && !b) || (!!a && !!b && a.x === b.x && a.y === b.y)
+  const changed = (key: string) => {
+    const a = get(before, key)
+    const b = get(after, key)
+    return !a || !b || !same(a, b) || !same(a.in, b.in) || !same(a.out, b.out) || a.r !== b.r
+  }
+  const contours = after.contours.map((c) => ({ ...c, nodes: [...c.nodes] }))
+  for (const [key, partner] of m.pairs) {
+    if (!changed(key)) continue
+    const n = get(after, key)!
+    const [ci, ni] = key.split(':').map(Number)
+    if (partner === key) {
+      const prev = get(before, key)!
+      contours[ci].nodes[ni] = onLine(n, m.axis, m.at, !same(prev.in, n.in) ? 'in' : 'out')
+      continue
+    }
+    if (changed(partner)) continue
+    const [pc, pn] = partner.split(':').map(Number)
+    const swap = ci === pc || Math.sign(turning(after.contours[ci])) === Math.sign(turning(after.contours[pc]))
+    contours[pc].nodes[pn] = mirroredNode(n, m.axis, m.at, swap, contours[pc].nodes[pn])
+  }
+  return { ...after, contours }
+}
+
+/**
+ * Make a shape exactly symmetric: one half (left or top for 'low') is kept and copied onto the other
+ * half, and points on the middle line are put on it. Points with no partner are left as they are.
+ */
+export function symmetrize(s: Shape, axis: MirrorAxis, tol = 0.5, keep: 'low' | 'high' = 'low', line?: number): Shape {
+  const m = mirrorPairs(s, axis, tol, line)
+  if (!m) return s
+  const contours = s.contours.map((c) => ({ ...c, nodes: [...c.nodes] }))
+  const coord = (p: Pt) => (axis === 'x' ? p.x : p.y)
+  for (const [key, partner] of m.pairs) {
+    const [ci, ni] = key.split(':').map(Number)
+    const n = s.contours[ci].nodes[ni]
+    if (partner === key) {
+      contours[ci].nodes[ni] = onLine(n, axis, m.at, 'out')
+      continue
+    }
+    if (keep === 'low' ? coord(n) > m.at : coord(n) < m.at) continue // the kept half writes to this side
+    const [pc, pn] = partner.split(':').map(Number)
+    if (coord(n) === m.at && coord(s.contours[pc].nodes[pn]) === m.at && key > partner) continue
+    const swap = ci === pc || Math.sign(turning(s.contours[ci])) === Math.sign(turning(s.contours[pc]))
+    contours[pc].nodes[pn] = mirroredNode(n, axis, m.at, swap, contours[pc].nodes[pn])
+  }
+  const { gen: _g, ...rest } = s
+  return { ...rest, contours }
+}
+
+/**
+ * Where to put the mirror line for a shape: the middle of the canvas when the shape spans
+ * it (icons are usually built around it), otherwise the middle of the shape.
+ */
+export function mirrorLine(s: Shape, axis: MirrorAxis, size: number): number {
+  const b = boundsOf([s])
+  if (!b) return size / 2
+  const lo = axis === 'x' ? b.x : b.y
+  const len = axis === 'x' ? b.w : b.h
+  return lo < size / 2 && lo + len > size / 2 ? size / 2 : Math.round((lo + len / 2) * 1000) / 1000
+}

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   alignShapes,
+  applyMirror,
+  mirrorPairs,
+  symmetrize,
   cornerAngles,
   evenRadii,
   bakeContour,
@@ -24,7 +27,7 @@ import {
   starInner,
   toDiamond,
 } from './geometry'
-import { defaultStroke, newIcon, shapesFor } from './model'
+import { defaultStroke, newIcon, shapesFor, type Shape } from './model'
 
 describe('corner rounding', () => {
   it('turns each square corner into two points', () => {
@@ -361,5 +364,56 @@ describe('turning back', () => {
     const s = rotateShapes([tri()], pivotFor([tri()]), 30)[0]
     const [f] = flipShapes([s], pivotOf(s), 'x')
     expect(f.turn?.angle).toBe(-30)
+  })
+})
+
+describe('mirror editing', () => {
+  // A house: roof point on the middle line, walls either side.
+  const house = (): Shape => ({
+    id: 'h',
+    fill: false,
+    stroke: true,
+    contours: [{ closed: true, nodes: [{ x: 8, y: 2, r: 0 }, { x: 14, y: 8, r: 0 }, { x: 14, y: 14, r: 0 }, { x: 2, y: 14, r: 0 }, { x: 2, y: 8, r: 0 }] }],
+  })
+
+  it('pairs each point with its mirror, and a middle point with itself', () => {
+    const m = mirrorPairs(house(), 'x')!
+    expect(m.at).toBe(8)
+    expect(m.pairs.get('0:1')).toBe('0:4')
+    expect(m.pairs.get('0:2')).toBe('0:3')
+    expect(m.pairs.get('0:0')).toBe('0:0')
+  })
+
+  it('copies a moved point to the other side', () => {
+    const before = house()
+    const m = mirrorPairs(before, 'x')!
+    const after = { ...before, contours: [{ ...before.contours[0], nodes: before.contours[0].nodes.map((n, i) => (i === 1 ? { ...n, x: 15, y: 7 } : n)) }] }
+    const out = applyMirror(before, after, m)
+    expect(out.contours[0].nodes[4]).toMatchObject({ x: 1, y: 7 })
+  })
+
+  it('mirrors a curve handle onto the partner, trading in and out', () => {
+    const before = house()
+    const m = mirrorPairs(before, 'x')!
+    const after = { ...before, contours: [{ ...before.contours[0], nodes: before.contours[0].nodes.map((n, i) => (i === 1 ? { ...n, out: { x: 15, y: 10 } } : n)) }] }
+    const out = applyMirror(before, after, m)
+    expect(out.contours[0].nodes[4].in).toEqual({ x: 1, y: 10 })
+  })
+
+  it('keeps a middle point on the line', () => {
+    const before = house()
+    const m = mirrorPairs(before, 'x')!
+    const after = { ...before, contours: [{ ...before.contours[0], nodes: before.contours[0].nodes.map((n, i) => (i === 0 ? { ...n, x: 9, y: 1 } : n)) }] }
+    expect(applyMirror(before, after, m).contours[0].nodes[0]).toMatchObject({ x: 8, y: 1 })
+  })
+
+  it('evens out a nearly symmetric shape from its left half', () => {
+    const s = house()
+    s.contours[0].nodes[1] = { x: 14.25, y: 8.25, r: 0 } // right wall top, a little off
+    const out = symmetrize(s, 'x')
+    const b = boundsOf([s])!
+    const at = b.x + b.w / 2
+    expect(out.contours[0].nodes[1].x).toBeCloseTo(2 * at - 2)
+    expect(out.contours[0].nodes[1].y).toBe(8)
   })
 })

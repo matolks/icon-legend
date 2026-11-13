@@ -144,6 +144,7 @@ button.danger:hover:not(:disabled) { border-color: var(--ink); }
 .selbox { fill: none; stroke: var(--magenta); stroke-width: 1px; vector-effect: non-scaling-stroke; stroke-dasharray: 3 3; pointer-events: none; }
 .selbody { fill: transparent; stroke: none; cursor: move; }
 .safe-guide { stroke: var(--magenta); stroke-width: 1.25px; vector-effect: non-scaling-stroke; pointer-events: none; }
+.mirror-line { stroke: var(--magenta); stroke-width: 1px; stroke-dasharray: 6 3 1 3; vector-effect: non-scaling-stroke; pointer-events: none; opacity: 0.8; }
 .center-guide { stroke: var(--magenta); stroke-width: 1px; vector-effect: non-scaling-stroke; pointer-events: none; }
 .gap { pointer-events: none; }
 .gap-line { stroke: var(--magenta); stroke-width: 1px; vector-effect: non-scaling-stroke; }
@@ -354,7 +355,7 @@ button.danger:hover:not(:disabled) { border-color: var(--ink); }
 
 /* Header views: Home, Edit, Preview. */
 .top { gap: 10px; }
-.brand { padding-right: 16px; margin-right: 0; border-right: 1px solid var(--hairline); line-height: 24px; }
+.brand { white-space: nowrap; padding-right: 16px; margin-right: 0; border-right: 1px solid var(--hairline); line-height: 24px; }
 .views { display: flex; align-self: stretch; }
 .view { height: 100%; padding: 0 14px; border: 0; border-radius: 0; background: transparent; color: var(--graphite); font: 600 13px/1 var(--body); box-shadow: inset 0 -2px 0 transparent; }
 .view:hover:not(:disabled) { color: var(--ink); }
@@ -543,3 +544,30 @@ input.search { width: 200px; font: 400 12px/1 var(--body); color: var(--ink); ba
   .pv-corner, .pv-rowhead { width: 120px; min-width: 120px; }
   .pv-rowhead button { max-width: 88px; }
 }
+
+/* Make symmetric */
+.sym { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--hairline); border-radius: 8px; background: rgb(255 255 255 / 0.3); }
+.sym-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sym-head .tg-btn { height: 26px; font-size: 12px; }
+.sym-keep { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.sym-keep button { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 6px; font-size: 11.5px; white-space: nowrap; }
+.sym-keep svg { flex: none; }
+.sym-line { display: flex; align-items: center; gap: 8px; }
+.sym-line .num { flex: 1; }
+
+/* Layers: front to back, with hide and lock per shape. */
+.layers { list-style: none; margin: 0; padding: 4px; display: grid; gap: 1px; max-height: 240px; overflow: auto; border: 1px solid var(--hairline); border-radius: 8px; background: var(--sheet); }
+.layer { display: flex; align-items: center; border-radius: 5px; }
+.layer:hover { background: var(--vellum); }
+.layer.on { background: var(--ink); color: var(--sheet); }
+.layer-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 5px 6px; border: 0; background: transparent; color: inherit; text-align: left; font-size: 12px; }
+.layer-pick:disabled { opacity: 1; cursor: default; background: transparent; color: inherit; }
+.layer-pick svg { flex: none; }
+.layer-pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.layer.is-hidden .layer-pick, .layer.is-locked .layer-pick { color: var(--graphite); }
+.layer.is-hidden .layer-pick svg { opacity: 0.35; }
+.layer-flag { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; background: transparent; color: inherit; opacity: 0.35; }
+.layer:hover .layer-flag, .layer-flag:focus-visible { opacity: 0.8; }
+.layer-flag[aria-pressed='true'] { opacity: 1; color: var(--magenta); }
+.layer.on .layer-flag[aria-pressed='true'] { color: #ff7ab8; }
+.layers + .row .hint { margin: 0; }

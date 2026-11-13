@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bridge, combine, flatten, makeLive, outlineStroke, relive, simplifyContour } from './boolean'
+import { bridge, combine, flatten, makeLive, mirrorHalf, outlineStroke, relive, simplifyContour } from './boolean'
 import { boundsOf, contourD, makeEllipse, makeLine, makeRect, mapPoints, sampleShape, shapeD } from './geometry'
 import type { Contour } from './model'
 
@@ -303,5 +303,36 @@ describe('merge as drawn', () => {
     const [again] = relive(plus, moved)
     expect(again.bool!.line).toBe(2)
     expect(again.fill).toBe(true)
+  })
+})
+
+describe('mirror a half', () => {
+  // A house drawn around the canvas middle (x 8), with its right side edited out of true.
+  const edited = {
+    id: 'h',
+    fill: false,
+    stroke: true,
+    contours: [{ closed: true, nodes: [[8, 2], [15, 7], [13, 14], [2, 14], [2, 8]].map(([x, y]) => ({ x, y, r: 0 })) }],
+  }
+
+  it('copies the edited right half onto the left, without shifting it', () => {
+    const out = mirrorHalf(edited, 'x', 8, 'high')!
+    const b = boundsOf([out])!
+    expect(b.x).toBeCloseTo(1)
+    expect(b.x + b.w).toBeCloseTo(15) // the right side stays exactly where it was
+    const pts = out.contours[0].nodes.map((n) => `${n.x},${n.y}`)
+    expect(pts).toEqual(expect.arrayContaining(['8,2', '15,7', '13,14', '3,14', '1,7']))
+    expect(out.contours).toHaveLength(1)
+  })
+
+  it('copies the left half onto the right', () => {
+    const out = mirrorHalf(edited, 'x', 8, 'low')!
+    const pts = out.contours[0].nodes.map((n) => `${n.x},${n.y}`)
+    expect(pts).toEqual(expect.arrayContaining(['8,2', '14,8', '14,14', '2,14', '2,8']))
+  })
+
+  it('leaves open lines to the point-by-point fallback', () => {
+    const line = { id: 'l', fill: false, stroke: true, contours: [{ closed: false, nodes: [{ x: 2, y: 2, r: 0 }, { x: 14, y: 4, r: 0 }] }] }
+    expect(mirrorHalf(line, 'x', 8, 'low')).toBeNull()
   })
 })

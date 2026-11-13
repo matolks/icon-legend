@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { copySize, defaultStroke, newIcon, shapesFor, withShapes, withStroke, type Icon, type Library, type Shape } from './model'
+import { copySize, defaultStroke, newIcon, shapesFor, uid, withShapes, withStroke, type Icon, type Library, type Shape } from './model'
 import { syncGen } from './shapes'
 
 const syncDeep = (s: Shape): Shape => {
@@ -170,10 +170,24 @@ export function useEditor() {
 
   const addIcon = useCallback(() => {
     const icon = newIcon(`Untitled ${libRef.current.icons.length + 1}`)
-    update((l) => ({ icons: [...l.icons, icon] }))
+    // Newest first, so a new icon lands at the top of the list, next to the New button.
+    update((l) => ({ icons: [icon, ...l.icons] }))
     setActiveId(icon.id)
     setSize(icon.source)
   }, [update])
+
+  /** A copy of an icon, every size included, as a new icon at the top of the list. */
+  const duplicateIcon = useCallback(
+    (id: string) => {
+      const from = libRef.current.icons.find((i) => i.id === id)
+      if (!from) return
+      const icon: Icon = { ...structuredClone(from), id: uid(), name: `${from.name || 'Untitled'} copy` }
+      update((l) => ({ icons: [icon, ...l.icons] }))
+      setActiveId(icon.id)
+      setSize(icon.source)
+    },
+    [update],
+  )
 
   /** Swap in another version of an icon (say, the one saved in the database). Undoable. */
   const replaceIcon = useCallback(
@@ -212,6 +226,7 @@ export function useEditor() {
     removeSize,
     rename,
     addIcon,
+    duplicateIcon,
     removeIcon,
     replaceIcon,
   }

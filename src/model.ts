@@ -23,7 +23,12 @@ export type ShapeBool = { op: 'unite' | 'subtract' | 'intersect' | 'exclude' | '
  * with the shape, so turning it back always lands where it started.
  */
 export type ShapeTurn = { angle: number; x: number; y: number }
-export type Shape = { id: string; contours: Contour[]; fill: boolean; stroke: boolean; gen?: ShapeGen; bool?: ShapeBool; turn?: ShapeTurn }
+/**
+ * `locked` shapes can't be clicked, drag-selected or moved; they still show and snap.
+ * `hidden` shapes aren't drawn on the canvas and can't be touched or snapped to, but still
+ * export and preview: hiding is a way to work around them, not to leave them out.
+ */
+export type Shape = { id: string; contours: Contour[]; fill: boolean; stroke: boolean; gen?: ShapeGen; bool?: ShapeBool; turn?: ShapeTurn; locked?: boolean; hidden?: boolean }
 
 /** `shapes: null` means this size follows the source size automatically. */
 export type Variant = { strokeWidth: number; shapes: Shape[] | null }
