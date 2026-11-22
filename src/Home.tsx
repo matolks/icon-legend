@@ -55,6 +55,8 @@ function TagGlyph() {
 export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
   const [query, setQuery] = useState('')
   const [tags, setTags] = useState<string[]>([])
+  // With several tags picked: show icons that have every one of them, or any of them.
+  const [match, setMatch] = useState<'all' | 'any'>('any')
   const [sort, setSort] = useState<Sort>('newest')
   // Tagging: while a tag is being handed out, clicking a card adds it or takes it off.
   const [tagging, setTagging] = useState<string | null>(null)
@@ -100,17 +102,18 @@ export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
   const q = query.trim().toLowerCase()
   const icons = all
     .filter((i) => !q || (i.name || 'untitled').toLowerCase().includes(q) || (i.tags ?? []).some((t) => t.toLowerCase().includes(q)))
-    .filter((i) => activeTags.every((t) => i.tags?.includes(t)))
+    .filter((i) => !activeTags.length || (match === 'all' ? activeTags.every((t) => i.tags?.includes(t)) : activeTags.some((t) => i.tags?.includes(t))))
   if (sort === 'name') icons.sort((a, b) => (a.name || 'Untitled').localeCompare(b.name || 'Untitled', undefined, { numeric: true }))
   if (sort === 'big') icons.sort((a, b) => (bytes.get(b.id) ?? 0) - (bytes.get(a.id) ?? 0))
   if (sort === 'small') icons.sort((a, b) => (bytes.get(a.id) ?? 0) - (bytes.get(b.id) ?? 0))
   const filtered = !!(q || activeTags.length)
   const totalBytes = icons.reduce((n, i) => n + (bytes.get(i.id) ?? 0), 0)
 
-  const pickTag = (t: string | null, add: boolean) => {
+  /** Clicking a tag turns it on or off, so several can be picked. Alt-click shows only that one. */
+  const pickTag = (t: string | null, only: boolean) => {
     if (t === null) return setTags([])
-    if (add) setTags(activeTags.includes(t) ? activeTags.filter((x) => x !== t) : [...activeTags, t])
-    else setTags(activeTags.length === 1 && activeTags[0] === t ? [] : [t])
+    if (only) return setTags([t])
+    setTags(activeTags.includes(t) ? activeTags.filter((x) => x !== t) : [...activeTags, t])
   }
 
   const makeTag = () => {
@@ -152,7 +155,7 @@ export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
       </div>
 
       <div className="home-filters">
-        <div className="chips" role="group" aria-label="Filter by tag. Shift-click to combine tags.">
+        <div className="chips" role="group" aria-label="Filter by tag. Click several tags to combine them; Alt-click shows only one.">
           <button className={activeTags.length ? 'chip' : 'chip on'} aria-pressed={!activeTags.length} onClick={() => pickTag(null, false)}>
             All <small>{all.length} · {fmtBytes(libraryBytes)}</small>
           </button>
@@ -161,8 +164,8 @@ export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
               <button
                 className={activeTags.includes(t) ? 'chip on' : 'chip'}
                 aria-pressed={activeTags.includes(t)}
-                title="Show icons with this tag. Shift-click to combine tags."
-                onClick={(e) => pickTag(t, e.shiftKey)}
+                title="Click to add or remove this tag from the filter. Alt-click shows only this tag."
+                onClick={(e) => pickTag(t, e.altKey)}
               >
                 <TagGlyph />
                 {t} <small>{n} · {fmtBytes(b)}</small>
@@ -203,6 +206,17 @@ export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
           )}
         </div>
         <div className="home-sel">
+          {activeTags.length > 1 && (
+            <TextPick
+              label="Match"
+              value={match}
+              set={setMatch}
+              options={[
+                { id: 'any', label: 'Any tag', title: 'Icons with at least one of the picked tags' },
+                { id: 'all', label: 'All tags', title: 'Only icons that have every picked tag' },
+              ]}
+            />
+          )}
           <TextPick label="Sort" value={sort} set={setSort} options={SORTS} />
         </div>
       </div>
