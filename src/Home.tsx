@@ -106,6 +106,7 @@ export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
   // A tag that was just made has no icons yet, but should still show while you hand it out.
   const tagList: [string, number, number][] = tagging && !allTags.some(([t]) => t === tagging) ? [...allTags, [tagging, 0, 0]] : allTags
   // A filter on a tag that no icon has any more lets go of it.
+  const taggingCount = tagList.find(([t]) => t === tagging)?.[1] ?? 0
   const activeTags = tags.filter((t) => tagList.some(([x]) => x === t))
 
   const q = query.trim().toLowerCase()
@@ -197,64 +198,6 @@ export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
                   <path d="M10.5 2.5l3 3L6 13H3v-3z" />
                 </svg>
               </button>
-              {tagging === t && (
-                <div className="tag-pop" role="dialog" aria-label={`Edit tag ${t}`}>
-                  <div className="tag-pop-row">
-                    <span className="tag-dot big" style={{ background: tagColor(t, colors) }} aria-hidden="true" />
-                    <input
-                      className="tag-rename"
-                      aria-label="Tag name"
-                      title="Rename the tag on every icon that has it"
-                      value={renaming}
-                      onChange={(e) => setRenaming(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') e.currentTarget.blur()
-                        if (e.key === 'Escape') {
-                          e.stopPropagation()
-                          setRenaming(t)
-                          requestAnimationFrame(() => (e.target as HTMLInputElement).blur())
-                        }
-                      }}
-                      onBlur={renameTagging}
-                    />
-                  </div>
-                  <div className="tag-swatches" role="radiogroup" aria-label="Tag colour">
-                    {TAG_COLORS.map((c) => (
-                      <button
-                        key={c}
-                        role="radio"
-                        aria-checked={tagColor(t, colors) === c}
-                        aria-label={`Colour ${c}`}
-                        className="tag-swatch"
-                        style={{ background: c }}
-                        onClick={() => ed.setTagColor(t, c)}
-                      />
-                    ))}
-                  </div>
-                  <p className="tag-pop-hint">
-                    <b>{n}</b> {n === 1 ? 'icon' : 'icons'}. Click icons below to add or remove this tag.
-                  </p>
-                  <div className="tag-pop-actions">
-                    <button
-                      className="tag-pop-delete"
-                      title="Take this tag off every icon"
-                      onClick={() => {
-                        ed.setTags(all.map((i) => i.id), (now) => now.filter((x) => x !== t))
-                        setTags(activeTags.filter((x) => x !== t))
-                        setTagging(null)
-                      }}
-                    >
-                      Delete
-                    </button>
-                    <button title="Add the tag to every icon shown" disabled={!icons.length} onClick={() => ed.setTags(icons.map((i) => i.id), (now) => [...now, t])}>
-                      Tag all shown
-                    </button>
-                    <button className="primary" onClick={() => setTagging(null)}>
-                      Done
-                    </button>
-                  </div>
-                </div>
-              )}
             </span>
           ))}
           {naming ? (
@@ -295,6 +238,65 @@ export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
           <TextPick label="Sort" value={sort} set={setSort} options={SORTS} />
         </div>
       </div>
+
+      {tagging && (
+        <div className="tag-pop" role="dialog" aria-label={`Edit tag ${tagging}`}>
+          <div className="tag-pop-row">
+            <span className="tag-dot big" style={{ background: tagColor(tagging, colors) }} aria-hidden="true" />
+            <input
+              className="tag-rename"
+              aria-label="Tag name"
+              title="Rename the tag on every icon that has it"
+              value={renaming}
+              onChange={(e) => setRenaming(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur()
+                if (e.key === 'Escape') {
+                  e.stopPropagation()
+                  setRenaming(tagging)
+                  requestAnimationFrame(() => (e.target as HTMLInputElement).blur())
+                }
+              }}
+              onBlur={renameTagging}
+            />
+          </div>
+          <div className="tag-swatches" role="radiogroup" aria-label="Tag colour">
+            {TAG_COLORS.map((c) => (
+              <button
+                key={c}
+                role="radio"
+                aria-checked={tagColor(tagging, colors) === c}
+                aria-label={`Colour ${c}`}
+                className="tag-swatch"
+                style={{ background: c }}
+                onClick={() => ed.setTagColor(tagging, c)}
+              />
+            ))}
+          </div>
+          <p className="tag-pop-hint">
+            <b>{taggingCount}</b> {taggingCount === 1 ? 'icon' : 'icons'}. Click icons below to add or remove this tag.
+          </p>
+          <div className="tag-pop-actions">
+            <button
+              className="tag-pop-delete"
+              title="Take this tag off every icon"
+              onClick={() => {
+                ed.setTags(all.map((i) => i.id), (now) => now.filter((x) => x !== tagging))
+                setTags(activeTags.filter((x) => x !== tagging))
+                setTagging(null)
+              }}
+            >
+              Delete
+            </button>
+            <button title="Add the tag to every icon shown" disabled={!icons.length} onClick={() => ed.setTags(icons.map((i) => i.id), (now) => [...now, tagging])}>
+              Tag all shown
+            </button>
+            <button className="primary" onClick={() => setTagging(null)}>
+              Done
+            </button>
+          </div>
+        </div>
+      )}
 
       <ul className="home-grid">
         {!filtered && !tagging && (

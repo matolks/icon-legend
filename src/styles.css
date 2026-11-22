@@ -682,7 +682,7 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .chip.on { background: var(--ink); border-color: var(--ink); color: var(--sheet); }
 .chip.on small { color: rgb(244 247 245 / 0.65); }
 .chip.add { border-style: dashed; background: transparent; color: var(--graphite); }
-.chip-wrap { position: relative; display: inline-flex; align-items: center; }
+.chip-wrap { display: inline-flex; align-items: center; }
 .chip-wrap .chip { border-radius: 999px 0 0 999px; border-right: 0; }
 .chip-edit { display: grid; place-items: center; width: 26px; height: 28px; padding: 0 2px 0 0; border-radius: 0 999px 999px 0; background: var(--sheet); border-color: var(--hairline); color: var(--graphite); }
 .chip-wrap.on .chip-edit { background: var(--ink); border-color: var(--ink); color: var(--sheet); }
@@ -706,9 +706,9 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .home-dots small { margin-left: 2px; font: 400 9px/1 var(--data); color: var(--graphite); }
 .home-grid li:hover .home-dots, .home-grid li:focus-within .home-dots { right: 30px; }
 .home.tagging .home-grid li .home-dots { right: 10px; }
-.tag-rename { flex: 1; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid var(--hairline); border-radius: 7px; background: var(--sheet); font: 600 12.5px/1 var(--body); color: var(--ink); }
+.tag-rename { width: 150px; height: 30px; padding: 0 8px; border: 1px solid var(--hairline); border-radius: 7px; background: var(--sheet); font: 600 12.5px/1 var(--body); color: var(--ink); }
 .tag-rename:focus { outline: none; border-color: var(--magenta); box-shadow: 0 0 0 3px rgb(201 0 106 / 0.12); }
-.tag-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag-swatches { display: flex; gap: 6px; }
 .tag-swatch { width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; }
 .tag-swatch[aria-checked='true'] { box-shadow: 0 0 0 2px var(--sheet), 0 0 0 3.5px var(--ink); }
 .home-meta { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 8px; width: 100%; margin-top: 2px; padding-top: 8px; border-top: 1px solid rgb(20 24 27 / 0.07); }
@@ -745,13 +745,13 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .textpick button:hover:not(:disabled) { color: var(--ink); }
 .textpick button.on { color: var(--ink); font-weight: 650; box-shadow: inset 0 -2px 0 var(--magenta); border-radius: 0; }
 
-/* Editing a tag: a small card under its chip. It stays open while cards are clicked to tag them. */
-.tag-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 5; display: flex; flex-direction: column; gap: 10px; width: 236px; padding: 12px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--sheet); box-shadow: 0 10px 28px rgb(20 24 27 / 0.16); }
+/* Editing a tag: a compact strip in the gap between the filters and the grid. It pushes the
+   grid down rather than covering icons, and stays while cards are clicked to tag them. */
+.tag-pop { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; width: fit-content; max-width: 100%; margin: -4px auto 18px; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--sheet); box-shadow: 0 6px 18px rgb(20 24 27 / 0.1); }
 .tag-pop-row { display: flex; align-items: center; gap: 8px; }
-.tag-pop-hint { margin: 0; font-size: 11.5px; line-height: 1.4; color: var(--graphite); }
+.tag-pop-hint { margin: 0; max-width: 190px; font-size: 11.5px; line-height: 1.35; color: var(--graphite); }
 .tag-pop-hint b { color: var(--ink); }
-.tag-pop-actions { display: flex; gap: 6px; padding-top: 10px; border-top: 1px solid rgb(20 24 27 / 0.08); }
+.tag-pop-actions { display: flex; gap: 6px; padding-left: 16px; border-left: 1px solid rgb(20 24 27 / 0.08); }
 .tag-pop-actions button { padding: 6px 9px; border-radius: 7px; font-size: 12px; }
-.tag-pop-actions .primary { margin-left: auto; }
 .tag-pop-delete { border-color: transparent; background: transparent; color: #b3261e; }
 .tag-pop-delete:hover { background: rgb(179 38 30 / 0.08); }
