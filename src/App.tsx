@@ -4,14 +4,15 @@ import { databaseReady, getSaved, loadSaved, saveIcons, statusOf, type SavedIcon
 import { DeleteDialog } from './DeleteDialog'
 import { isBlank } from './export'
 import { ExportDialog } from './ExportDialog'
-import { boundsOf, mapPoints, mirrorLine, removeSides, type MirrorAxis } from './geometry'
+import { boundsOf, isAxisLine, mapPoints, removeSides, symAt, symCenter, type SymMode } from './geometry'
 import { connectSelection, Inspector, type SymControls } from './Inspector'
 import { liveLabel, relive, unpack } from './boolean'
-import { scaleShapes, uid, type Shape } from './model'
+import { scaleShapes, uid, type Pt, type Shape } from './model'
 import { Home } from './Home'
 import { ShapePicker } from './ShapePicker'
 import { PRESETS, type Preset } from './shapes'
 import { Preview } from './Preview'
+import { isMainMode, ModeIcon, modeLabel, modeTitle, SymPicker } from './SymPicker'
 import { Glyph, ProofStrip } from './ProofStrip'
 import { useEditor, type Editor } from './store'
 
@@ -82,12 +83,21 @@ export function App() {
   const [centerSnap, setCenterSnap] = useState(true)
   const [showGaps, setShowGaps] = useState(true)
   const [keylines, setKeylines] = useState(false)
-  const [mirror, setMirror] = useState<MirrorAxis | null>(null)
+  // One symmetry, shared by live Mirror and Make symmetric: left ↔ right, top ↕ bottom, a line
+  // at another angle, or turns around a centre. `moreMode` is the last one picked beyond the
+  // first two, so the third Mirror button brings it back.
+  const [mirrorOn, setMirrorOn] = useState(false)
+  const [symMode, setSymModeState] = useState<SymMode>({ kind: 'mirror', angle: 90 })
+  const [moreMode, setMoreMode] = useState<SymMode>({ kind: 'mirror', angle: 45 })
+  const [moreOpen, setMoreOpen] = useState(false)
+  const setSymMode = (m: SymMode) => {
+    setSymModeState(m)
+    if (!isMainMode(m)) setMoreMode(m)
+  }
   const [selectMode, setSelectMode] = useState<SelectMode>('rect')
-  // Make symmetric: the direction, a line typed or dragged for this selection, and the band
-  // when only part of the shape is mirrored. Both reset when the selection changes.
-  const [symAxis, setSymAxis] = useState<MirrorAxis>('x')
-  const [symTyped, setSymTyped] = useState<{ key: string; v: number } | null>(null)
+  // Where the line or centre is, when typed or dragged for this selection, and the band when
+  // only part of the shape is mirrored. Both reset when the selection changes.
+  const [symTyped, setSymTyped] = useState<{ key: string; v: Pt } | null>(null)
   const [bandTyped, setBandTyped] = useState<{ key: string; v: [number, number] } | null>(null)
   const [partOnly, setPartOnly] = useState(false)
   const [symPreview, setSymPreview] = useState<'low' | 'high' | null>(null)
@@ -216,23 +226,29 @@ export function App() {
 
   const symSelected = ed.shapes.filter((x) => sel.shapes.includes(x.id))
   const symBox = boundsOf(symSelected)
-  const symKey = `${ed.icon.id}|${ed.size}|${symAxis}|${sel.shapes.join(',')}`
+  const symKey = `${ed.icon.id}|${ed.size}|${sel.shapes.join(',')}`
   const symGuessed = symTyped?.key !== symKey
-  const symAt = !symGuessed ? symTyped!.v : symSelected.length ? mirrorLine(symSelected[0], symAxis, ed.size) : ed.size / 2
+  const symPoint = !symGuessed ? symTyped!.v : symCenter(symSelected, ed.size)
+  const sym = symAt(symMode, symPoint)
+  // Upright and level lines have a band; a part of a slanted line or of a turn doesn't.
+  const axisLine = symMode.kind === 'mirror' && isAxisLine(symMode.angle)
+  const upright = symMode.kind === 'mirror' && symMode.angle === 90
   // Only part starts with the first half along the line: the top when mirroring left ↔ right.
-  const band: [number, number] | null = !partOnly || !symBox
+  const band: [number, number] | null = !partOnly || !symBox || !axisLine
     ? null
     : bandTyped?.key === symKey
       ? bandTyped.v
-      : symAxis === 'x'
+      : upright
         ? [symBox.y, symBox.y + symBox.h / 2]
         : [symBox.x, symBox.x + symBox.w / 2]
-  const sym: SymControls = {
-    axis: symAxis,
-    setAxis: setSymAxis,
-    at: symAt,
+  const setSymPoint = (v: Pt) => setSymTyped({ key: symKey, v })
+  const symControls: SymControls = {
+    mode: symMode,
+    setMode: setSymMode,
+    moreMode,
+    sym,
     guessed: symGuessed,
-    setAt: (v) => setSymTyped({ key: symKey, v }),
+    setPoint: setSymPoint,
     band,
     partOnly,
     setPartOnly,
@@ -244,8 +260,18 @@ export function App() {
   }
   const symGuide: SymGuide | null =
     symOpen && (showSymLine || symPreview) && symSelected.length && !sel.nodes.length
-      ? { axis: symAxis, at: symAt, band, preview: symPreview, setAt: sym.setAt, setBand: sym.setBand }
+      ? { sym, band, preview: symPreview, setPoint: setSymPoint, setBand: symControls.setBand }
       : null
+
+  // The extra symmetries' popover closes on a click anywhere else.
+  useEffect(() => {
+    if (!moreOpen) return
+    const close = (e: PointerEvent) => {
+      if (!(e.target as Element).closest?.('.mirror-more')) setMoreOpen(false)
+    }
+    document.addEventListener('pointerdown', close)
+    return () => document.removeEventListener('pointerdown', close)
+  }, [moreOpen])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -485,23 +511,70 @@ export function App() {
                 icon={<HIcon d="M2 3v10M14 3v10M4.5 8h7M6 6.5L4.5 8 6 9.5M10 6.5l1.5 1.5L10 9.5" />}
               />
             </div>
-            <div className="hseg" role="radiogroup" aria-label="Mirror point edits" title="Mirror: moving a point, a curve handle or a side changes its match on the other side of the shape too. Works in Edit points (A).">
+            <div className="hseg mirror-seg" role="radiogroup" aria-label="Mirror point edits" title="Mirror: moving a point, a curve handle or a side changes its match across the line (or round the centre) too. Works in Edit points (A).">
               <span className="hseg-label">Mirror</span>
-              {([null, 'x', 'y'] as const).map((m) => (
+              {(
+                [
+                  [null, 'Off', 'Mirror off'],
+                  [{ kind: 'mirror', angle: 90 }, '↔', 'Left and right mirror each other'],
+                  [{ kind: 'mirror', angle: 0 }, '↕', 'Top and bottom mirror each other'],
+                ] as const
+              ).map(([m, text, title]) => {
+                const on = m === null ? !mirrorOn : mirrorOn && symMode.kind === 'mirror' && symMode.angle === m.angle
+                return (
+                  <button
+                    key={text}
+                    role="radio"
+                    aria-checked={on}
+                    className={on ? 'hseg-btn on' : 'hseg-btn'}
+                    title={title}
+                    onClick={() => {
+                      setMoreOpen(false)
+                      if (!m) return setMirrorOn(false)
+                      setMirrorOn(true)
+                      setSymMode(m)
+                      if (tool !== 'node') setTool('node')
+                    }}
+                  >
+                    {text}
+                  </button>
+                )
+              })}
+              <span className="mirror-more">
                 <button
-                  key={m ?? 'off'}
                   role="radio"
-                  aria-checked={mirror === m}
-                  className={mirror === m ? 'hseg-btn on' : 'hseg-btn'}
-                  title={m === null ? 'Mirror off' : m === 'x' ? 'Left and right mirror each other' : 'Top and bottom mirror each other'}
+                  aria-checked={mirrorOn && !isMainMode(symMode)}
+                  aria-haspopup="dialog"
+                  aria-expanded={moreOpen}
+                  className={mirrorOn && !isMainMode(symMode) ? 'hseg-btn on' : 'hseg-btn'}
+                  title={`${modeTitle(moreMode)}. Click again for other angles, or turns around a centre.`}
                   onClick={() => {
-                    setMirror(m)
-                    if (m && tool !== 'node') setTool('node')
+                    // The first click turns on the last extra symmetry; once it's on, clicks open the choices.
+                    if (mirrorOn && !isMainMode(symMode)) return setMoreOpen(!moreOpen)
+                    setMirrorOn(true)
+                    setSymMode(moreMode)
+                    setMoreOpen(true)
+                    if (tool !== 'node') setTool('node')
                   }}
                 >
-                  {m === null ? 'Off' : m === 'x' ? '↔' : '↕'}
+                  <ModeIcon mode={moreMode} />
+                  {modeLabel(moreMode)}
+                  <svg viewBox="0 0 8 8" width="7" height="7" aria-hidden="true"><path d="M1.5 3l2.5 2.5L6.5 3" fill="none" stroke="currentColor" strokeWidth="1.2" /></svg>
                 </button>
-              ))}
+                {moreOpen && (
+                  <div className="mirror-pop" role="dialog" aria-label="More symmetries">
+                    <SymPicker
+                      mode={!isMainMode(symMode) ? symMode : moreMode}
+                      setMode={(m) => {
+                        setMirrorOn(true)
+                        setSymMode(m)
+                        if (tool !== 'node') setTool('node')
+                      }}
+                    />
+                    <p className="mirror-pop-hint">The line or centre is the one in Symmetry, where it can be moved.</p>
+                  </div>
+                )}
+              </span>
             </div>
             <div className="hseg" role="radiogroup" aria-label="Snap to grid">
               <span className="hseg-label">Snap</span>
@@ -645,10 +718,10 @@ export function App() {
             <button className="primary" onClick={exitGroup}>Done</button>
           </div>
         )}
-          <Canvas ed={ed} tool={tool} setTool={setTool} sel={sel} setSel={setSel} step={step} centerSnap={centerSnap} showGaps={showGaps} preset={preset} ink={root.shapes} inGroup={!!group} keylines={keylines} mirror={mirror} sym={symGuide} selectMode={selectMode} onEnterGroup={enterGroup} onExitGroup={exitGroup} />
+          <Canvas ed={ed} tool={tool} setTool={setTool} sel={sel} setSel={setSel} step={step} centerSnap={centerSnap} showGaps={showGaps} preset={preset} ink={root.shapes} inGroup={!!group} keylines={keylines} mirror={mirrorOn ? { sym, guessed: symGuessed } : null} setSymPoint={setSymPoint} sym={symGuide} selectMode={selectMode} onEnterGroup={enterGroup} onExitGroup={exitGroup} />
         </main>
 
-        <Inspector ed={ed} sel={sel} setSel={setSel} step={step} say={say} sym={sym} onEnterGroup={enterGroup} />
+        <Inspector ed={ed} sel={sel} setSel={setSel} step={step} say={say} sym={symControls} onEnterGroup={enterGroup} />
         <ProofStrip ed={ed} />
       </>}
     </div>

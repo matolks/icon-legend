@@ -1,10 +1,11 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { Panel } from './Panel'
-import { mirrorHalf, flatten, hollow, liveLabel, makeLive, outlineStroke, relive, type BooleanOp, type LiveOp } from './boolean'
+import { mirrorHalf, repeatSlice, flatten, hollow, liveLabel, makeLive, outlineStroke, relive, type BooleanOp, type LiveOp } from './boolean'
 import { EMPTY, parseKey, type Selection } from './Canvas'
-import { mirrorLine, scaleAbout, shapeD, symmetrize, type MirrorAxis } from './geometry'
+import { axisOf, lineAngle, lineFrame, scaleAbout, shapeD, symAt, symCenter, symCopies, symmetrize, type Sym, type SymMode } from './geometry'
+import { isMainMode, SymPicker } from './SymPicker'
 import { alignShapes, boundsOf, cornerAngles, evenRadii, flipShapes, pivotFor, pivotOf, openAt, removeSides, joinEnds, mapPoints, rotateShapes, skewShapes, toDiamond, type Align, type EndRef } from './geometry'
-import { sizesOf, uid, type Shape } from './model'
+import { sizesOf, uid, type Pt, type Shape } from './model'
 import { regenerate, scaleTurned, SPECS, turnedFrame } from './shapes'
 import { MatchPanel } from './MatchPanel'
 import { classify } from './guideRules'
@@ -237,13 +238,16 @@ export function connectSelection(ed: Editor, sel: Selection, setSel: (s: Selecti
 
 /** Make symmetric's settings. They live in App, because the canvas draws the line too. */
 export type SymControls = {
-  axis: MirrorAxis
-  setAxis: (a: MirrorAxis) => void
-  /** Where the mirror line is: guessed for the selection, or where it was typed or dragged. */
-  at: number
+  /** Left ↔ right, top ↕ bottom, a line at another angle, or turns: shared with live Mirror. */
+  mode: SymMode
+  setMode: (m: SymMode) => void
+  /** The last symmetry picked under More, which that button brings back. */
+  moreMode: SymMode
+  /** The symmetry where it sits: guessed for the selection, or where it was typed or dragged. */
+  sym: Sym
   guessed: boolean
-  setAt: (v: number) => void
-  /** Only mirror this stretch along the line; null mirrors the whole shape. */
+  setPoint: (p: Pt) => void
+  /** Only mirror this stretch along the line; null mirrors the whole shape. Upright and level lines only. */
   band: [number, number] | null
   partOnly: boolean
   setPartOnly: (on: boolean) => void
@@ -252,6 +256,19 @@ export type SymControls = {
   setOpen: (open: boolean) => void
   showLine: boolean
   setShowLine: (show: boolean) => void
+}
+
+/** Name the side of a line a direction points to: 'left', 'top', 'top left' and so on. */
+function sideName(v: Pt): string {
+  const a = (Math.atan2(v.y, v.x) * 180) / Math.PI // 0 right, 90 down
+  const names = ['right', 'bottom right', 'bottom', 'bottom left', 'left', 'top left', 'top', 'top right']
+  return names[((Math.round(a / 45) % 8) + 8) % 8]
+}
+
+/** The two sides of a mirror line, by name: 'low' is left or top, or that way for a slanted line. */
+export function sideNames(angle: number): { low: string; high: string } {
+  const { n } = lineFrame(angle)
+  return { low: sideName({ x: -n.x, y: -n.y }), high: sideName(n) }
 }
 
 type Props = {
@@ -277,28 +294,31 @@ export function Inspector({ ed, sel, setSel, step, say, sym, onEnterGroup }: Pro
 
   // Make symmetric. With one shape the line is the one shown on the canvas; with several,
   // each shape mirrors across its own middle unless a line was set.
-  const symAxis = sym.axis
-  const symLine = sym.at
+  const symMode = sym.mode
+  const symAxis = symMode.kind === 'mirror' ? axisOf(symMode.angle) : null
+  const middle = symAxis === 'x' ? sym.sym.x === size / 2 : symAxis === 'y' ? sym.sym.y === size / 2 : sym.sym.x === size / 2 && sym.sym.y === size / 2
+  // With several shapes and nothing set, Make symmetric evens out each shape across its own middle.
+  const symHint = !sym.guessed ? 'set by you' : selected.length > 1 ? 'each shape’s middle' : middle ? 'canvas middle' : 'shape middle'
   const makeSymmetric = (keep: 'low' | 'high') => {
     let partial = false
     ed.editShapes((all) =>
       all.map((x) => {
         if (!sel.shapes.includes(x.id)) return x
-        const at = selected.length === 1 || !sym.guessed ? symLine : mirrorLine(x, symAxis, size)
-        const halved = mirrorHalf(x, symAxis, at, keep, sym.band ?? undefined)
-        if (halved) return halved
+        const at = selected.length === 1 || !sym.guessed ? sym.sym : symAt(symMode, symCenter([x], size))
+        const whole = at.kind === 'turn' ? repeatSlice(x, at) : mirrorHalf(x, at, keep, sym.band ?? undefined)
+        if (whole) return whole
         if (sym.band) partial = true
-        return symmetrize(x, symAxis, 0.5, keep, at)
+        return symmetrize(x, at, 0.5, keep)
       }),
     )
     if (partial) say('Only part works on closed or filled shapes, so open lines were mirrored whole.')
   }
-  /** Add a mirrored copy of the selection across the line, leaving the original as it is. */
+  /** Add mirrored (or turned) copies of the selection, leaving the original as it is. */
   const mirrorCopy = () => {
-    const copies = flipShapes(selected, { x: symLine, y: symLine }, symAxis).map((s) => ({ ...s, id: uid() }))
+    const copies = symCopies(selected, sym.sym).map((s) => ({ ...s, id: uid() }))
     ed.editShapes((all) => [...all, ...copies])
     setSel({ shapes: [...sel.shapes, ...copies.map((c) => c.id)], nodes: [] })
-    say('Mirrored copy added and selected with the original: Merge joins them.')
+    say(`${copies.length > selected.length ? 'Turned copies' : 'Mirrored copy'} added and selected with the original: Merge joins them.`)
   }
 
   const nodeSet = new Set(sel.nodes)
@@ -874,71 +894,109 @@ export function Inspector({ ed, sel, setSel, step, say, sym, onEnterGroup }: Pro
             <p className="hint" title="Hold Alt while dragging for single degrees.">Drag the ○ above the selection to turn in 15° steps.</p>
           </Panel>
 
-          <Panel id="symmetry" title="Symmetry" meta={sym.partOnly ? 'Part' : undefined} onToggle={sym.setOpen}>
+          <Panel id="symmetry" title="Symmetry" meta={sym.partOnly && sym.band ? 'Part' : !isMainMode(symMode) ? (symMode.kind === 'turn' ? `×${symMode.n}` : `${lineAngle(symMode.angle)}°`) : undefined} onToggle={sym.setOpen}>
             <div className="sym-head">
-              <div className="seg-mini" role="radiogroup" aria-label="Mirror direction">
-                <button role="radio" aria-checked={symAxis === 'x'} className={symAxis === 'x' ? 'on' : ''} title="Mirror left and right" onClick={() => sym.setAxis('x')}>
+              <div className="seg-mini three" role="radiogroup" aria-label="Mirror direction">
+                <button role="radio" aria-checked={symAxis === 'x'} className={symAxis === 'x' ? 'on' : ''} title="Mirror left and right" onClick={() => sym.setMode({ kind: 'mirror', angle: 90 })}>
                   <G d="M8 1.5v13" solid="M2 5h4v6H2z" /> Left ↔ right
                 </button>
-                <button role="radio" aria-checked={symAxis === 'y'} className={symAxis === 'y' ? 'on' : ''} title="Mirror top and bottom" onClick={() => sym.setAxis('y')}>
+                <button role="radio" aria-checked={symAxis === 'y'} className={symAxis === 'y' ? 'on' : ''} title="Mirror top and bottom" onClick={() => sym.setMode({ kind: 'mirror', angle: 0 })}>
                   <G d="M1.5 8h13" solid="M5 2h6v4H5z" /> Top ↕ bottom
+                </button>
+                <button role="radio" aria-checked={!symAxis} className={!symAxis ? 'on' : ''} title="A mirror line at another angle, or turns around a centre" onClick={() => !symAxis || sym.setMode(sym.moreMode)}>
+                  <G d="M3 13L13 3" /> More
                 </button>
               </div>
             </div>
-            <div className="sym-keep">
-              {(['low', 'high'] as const).map((keep) => {
-                const from = symAxis === 'x' ? (keep === 'low' ? 'left' : 'right') : keep === 'low' ? 'top' : 'bottom'
-                const to = symAxis === 'x' ? (keep === 'low' ? 'right' : 'left') : keep === 'low' ? 'bottom' : 'top'
-                // The kept half solid, the half it replaces dashed.
-                const kept = symAxis === 'x' ? (keep === 'low' ? 'M2 3h5v10H2z' : 'M9 3h5v10H9z') : keep === 'low' ? 'M3 2h10v5H3z' : 'M3 9h10v5H3z'
-                const lost = symAxis === 'x' ? (keep === 'low' ? 'M9 3h5v10H9z' : 'M2 3h5v10H2z') : keep === 'low' ? 'M3 9h10v5H3z' : 'M3 2h10v5H3z'
-                return (
-                  <button
-                    key={keep}
-                    title={`Keep the ${from} side and mirror it onto the ${to}, across the line on the canvas${sym.partOnly ? ', only inside the shaded band' : ''}`}
-                    onClick={() => makeSymmetric(keep)}
-                    onPointerEnter={() => sym.setPreview(keep)}
-                    onPointerLeave={() => sym.setPreview(null)}
-                    onFocus={() => sym.setPreview(keep)}
-                    onBlur={() => sym.setPreview(null)}
-                  >
-                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                      <path d={kept} fill="currentColor" />
-                      <path d={lost} fill="none" stroke="currentColor" strokeWidth="1" strokeDasharray="1.5 1.5" />
-                    </svg>
-                    {from} → {to}
-                  </button>
-                )
-              })}
+            {!symAxis && <SymPicker mode={symMode} setMode={sym.setMode} />}
+            <div className={symMode.kind === 'turn' ? 'sym-keep one turn' : symAxis ? 'sym-keep' : 'sym-keep one'}>
+              {symMode.kind === 'turn' ? (
+                <button
+                  title={`Keep the slice at the top and turn it into the other ${symMode.n - 1} places round the centre`}
+                  onClick={() => makeSymmetric('low')}
+                  onPointerEnter={() => sym.setPreview('low')}
+                  onPointerLeave={() => sym.setPreview(null)}
+                  onFocus={() => sym.setPreview('low')}
+                  onBlur={() => sym.setPreview(null)}
+                >
+                  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                    <path d={`M8 8L${8 - 6 * Math.sin(Math.PI / symMode.n)} ${8 - 6 * Math.cos(Math.PI / symMode.n)}A6 6 0 0 1 ${8 + 6 * Math.sin(Math.PI / symMode.n)} ${8 - 6 * Math.cos(Math.PI / symMode.n)}z`} fill="currentColor" />
+                    <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1" strokeDasharray="1.5 1.5" />
+                  </svg>
+                  Repeat the top ×{symMode.n}
+                </button>
+              ) : (
+                (['low', 'high'] as const).map((keep) => {
+                  const names = sideNames(symMode.angle)
+                  const from = keep === 'low' ? names.low : names.high
+                  const to = keep === 'low' ? names.high : names.low
+                  // The kept half solid, the half it replaces dashed: boxes for upright and
+                  // level lines, a split circle turned to the line's angle otherwise.
+                  const kept = symAxis === 'x' ? (keep === 'low' ? 'M2 3h5v10H2z' : 'M9 3h5v10H9z') : symAxis === 'y' ? (keep === 'low' ? 'M3 2h10v5H3z' : 'M3 9h10v5H3z') : keep === 'low' ? 'M7 2.5a5.5 5.5 0 0 0 0 11z' : 'M9 2.5a5.5 5.5 0 0 1 0 11z'
+                  const lost = symAxis === 'x' ? (keep === 'low' ? 'M9 3h5v10H9z' : 'M2 3h5v10H2z') : symAxis === 'y' ? (keep === 'low' ? 'M3 9h10v5H3z' : 'M3 2h10v5H3z') : keep === 'low' ? 'M9 2.5a5.5 5.5 0 0 1 0 11z' : 'M7 2.5a5.5 5.5 0 0 0 0 11z'
+                  return (
+                    <button
+                      key={keep}
+                      title={`Keep the ${from} side and mirror it onto the ${to}, across the line on the canvas${sym.band ? ', only inside the shaded band' : ''}`}
+                      onClick={() => makeSymmetric(keep)}
+                      onPointerEnter={() => sym.setPreview(keep)}
+                      onPointerLeave={() => sym.setPreview(null)}
+                      onFocus={() => sym.setPreview(keep)}
+                      onBlur={() => sym.setPreview(null)}
+                    >
+                      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                        <g transform={symAxis ? undefined : `rotate(${90 - lineAngle(symMode.angle)} 8 8)`}>
+                          <path d={kept} fill="currentColor" />
+                          <path d={lost} fill="none" stroke="currentColor" strokeWidth="1" strokeDasharray="1.5 1.5" />
+                        </g>
+                      </svg>
+                      {from} → {to}
+                    </button>
+                  )
+                })
+              )}
             </div>
-            <div className="sym-line">
-              <Num
-                label={`Line at ${symAxis}`}
-                value={symLine}
-                step={step || 0.25}
-                onBegin={() => {}}
-                onChange={sym.setAt}
-              />
-              <span className="angle-hint">{sym.guessed ? (symLine === size / 2 ? 'canvas middle' : 'shape middle') : 'set by you'}</span>
-            </div>
-            <label className="check" title="Show the mirror line on the canvas, where it can be dragged. It also shows while you point at a mirror button.">
+            {symAxis ? (
+              <div className="sym-line">
+                <Num
+                  label={`Line at ${symAxis}`}
+                  value={symAxis === 'x' ? sym.sym.x : sym.sym.y}
+                  step={step || 0.25}
+                  onBegin={() => {}}
+                  onChange={(v) => sym.setPoint(symAxis === 'x' ? { x: v, y: sym.sym.y } : { x: sym.sym.x, y: v })}
+                />
+                <span className="angle-hint">{symHint}</span>
+              </div>
+            ) : (
+              <>
+                <div className="grid2">
+                  <Num label={symMode.kind === 'turn' ? 'Centre x' : 'Through x'} value={sym.sym.x} step={step || 0.25} onBegin={() => {}} onChange={(v) => sym.setPoint({ x: v, y: sym.sym.y })} />
+                  <Num label={symMode.kind === 'turn' ? 'Centre y' : 'Through y'} value={sym.sym.y} step={step || 0.25} onBegin={() => {}} onChange={(v) => sym.setPoint({ x: sym.sym.x, y: v })} />
+                </div>
+                <p className="hint">{symHint === 'set by you' ? 'Set by you.' : symHint === 'each shape’s middle' ? 'Each shape uses its own middle.' : `At the ${symHint}.`} {symMode.kind === 'turn' ? 'Drag the centre on the canvas to move it.' : 'Drag the line on the canvas to move it.'}</p>
+              </>
+            )}
+            <label className="check" title="Show the line or centre on the canvas, where it can be dragged. It also shows while you point at a button above.">
               <input type="checkbox" checked={sym.showLine} onChange={(e) => sym.setShowLine(e.target.checked)} />
-              <span>Show line on canvas</span>
+              <span>Show {symMode.kind === 'turn' ? 'centre' : 'line'} on canvas</span>
             </label>
-            <label className="check" title={`Mirror only a stretch of the shape, e.g. just its ${symAxis === 'x' ? 'top' : 'left side'}. Drag the band's edges on the canvas.`}>
-              <input type="checkbox" checked={sym.partOnly} onChange={(e) => sym.setPartOnly(e.target.checked)} />
+            <label
+              className={symAxis ? 'check' : 'check off'}
+              title={symAxis ? `Mirror only a stretch of the shape, e.g. just its ${symAxis === 'x' ? 'top' : 'left side'}. Drag the band's edges on the canvas.` : 'Only part works with Left ↔ right and Top ↕ bottom.'}
+            >
+              <input type="checkbox" disabled={!symAxis} checked={sym.partOnly && !!symAxis} onChange={(e) => sym.setPartOnly(e.target.checked)} />
               <span>Only part of the shape</span>
             </label>
-            {sym.partOnly && sym.band && (
+            {sym.band && symAxis && (
               <div className="grid2">
                 <Num label={`From ${symAxis === 'x' ? 'y' : 'x'}`} value={sym.band[0]} step={step || 0.25} onBegin={() => {}} onChange={(v) => sym.setBand([v, sym.band![1]])} />
                 <Num label={`To ${symAxis === 'x' ? 'y' : 'x'}`} value={sym.band[1]} step={step || 0.25} onBegin={() => {}} onChange={(v) => sym.setBand([sym.band![0], v])} />
               </div>
             )}
             <div className="row">
-              <button title="Add a mirrored copy across the line and leave the original as it is. Then Merge, or Cut out with it." onClick={mirrorCopy}>
+              <button title={symMode.kind === 'turn' ? `Add ${symMode.n - 1} turned copies round the centre and leave the original as it is. Then Merge them.` : 'Add a mirrored copy across the line and leave the original as it is. Then Merge, or Cut out with it.'} onClick={mirrorCopy}>
                 <G d="M8 1.5v13" solid="M2 5h4v6H2z" />
-                Mirrored copy
+                {symMode.kind === 'turn' ? 'Turned copies' : 'Mirrored copy'}
               </button>
             </div>
           </Panel>

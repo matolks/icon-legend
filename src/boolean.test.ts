@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { bridge, combine, flatten, makeLive, mirrorHalf, outlineStroke, relive, simplifyContour } from './boolean'
-import { boundsOf, contourD, makeEllipse, makeLine, makeRect, mapPoints, sampleShape, shapeD } from './geometry'
+import { bridge, combine, flatten, makeLive, mirrorHalf, outlineStroke, relive, repeatSlice, simplifyContour } from './boolean'
+import { axisSym, boundsOf, contourD, makeEllipse, makeLine, makeRect, mapPoints, sampleShape, shapeD } from './geometry'
 import type { Contour } from './model'
 
 const left = () => makeRect({ x: 2, y: 2, w: 12, h: 12 })
@@ -316,7 +316,7 @@ describe('mirror a half', () => {
   }
 
   it('copies the edited right half onto the left, without shifting it', () => {
-    const out = mirrorHalf(edited, 'x', 8, 'high')!
+    const out = mirrorHalf(edited, axisSym('x', 8), 'high')!
     const b = boundsOf([out])!
     expect(b.x).toBeCloseTo(1)
     expect(b.x + b.w).toBeCloseTo(15) // the right side stays exactly where it was
@@ -326,13 +326,38 @@ describe('mirror a half', () => {
   })
 
   it('copies the left half onto the right', () => {
-    const out = mirrorHalf(edited, 'x', 8, 'low')!
+    const out = mirrorHalf(edited, axisSym('x', 8), 'low')!
     const pts = out.contours[0].nodes.map((n) => `${n.x},${n.y}`)
     expect(pts).toEqual(expect.arrayContaining(['8,2', '14,8', '14,14', '2,14', '2,8']))
   })
 
   it('leaves open lines to the point-by-point fallback', () => {
     const line = { id: 'l', fill: false, stroke: true, contours: [{ closed: false, nodes: [{ x: 2, y: 2, r: 0 }, { x: 14, y: 4, r: 0 }] }] }
-    expect(mirrorHalf(line, 'x', 8, 'low')).toBeNull()
+    expect(mirrorHalf(line, axisSym('x', 8), 'low')).toBeNull()
+  })
+})
+
+describe('mirroring across slanted lines and repeating slices', () => {
+  it('copies the top-left half across a 45° line', () => {
+    // A square with one corner pushed out on the bottom-right side of the diagonal.
+    const sq = { ...makeRect({ x: 4, y: 4, w: 8, h: 8 }), fill: true }
+    const pushed = { ...sq, contours: [{ ...sq.contours[0], nodes: sq.contours[0].nodes.map((n) => (n.x === 12 && n.y === 12 ? { ...n, x: 14, y: 14 } : n)) }] }
+    // The other diagonal runs through the pushed corner, so the top-right half keeps it as a kite.
+    const across = boundsOf([mirrorHalf(pushed, { kind: 'mirror', x: 8, y: 8, angle: 135 }, 'high')!])!
+    expect(across).toEqual({ x: 4, y: 4, w: 10, h: 10 })
+    const b = boundsOf([mirrorHalf(pushed, { kind: 'mirror', x: 8, y: 8, angle: 45 }, 'low')!])!
+    // The top-left half of the square is untouched, so its mirror is the square again.
+    expect(b.x).toBeCloseTo(4)
+    expect(b.x + b.w).toBeCloseTo(12)
+  })
+
+  it('repeats the top slice all the way round', () => {
+    const r = { ...makeRect({ x: 6, y: 1, w: 4, h: 7 }), fill: true } // one arm, pointing up from (8, 8)
+    const out = repeatSlice(r, { kind: 'turn', x: 8, y: 8, n: 4 })!
+    const b = boundsOf([out])!
+    expect(b.x).toBeCloseTo(1)
+    expect(b.y).toBeCloseTo(1)
+    expect(b.w).toBeCloseTo(14)
+    expect(b.h).toBeCloseTo(14)
   })
 })

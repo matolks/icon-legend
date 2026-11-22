@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { hollow, makeLive, mirrorHalf, relive } from './boolean'
-import { boundsOf, inPolygon, makeEllipse, makeLine, makeRect, scaleAbout } from './geometry'
+import { axisSym, boundsOf, inPolygon, makeEllipse, makeLine, makeRect, scaleAbout } from './geometry'
 import { fmtBytes } from './Home'
 import { makeShape } from './shapes'
 
@@ -31,14 +31,14 @@ describe('mirroring only part of a shape', () => {
   const shape = makeLive([L, foot], 'unite')!
 
   it('mirrors the whole shape without a band', () => {
-    const out = mirrorHalf(shape, 'x', 8, 'low')!
+    const out = mirrorHalf(shape, axisSym('x', 8), 'low')!
     expect(box(out)).toEqual([2, 2, 12, 12])
   })
 
   it('leaves everything outside the band as it was', () => {
     // Mirror left onto right only for the top half: the bar's top grows a twin on the right,
     // but the foot at the bottom, which only reaches x = 12, is untouched.
-    const out = mirrorHalf(shape, 'x', 8, 'low', [2, 8])!
+    const out = mirrorHalf(shape, axisSym('x', 8), 'low', [2, 8])!
     expect(box(out)).toEqual([2, 2, 12, 12])
     const bottom = out.contours.flatMap((c) => c.nodes).filter((n) => n.y > 9)
     expect(Math.max(...bottom.map((n) => n.x))).toBeCloseTo(12)

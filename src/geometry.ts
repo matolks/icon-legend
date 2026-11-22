@@ -861,13 +861,122 @@ export function strokeD(s: Shape): string {
   return s.contours.filter((_, i) => !holes[i]).map(contourD).join('')
 }
 
-/* ---------- Mirror editing ---------- */
+/* ---------- Symmetry: mirror lines at any angle, and turning ---------- */
 
-/** 'x' mirrors left ↔ right across a vertical line; 'y' mirrors top ↕ bottom. */
+/** 'x' mirrors left ↔ right across an upright line; 'y' mirrors top ↕ bottom across a level one. */
 export type MirrorAxis = 'x' | 'y'
-export type Mirror = { axis: MirrorAxis; at: number; pairs: Map<string, string> }
 
-const flipPt = (p: Pt, axis: MirrorAxis, at: number): Pt => (axis === 'x' ? { x: 2 * at - p.x, y: p.y } : { x: p.x, y: 2 * at - p.y })
+/**
+ * A symmetry: a mirror line through (x, y), or `n` equal turns around (x, y). A line's angle is
+ * measured as on paper, counter-clockwise from level: 90 is upright (left ↔ right), 0 is level
+ * (top ↕ bottom), 45 runs up to the right and 135 up to the left.
+ */
+export type Sym = { kind: 'mirror'; x: number; y: number; angle: number } | { kind: 'turn'; x: number; y: number; n: number }
+
+/** The kind of symmetry, without where it sits. */
+export type SymMode = { kind: 'mirror'; angle: number } | { kind: 'turn'; n: number }
+
+export const symAt = (mode: SymMode, c: Pt): Sym => ({ ...mode, x: c.x, y: c.y })
+
+/** An angle folded into [0, 180): a line at 225° is the same line as at 45°. */
+export const lineAngle = (deg: number) => {
+  const a = ((Math.round(deg * 1000) / 1000) % 180 + 180) % 180
+  return a === 180 ? 0 : a
+}
+
+/** True for a line that runs straight up or straight across, where only one coordinate matters. */
+export const isAxisLine = (deg: number) => lineAngle(deg) % 90 === 0
+
+/** The axis a mirror flips along, for upright and level lines. */
+export const axisOf = (deg: number): MirrorAxis | null => (lineAngle(deg) === 90 ? 'x' : lineAngle(deg) === 0 ? 'y' : null)
+
+export const axisSym = (axis: MirrorAxis, at: number, other = 0): Sym =>
+  axis === 'x' ? { kind: 'mirror', x: at, y: other, angle: 90 } : { kind: 'mirror', x: other, y: at, angle: 0 }
+
+/**
+ * Directions for a mirror line on screen, where y runs down: `d` along the line, `n` across it
+ * towards the 'high' side (right for an upright line, bottom for a level one). Exact for the
+ * upright, level and diagonal lines, so points on the grid stay on it.
+ */
+export function lineFrame(deg: number): { d: Pt; n: Pt } {
+  const a = lineAngle(deg)
+  const h = Math.SQRT1_2
+  if (a === 0) return { d: { x: 1, y: 0 }, n: { x: 0, y: 1 } }
+  if (a === 90) return { d: { x: 0, y: -1 }, n: { x: 1, y: 0 } }
+  if (a === 45) return { d: { x: h, y: -h }, n: { x: h, y: h } }
+  if (a === 135) return { d: { x: -h, y: -h }, n: { x: h, y: -h } }
+  const t = (a * Math.PI) / 180
+  return { d: { x: Math.cos(t), y: -Math.sin(t) }, n: { x: Math.sin(t), y: Math.cos(t) } }
+}
+
+const r5 = (v: number) => Math.round(v * 100000) / 100000
+
+/** Mirror a point across a line through `c`. Exact for upright, level and diagonal lines. */
+export function reflectPt(p: Pt, c: Pt, deg: number): Pt {
+  const a = lineAngle(deg)
+  if (a === 90) return { x: 2 * c.x - p.x, y: p.y }
+  if (a === 0) return { x: p.x, y: 2 * c.y - p.y }
+  if (a === 45) return { x: c.x - (p.y - c.y), y: c.y - (p.x - c.x) }
+  if (a === 135) return { x: c.x + (p.y - c.y), y: c.y + (p.x - c.x) }
+  const { d } = lineFrame(a)
+  const vx = p.x - c.x
+  const vy = p.y - c.y
+  const k = 2 * (vx * d.x + vy * d.y)
+  return { x: r5(c.x + k * d.x - vx), y: r5(c.y + k * d.y - vy) }
+}
+
+/** Turn a point around `c`, exactly for quarter turns and rounded otherwise. */
+export function turnPt(p: Pt, c: Pt, deg: number): Pt {
+  const a = ((Math.round(deg * 1000) / 1000) % 360 + 360) % 360
+  const vx = p.x - c.x
+  const vy = p.y - c.y
+  if (a === 0) return { x: p.x, y: p.y }
+  if (a === 90) return { x: c.x - vy, y: c.y + vx }
+  if (a === 180) return { x: c.x - vx, y: c.y - vy }
+  if (a === 270) return { x: c.x + vy, y: c.y - vx }
+  const q = rotatePt(p, c, a)
+  return { x: r5(q.x), y: r5(q.y) }
+}
+
+/**
+ * Which side of a mirror line a point is on: -1 the 'low' side (left, top), 1 the 'high'
+ * side, 0 on the line.
+ */
+export function sideOf(p: Pt, s: { x: number; y: number; angle: number }): -1 | 0 | 1 {
+  const { n } = lineFrame(s.angle)
+  const v = (p.x - s.x) * n.x + (p.y - s.y) * n.y
+  return Math.abs(v) < 1e-9 ? 0 : v < 0 ? -1 : 1
+}
+
+/** The other places a symmetry sends a point to: one for a mirror, n - 1 for n turns. */
+type SymMap = { f: (p: Pt) => Pt; flips: boolean; inv: number }
+function symMaps(s: Sym): SymMap[] {
+  const c = { x: s.x, y: s.y }
+  if (s.kind === 'mirror') return [{ f: (p) => reflectPt(p, c, s.angle), flips: true, inv: 0 }]
+  const n = Math.max(2, Math.round(s.n))
+  return Array.from({ length: n - 1 }, (_, i) => ({ f: (p: Pt) => turnPt(p, c, ((i + 1) * 360) / n), flips: false, inv: n - 2 - i }))
+}
+
+/** Where a point goes when it is held to the symmetry: onto the mirror line, or onto the centre. */
+function fixPt(p: Pt, s: Sym): Pt {
+  if (s.kind === 'turn') return { x: s.x, y: s.y }
+  const q = reflectPt(p, s, s.angle)
+  return { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }
+}
+
+/**
+ * The points of some shapes matched up by a symmetry. `links` maps each point
+ * (`shape:contour:node`) to where each of the symmetry's moves takes it, or to itself for a
+ * point on the line or at the centre. Points with no match have no entry.
+ */
+export type Mirror = { sym: Sym; links: Map<string, (string | undefined)[]> }
+
+export const pointKey = (shape: string, c: number, n: number) => `${shape}:${c}:${n}`
+const splitKey = (key: string) => {
+  const i = key.lastIndexOf(':')
+  const j = key.lastIndexOf(':', i - 1)
+  return { id: key.slice(0, j), c: Number(key.slice(j + 1, i)), n: Number(key.slice(i + 1)) }
+}
 
 /** Twice the signed area: tells which way round a contour runs. */
 function turning(c: Contour): number {
@@ -880,120 +989,218 @@ function turning(c: Contour): number {
 }
 
 /**
- * Pair each point of a shape with the point mirrored across the middle of the shape, so an
- * edit to one can be copied to the other. Points that are only nearly mirrored (within `tol`)
- * still pair up, which is what lets the mirror tidy up hand-placed points. A point on the
- * line pairs with itself.
+ * Match each point of some shapes with the points the symmetry puts it on, so an edit to one
+ * can be copied to the rest. Points that only nearly match (within `tol`) still pair up, which
+ * is what lets the symmetry tidy up hand-placed points. Shapes can match each other: two eyes
+ * either side of one line.
  */
-export function mirrorPairs(s: Shape, axis: MirrorAxis, tol = 0.5, line?: number): Mirror | null {
-  const b = boundsOf([s])
-  if (!b) return null
-  const at = line ?? (axis === 'x' ? b.x + b.w / 2 : b.y + b.h / 2)
-  const pts = s.contours.flatMap((c, ci) => c.nodes.map((n, ni) => ({ key: `${ci}:${ni}`, n })))
-  const options: { a: string; b: string; d: number }[] = []
-  for (const p of pts) {
-    const f = flipPt(p.n, axis, at)
-    for (const q of pts) {
-      const d = dist(f, q.n)
-      if (d <= tol) options.push({ a: p.key, b: q.key, d })
+export function symPairs(shapes: Shape[], sym: Sym, tol = 0.5): Mirror | null {
+  const maps = symMaps(sym)
+  const pts = shapes.flatMap((s) => s.contours.flatMap((c, ci) => c.nodes.map((n, ni) => ({ key: pointKey(s.id, ci, ni), n }))))
+  const links = new Map<string, (string | undefined)[]>()
+  const slot = (k: string) => {
+    let l = links.get(k)
+    if (!l) links.set(k, (l = new Array(maps.length).fill(undefined)))
+    return l
+  }
+  maps.forEach((m, i) => {
+    const options: { a: string; b: string; d: number }[] = []
+    for (const p of pts) {
+      const f = m.f(p.n)
+      for (const q of pts) {
+        const d = dist(f, q.n)
+        if (d <= tol) options.push({ a: p.key, b: q.key, d })
+      }
     }
-  }
-  options.sort((x, y) => x.d - y.d)
-  const pairs = new Map<string, string>()
-  for (const o of options) {
-    if (pairs.has(o.a) || pairs.has(o.b)) continue
-    pairs.set(o.a, o.b)
-    pairs.set(o.b, o.a)
-  }
-  return pairs.size ? { axis, at, pairs } : null
+    options.sort((x, y) => x.d - y.d)
+    for (const o of options) {
+      if (links.get(o.a)?.[i] !== undefined || links.get(o.b)?.[m.inv] !== undefined) continue
+      slot(o.a)[i] = o.b
+      slot(o.b)[m.inv] = o.a
+    }
+  })
+  return links.size ? { sym, links } : null
 }
 
-/** The node `n` as it should look in its partner's place. */
-function mirroredNode(n: PathNode, axis: MirrorAxis, at: number, swap: boolean, keep: PathNode): PathNode {
-  const f = (p?: Pt) => (p ? flipPt(p, axis, at) : undefined)
-  const p = flipPt(n, axis, at)
-  // Mirroring reverses which way a path runs, so the handles trade places unless the
+/** Pair points across a line or around a centre within one shape. */
+export function mirrorPairs(s: Shape, sym: Sym, tol = 0.5): Mirror | null {
+  return symPairs([s], sym, tol)
+}
+
+/** Points of the shapes the symmetry can't match, so edits to them won't be copied. */
+export function unpairedPoints(shapes: Shape[], m: Mirror | null): string[] {
+  const out: string[] = []
+  for (const s of shapes)
+    s.contours.forEach((c, ci) =>
+      c.nodes.forEach((_, ni) => {
+        const k = pointKey(s.id, ci, ni)
+        const l = m?.links.get(k)
+        if (!l || l.some((x) => x === undefined)) out.push(k)
+      }),
+    )
+  return out
+}
+
+/** The node `n` moved by symmetry map `m`, to stand in for `keep`. */
+function movedNode(n: PathNode, m: SymMap, swap: boolean, keep: PathNode): PathNode {
+  const f = (p?: Pt) => (p ? m.f(p) : undefined)
+  const p = m.f(n)
+  // A mirror reverses which way a path runs, so the handles trade places unless the
   // partner's contour already runs the other way.
   return { ...keep, x: p.x, y: p.y, in: f(swap ? n.out : n.in), out: f(swap ? n.in : n.out), r: n.r }
 }
 
-/** A point on the mirror line: put it exactly on the line, with handles mirroring each other. */
-function onLine(n: PathNode, axis: MirrorAxis, at: number, lead: 'in' | 'out'): PathNode {
-  const p = axis === 'x' ? { x: at, y: n.y } : { x: n.x, y: at }
+/** A point held to the symmetry: on the mirror line with handles mirroring each other, or at the centre. */
+function heldNode(n: PathNode, s: Sym, lead: 'in' | 'out'): PathNode {
+  const p = fixPt(n, s)
   const dx = p.x - n.x
   const dy = p.y - n.y
-  const lh = n[lead] && { x: n[lead]!.x + dx, y: n[lead]!.y + dy }
+  const shift = (h?: Pt) => h && { x: h.x + dx, y: h.y + dy }
+  if (s.kind === 'turn') return { ...n, ...p, in: shift(n.in), out: shift(n.out) }
+  const lh = shift(n[lead])
   const other = lead === 'in' ? 'out' : 'in'
-  return { ...n, ...p, [lead]: lh, [other]: lh ? flipPt(lh, axis, at) : n[other] && { x: n[other]!.x + dx, y: n[other]!.y + dy } }
+  return { ...n, ...p, [lead]: lh, [other]: lh ? reflectPt(lh, s, s.angle) : shift(n[other]) }
 }
 
+/** Whether partners' handles trade places: see movedNode. */
+function swapsFor(shapes: Map<string, Shape>, a: { id: string; c: number }, b: { id: string; c: number }, flips: boolean): boolean {
+  const same = a.id === b.id && a.c === b.c
+  const ca = shapes.get(a.id)?.contours[a.c]
+  const cb = shapes.get(b.id)?.contours[b.c]
+  const sameWay = !!ca && !!cb && Math.sign(turning(ca)) === Math.sign(turning(cb))
+  return flips ? same || sameWay : !same && !sameWay
+}
+
+const samePt = (a?: Pt, b?: Pt) => (!a && !b) || (!!a && !!b && a.x === b.x && a.y === b.y)
+const sameNode = (a?: PathNode, b?: PathNode) => !!a && !!b && samePt(a, b) && samePt(a.in, b.in) && samePt(a.out, b.out) && a.r === b.r
+
 /**
- * Copy an edit across the mirror: every point that changed from `before` to `after` sets its
- * partner to match. If both points of a pair changed (both were dragged), they're left alone.
+ * Copy an edit through the symmetry: every point that changed from `before` to `after` sets
+ * the points matched with it. Points that changed themselves (dragged together) are left alone.
  */
+export function applySym(before: Shape[], after: Shape[], m: Mirror): Shape[] {
+  const was = new Map(before.map((s) => [s.id, s]))
+  const now = new Map(after.map((s) => [s.id, s]))
+  const node = (map: Map<string, Shape>, key: string) => {
+    const k = splitKey(key)
+    return map.get(k.id)?.contours[k.c]?.nodes[k.n]
+  }
+  const changed = (key: string) => !sameNode(node(was, key), node(now, key))
+  const out = new Map<string, Shape>()
+  const write = (key: string, n: PathNode) => {
+    const k = splitKey(key)
+    const s = out.get(k.id) ?? now.get(k.id)
+    if (!s) return
+    const contours = s.contours.map((c, ci) => (ci === k.c ? { ...c, nodes: c.nodes.map((x, ni) => (ni === k.n ? n : x)) } : c))
+    out.set(k.id, { ...s, contours })
+  }
+  const maps = symMaps(m.sym)
+  const written = new Set<string>()
+  for (const [key, partners] of m.links) {
+    if (!changed(key) || written.has(key)) continue
+    const n = node(now, key)
+    if (!n) continue
+    if (partners.includes(key)) {
+      const prev = node(was, key)
+      write(key, heldNode(n, m.sym, prev && !samePt(prev.in, n.in) ? 'in' : 'out'))
+      written.add(key)
+      continue
+    }
+    partners.forEach((p, i) => {
+      if (!p || changed(p) || written.has(p)) return
+      const target = node(now, p)
+      if (!target) return
+      const swap = swapsFor(now, splitKey(key), splitKey(p), maps[i].flips)
+      write(p, movedNode(n, maps[i], swap, target))
+      written.add(p)
+    })
+  }
+  return after.map((s) => out.get(s.id) ?? s)
+}
+
+/** applySym for a single shape. */
 export function applyMirror(before: Shape, after: Shape, m: Mirror): Shape {
-  const get = (s: Shape, key: string) => {
-    const [ci, ni] = key.split(':').map(Number)
-    return s.contours[ci]?.nodes[ni]
-  }
-  const same = (a?: Pt, b?: Pt) => (!a && !b) || (!!a && !!b && a.x === b.x && a.y === b.y)
-  const changed = (key: string) => {
-    const a = get(before, key)
-    const b = get(after, key)
-    return !a || !b || !same(a, b) || !same(a.in, b.in) || !same(a.out, b.out) || a.r !== b.r
-  }
-  const contours = after.contours.map((c) => ({ ...c, nodes: [...c.nodes] }))
-  for (const [key, partner] of m.pairs) {
-    if (!changed(key)) continue
-    const n = get(after, key)!
-    const [ci, ni] = key.split(':').map(Number)
-    if (partner === key) {
-      const prev = get(before, key)!
-      contours[ci].nodes[ni] = onLine(n, m.axis, m.at, !same(prev.in, n.in) ? 'in' : 'out')
-      continue
-    }
-    if (changed(partner)) continue
-    const [pc, pn] = partner.split(':').map(Number)
-    const swap = ci === pc || Math.sign(turning(after.contours[ci])) === Math.sign(turning(after.contours[pc]))
-    contours[pc].nodes[pn] = mirroredNode(n, m.axis, m.at, swap, contours[pc].nodes[pn])
-  }
-  return { ...after, contours }
+  return applySym([before], [after], m)[0]
 }
 
 /**
- * Make a shape exactly symmetric: one half (left or top for 'low') is kept and copied onto the other
- * half, and points on the middle line are put on it. Points with no partner are left as they are.
+ * Make a shape exactly symmetric, point by point. A mirror keeps one side ('low' is left or
+ * top, or the side that way for a slanted line) and copies it onto the other; turning keeps
+ * the slice at the top and copies it round. Points on the line or at the centre are put on
+ * it, and points with no partner are left as they are.
  */
-export function symmetrize(s: Shape, axis: MirrorAxis, tol = 0.5, keep: 'low' | 'high' = 'low', line?: number): Shape {
-  const m = mirrorPairs(s, axis, tol, line)
+export function symmetrize(s: Shape, sym: Sym, tol = 0.5, keep: 'low' | 'high' = 'low'): Shape {
+  const m = symPairs([s], sym, tol)
   if (!m) return s
+  const maps = symMaps(sym)
+  const shapes = new Map([[s.id, s]])
   const contours = s.contours.map((c) => ({ ...c, nodes: [...c.nodes] }))
-  const coord = (p: Pt) => (axis === 'x' ? p.x : p.y)
-  for (const [key, partner] of m.pairs) {
-    const [ci, ni] = key.split(':').map(Number)
-    const n = s.contours[ci].nodes[ni]
-    if (partner === key) {
-      contours[ci].nodes[ni] = onLine(n, axis, m.at, 'out')
+  const at = (key: string) => {
+    const k = splitKey(key)
+    return { k, n: s.contours[k.c].nodes[k.n] }
+  }
+  // Which points write to their partners: the kept side, or the top slice when turning.
+  const writes = (key: string, p: PathNode, partner: string): boolean => {
+    if (sym.kind === 'mirror') {
+      const side = sideOf(p, sym)
+      if (side === (keep === 'low' ? 1 : -1)) return false
+      return !(side === 0 && sideOf(at(partner).n, sym) === 0 && key > partner)
+    }
+    const step = 360 / Math.max(2, Math.round(sym.n))
+    const ang = (Math.atan2(p.y - sym.y, p.x - sym.x) * 180) / Math.PI + 90 // 0 at the top, clockwise
+    const off = (((ang + step / 2) % 360) + 360) % 360
+    return off < step - 1e-9
+  }
+  for (const [key, partners] of m.links) {
+    const { k, n } = at(key)
+    if (partners.includes(key)) {
+      contours[k.c].nodes[k.n] = heldNode(n, sym, 'out')
       continue
     }
-    if (keep === 'low' ? coord(n) > m.at : coord(n) < m.at) continue // the kept half writes to this side
-    const [pc, pn] = partner.split(':').map(Number)
-    if (coord(n) === m.at && coord(s.contours[pc].nodes[pn]) === m.at && key > partner) continue
-    const swap = ci === pc || Math.sign(turning(s.contours[ci])) === Math.sign(turning(s.contours[pc]))
-    contours[pc].nodes[pn] = mirroredNode(n, axis, m.at, swap, contours[pc].nodes[pn])
+    partners.forEach((p, i) => {
+      if (!p || !writes(key, n, p)) return
+      const t = splitKey(p)
+      const swap = swapsFor(shapes, k, t, maps[i].flips)
+      contours[t.c].nodes[t.n] = movedNode(n, maps[i], swap, contours[t.c].nodes[t.n])
+    })
   }
   const { gen: _g, ...rest } = s
   return { ...rest, contours }
 }
 
 /**
- * Where to put the mirror line for a shape: the middle of the canvas when the shape spans
- * it (icons are usually built around it), otherwise the middle of the shape.
+ * Where a symmetry's line or centre goes for some shapes: along each direction, the middle of
+ * the canvas when the shapes span it (icons are usually built around it), otherwise the middle
+ * of the shapes.
  */
+export function symCenter(shapes: Shape[], size: number): Pt {
+  const b = boundsOf(shapes)
+  if (!b) return { x: size / 2, y: size / 2 }
+  const pick = (lo: number, len: number) => (lo < size / 2 && lo + len > size / 2 ? size / 2 : Math.round((lo + len / 2) * 1000) / 1000)
+  return { x: pick(b.x, b.w), y: pick(b.y, b.h) }
+}
+
+/** The mirror line's position along one axis for a shape: see symCenter. */
 export function mirrorLine(s: Shape, axis: MirrorAxis, size: number): number {
-  const b = boundsOf([s])
-  if (!b) return size / 2
-  const lo = axis === 'x' ? b.x : b.y
-  const len = axis === 'x' ? b.w : b.h
-  return lo < size / 2 && lo + len > size / 2 ? size / 2 : Math.round((lo + len / 2) * 1000) / 1000
+  const c = symCenter([s], size)
+  return axis === 'x' ? c.x : c.y
+}
+
+/**
+ * Copies of shapes put where the symmetry sends them: one mirrored copy, or n - 1 turned ones.
+ */
+export function symCopies(shapes: Shape[], sym: Sym): Shape[] {
+  const c = { x: sym.x, y: sym.y }
+  if (sym.kind === 'turn') {
+    const n = Math.max(2, Math.round(sym.n))
+    return Array.from({ length: n - 1 }, (_, i) => rotateShapes(shapes, c, ((i + 1) * 360) / n)).flat()
+  }
+  const axis = axisOf(sym.angle)
+  if (axis) return flipShapes(shapes, c, axis)
+  // A mirror image turns the other way, and the slant of the line turns it on top of that.
+  return shapes.map((s) => {
+    const m = mapPoints(s, (p) => reflectPt(p, c, sym.angle))
+    const { gen: _g, ...rest } = m
+    return m.turn ? { ...rest, turn: { ...m.turn, angle: Math.round((-2 * lineAngle(sym.angle) - m.turn.angle) * 1000) / 1000 } } : rest
+  })
 }

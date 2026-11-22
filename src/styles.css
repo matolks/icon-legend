@@ -666,6 +666,29 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .lasso { stroke-dasharray: 3 2; stroke-linejoin: round; }
 .sym-grab.horiz { cursor: ns-resize; }
 .sym-edge.vert { cursor: ew-resize; }
+.sym-grab.free { fill: transparent; cursor: move; }
+.sym-centre { fill: var(--sheet); stroke: var(--magenta); stroke-width: 1.25px; vector-effect: non-scaling-stroke; pointer-events: none; }
+.mirror-knob { fill: var(--sheet); stroke: var(--magenta); stroke-width: 1.25px; vector-effect: non-scaling-stroke; cursor: move; opacity: 0.9; }
+.mirror-knob:hover { fill: var(--magenta); }
+/* A point Mirror can't match: a dashed ring, so it's clear its edits stay on one side. */
+.node-lone { fill: none; stroke: #e0561b; stroke-width: 1.25px; stroke-dasharray: 2 2; vector-effect: non-scaling-stroke; }
+
+/* ---------- Mirror: more symmetries ---------- */
+.mirror-more { position: relative; display: inline-flex; }
+.mirror-pop { position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; width: 300px; padding: 12px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--sheet); box-shadow: 0 8px 28px rgb(20 24 27 / 0.16); }
+.mirror-pop-hint { margin: 10px 0 0; font-size: 11px; color: var(--graphite); }
+.sym-picker { display: grid; gap: 8px; }
+.sym-picker-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.sym-picker-label { width: 100%; font: 500 9px/1 var(--data); letter-spacing: 0.06em; text-transform: uppercase; color: var(--graphite); }
+.sym-chip { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px; border: 1px solid var(--hairline); border-radius: 6px; background: transparent; color: var(--graphite); font: 500 11.5px/1 var(--body); }
+.sym-chip:hover { color: var(--ink); background: rgb(20 24 27 / 0.04); }
+.sym-chip.on { border-color: var(--magenta); color: var(--ink); background: var(--sheet); }
+.sym-chip.on svg { color: var(--magenta); }
+.sym-angle { display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; color: var(--graphite); }
+.sym-angle input { width: 52px; height: 26px; }
+.seg-mini.three { grid-template-columns: 1.2fr 1.2fr 0.8fr; }
+.sym-keep.one { grid-template-columns: 1fr; }
+.check.off { opacity: 0.45; }
 
 /* ---------- Home: search, tags and filters ---------- */
 .search-wrap { position: relative; display: inline-flex; align-items: center; }
@@ -762,3 +785,4 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .tag-pop-actions button { padding: 6px 9px; border-radius: 7px; font-size: 12px; }
 .tag-pop-delete { border-color: transparent; background: transparent; color: #b3261e; }
 .tag-pop-delete:hover { background: rgb(179 38 30 / 0.08); }
+.sym-keep.turn button { text-transform: none; }

@@ -1,9 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPE } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPE } from 'react'
 import {
-  applyMirror,
-  mirrorPairs,
+  applySym,
+  axisOf,
+  lineFrame,
+  symCenter,
+  symPairs,
+  unpairedPoints,
   type Mirror,
-  type MirrorAxis,
+  type Sym,
   bendSegment,
   boundsOf,
   dist,
@@ -50,7 +54,7 @@ const HANDLES: Record<string, [number, number]> = {
 }
 
 type NodeHit = { shape: string; c: number; n: number; pt: Pt }
-type Drag = { moved: boolean; start: Pt; mirrors?: Map<string, Mirror | null> } & (
+type Drag = { moved: boolean; start: Pt; mirrors?: MirrorGroup[] } & (
   | { kind: 'move'; orig: Shape[]; ids: Set<string>; box: Box | null; clearOnClick: boolean }
   | { kind: 'resize'; orig: Shape[]; ids: Set<string>; box: Box; handle: string; turned?: TurnedFrame }
   | { kind: 'marquee'; mode: PickMode; path: Pt[] }
@@ -69,16 +73,64 @@ type PickMode = 'replace' | 'add' | 'remove'
 const pickMode = (e: { shiftKey: boolean; altKey: boolean }): PickMode => (e.altKey ? 'remove' : e.shiftKey ? 'add' : 'replace')
 
 /**
- * The mirror line for Make symmetric, drawn on the canvas while that panel is open. The
- * line and the band's edges can be dragged. `preview` shades the side that will be replaced.
+ * The mirror line (or turning centre) for Make symmetric, drawn on the canvas while that panel
+ * is open. The line, the centre and the band's edges can be dragged. `preview` shades the side
+ * that will be replaced, or for turning, the slice that will be kept.
  */
 export type SymGuide = {
-  axis: MirrorAxis
-  at: number
+  sym: Sym
   band: [number, number] | null
   preview: 'low' | 'high' | null
-  setAt: (v: number) => void
+  setPoint: (p: Pt) => void
   setBand: (b: [number, number]) => void
+}
+
+/** Live Mirror's symmetry, and whether its line was only guessed from the selection. */
+export type LiveSym = { sym: Sym; guessed: boolean }
+
+/** Shapes that copy point edits to each other through one symmetry. */
+type MirrorGroup = { m: Mirror; ids: string[] }
+
+/** Cut a polygon down to one side of a line through `c` across direction `n` (side -1 or 1). */
+function clipSide(poly: Pt[], c: Pt, n: Pt, side: -1 | 1): Pt[] {
+  const f = (p: Pt) => side * ((p.x - c.x) * n.x + (p.y - c.y) * n.y)
+  const out: Pt[] = []
+  poly.forEach((a, i) => {
+    const b = poly[(i + 1) % poly.length]
+    const fa = f(a)
+    const fb = f(b)
+    if (fa >= 0) out.push(a)
+    if ((fa >= 0) !== (fb >= 0)) {
+      const t = fa / (fa - fb)
+      out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
+    }
+  })
+  return out
+}
+const ptsAttr = (ps: Pt[]) => ps.map((p) => `${p.x},${p.y}`).join(' ')
+const grow = (b: Box, k: number): Box => ({ x: b.x - k, y: b.y - k, w: b.w + 2 * k, h: b.h + 2 * k })
+const boxCorners = (b: Box): Pt[] => [{ x: b.x, y: b.y }, { x: b.x + b.w, y: b.y }, { x: b.x + b.w, y: b.y + b.h }, { x: b.x, y: b.y + b.h }]
+
+/**
+ * The stretch of the line through `c` along `d` that crosses the box, or, when it misses the
+ * box, `reach` either side of `c`. The end along +d comes second.
+ */
+function lineInBox(c: Pt, d: Pt, b: Box, reach: number): [Pt, Pt] {
+  let t0 = -Infinity
+  let t1 = Infinity
+  for (const [p, v, lo, hi] of [[c.x, d.x, b.x, b.x + b.w], [c.y, d.y, b.y, b.y + b.h]] as const) {
+    if (Math.abs(v) < 1e-12) {
+      if (p < lo || p > hi) t0 = Infinity
+      continue
+    }
+    const a = (lo - p) / v
+    const z = (hi - p) / v
+    t0 = Math.max(t0, Math.min(a, z))
+    t1 = Math.min(t1, Math.max(a, z))
+  }
+  if (!(t0 < t1)) [t0, t1] = [-reach, reach]
+  const at = (t: number) => ({ x: c.x + d.x * t, y: c.y + d.y * t })
+  return [at(t0), at(t1)]
 }
 
 export type SelectMode = 'rect' | 'lasso'
@@ -99,8 +151,10 @@ type Props = {
   inGroup: boolean
   /** Draw Material's keyline shapes as faint guides. */
   keylines: boolean
-  /** Copy point edits across the middle of the shape: 'x' left ↔ right, 'y' top ↕ bottom. */
-  mirror: MirrorAxis | null
+  /** Copy point edits through this symmetry: across a line at any angle, or round a centre. */
+  mirror: LiveSym | null
+  /** Move the shared line or centre, when it is dragged on the canvas. */
+  setSymPoint: (p: Pt) => void
   sym: SymGuide | null
   selectMode: SelectMode
   onEnterGroup: (id: string) => void
@@ -113,24 +167,50 @@ const SQUARE_PULL_PX = 6
 
 const isEnd = (nodes: PathNode[], n: number) => n === 0 || n === nodes.length - 1
 
-export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showGaps, preset, ink, inGroup, keylines, mirror, sym, selectMode, onEnterGroup, onExitGroup }: Props) {
+export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showGaps, preset, ink, inGroup, keylines, mirror, setSymPoint, sym, selectMode, onEnterGroup, onExitGroup }: Props) {
   const { size, shapes } = ed
 
   /**
-   * With Mirror on, copy what a point drag changed onto the matching points across the
-   * middle of each shape. The pairs and the middle line come from the shape as it was when
-   * the drag began, so they hold still while you drag.
+   * How live Mirror matches up the selected shapes: one line (or centre) for the whole
+   * selection, so separate shapes like two eyes mirror each other. While the line is only
+   * guessed, a shape that line can't match (fewer than half its points) uses its own middle.
+   */
+  const mirrorGroups = (all: Shape[]): MirrorGroup[] => {
+    if (!mirror) return []
+    const picked = all.filter((s) => sel.shapes.includes(s.id))
+    if (!picked.length) return []
+    // With no matches at all the line still shows, so it's clear where it is.
+    const shared = symPairs(picked, mirror.sym) ?? { sym: mirror.sym, links: new Map() }
+    const lone = new Set(unpairedPoints(picked, shared))
+    const fits = (s: Shape) => {
+      const keys = s.contours.flatMap((c, ci) => c.nodes.map((_, ni) => nodeKey(s.id, ci, ni)))
+      return keys.filter((k) => !lone.has(k)).length * 2 >= keys.length
+    }
+    const groups: MirrorGroup[] = []
+    const together = picked.filter((s) => !mirror.guessed || fits(s))
+    if (together.length) groups.push({ m: together.length === picked.length ? shared : symPairs(together, mirror.sym) ?? shared, ids: together.map((s) => s.id) })
+    for (const s of picked) {
+      if (together.includes(s)) continue
+      const own = { ...mirror.sym, ...symCenter([s], size) }
+      groups.push({ m: symPairs([s], own) ?? { sym: own, links: new Map() }, ids: [s.id] })
+    }
+    return groups
+  }
+  /**
+   * With Mirror on, copy what a point drag changed onto the matching points across the line.
+   * The pairs and the line come from the shapes as they were when the drag began, so they
+   * hold still while you drag.
    */
   const mirrored = (d: Drag & { orig: Shape[] }, next: Shape[]): Shape[] => {
     if (!mirror) return next
-    const cache = (d.mirrors ??= new Map())
-    return next.map((s) => {
-      const before = d.orig.find((o) => o.id === s.id)
-      if (!before || before === s) return s
-      if (!cache.has(s.id)) cache.set(s.id, mirrorPairs(before, mirror))
-      const m = cache.get(s.id)
-      return m ? applyMirror(before, s, m) : s
-    })
+    const groups = (d.mirrors ??= mirrorGroups(d.orig))
+    let out = next
+    for (const g of groups) {
+      const ids = new Set(g.ids)
+      const done = new Map(applySym(d.orig.filter((s) => ids.has(s.id)), out.filter((s) => ids.has(s.id)), g.m).map((s) => [s.id, s]))
+      out = out.map((s) => done.get(s.id) ?? s)
+    }
+    return out
   }
   const strokeWidth = ed.variant.strokeWidth
   const svgRef = useRef<SVGSVGElement>(null)
@@ -288,6 +368,24 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
   // handles resize along its own sides instead of slanting it.
   const turned = selected.length === 1 ? turnedFrame(selected[0]) : null
 
+  // Live Mirror's matching for the selection as it is now (or as it was when a drag began),
+  // and the points it can't match: edits to those won't be copied, so they're marked.
+  const symSig = mirror ? JSON.stringify(mirror) : ''
+  const liveGroups = useMemo(
+    () => (mirror && tool === 'node' ? mirrorGroups(shapes) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shapes, sel.shapes, symSig, tool, size],
+  )
+  const lonePoints = useMemo(() => {
+    if (!mirror || tool !== 'node') return new Set<string>()
+    const grouped = new Set(liveGroups.flatMap((g) => g.ids))
+    return new Set([
+      ...liveGroups.flatMap((g) => unpairedPoints(shapes.filter((s) => g.ids.includes(s.id)), g.m)),
+      ...unpairedPoints(selected.filter((s) => !grouped.has(s.id)), null),
+    ])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveGroups])
+
   const touch = (d: Drag) => {
     if (!d.moved) {
       d.moved = true
@@ -365,7 +463,7 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
     const p = toPt(e)
     const data = (e.target as SVGElement).dataset
 
-    if (sym && data.symline) {
+    if ((sym || mirror) && data.symline) {
       drag.current = { kind: 'symline', moved: false, start: p }
       return
     }
@@ -482,14 +580,18 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
       return
     }
 
-    if (d.kind === 'symline' && sym) {
+    if (d.kind === 'symline') {
+      const now = sym?.sym ?? mirror?.sym
+      if (!now) return
       d.moved = true
-      sym.setAt(sym.axis === 'x' ? q(p.x) : q(p.y))
+      // An upright or level line only moves across; a slanted line or a centre goes with the pointer.
+      const axis = now.kind === 'mirror' ? axisOf(now.angle) : null
+      setSymPoint(axis === 'x' ? { x: q(p.x), y: now.y } : axis === 'y' ? { x: now.x, y: q(p.y) } : { x: q(p.x), y: q(p.y) })
       return
     }
     if (d.kind === 'symband' && sym?.band) {
       d.moved = true
-      const v = sym.axis === 'x' ? q(p.y) : q(p.x)
+      const v = sym.sym.kind === 'mirror' && axisOf(sym.sym.angle) === 'x' ? q(p.y) : q(p.x)
       sym.setBand(d.edge === 0 ? [v, sym.band[1]] : [sym.band[0], v])
       return
     }
@@ -988,42 +1090,98 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
         ))}
         {sym && box && (() => {
           const pad = Math.max(1, size / 16)
-          const x = sym.axis === 'x'
-          // Along the line: the band if there is one, else the selection plus a little.
-          const [a0, a1] = sym.band ? [Math.min(...sym.band), Math.max(...sym.band)] : x ? [box.y - pad, box.y + box.h + pad] : [box.x - pad, box.x + box.w + pad]
-          const lo = (x ? box.x : box.y) - pad
-          const hi = (x ? box.x + box.w : box.y + box.h) + pad
-          const replaced = sym.preview === 'low' ? [sym.at, Math.max(hi, sym.at)] : sym.preview === 'high' ? [Math.min(lo, sym.at), sym.at] : null
-          const rect = (from: number, to: number, cls: string, key: string) =>
-            x ? <rect key={key} className={cls} x={from} y={a0} width={to - from} height={a1 - a0} /> : <rect key={key} className={cls} x={a0} y={from} width={a1 - a0} height={to - from} />
-          const seg = (at: number, b0: number, b1: number, props: Record<string, string>, cls: string) =>
-            x ? <line className={cls} x1={at} x2={at} y1={b0} y2={b1} {...props} /> : <line className={cls} y1={at} y2={at} x1={b0} x2={b1} {...props} />
-          const edge = (v: number, i: 0 | 1) =>
-            x ? <line key={`e${i}`} className="sym-edge" x1={lo} x2={hi} y1={v} y2={v} data-symband={String(i)} strokeWidth={8 * u} /> : <line key={`e${i}`} className="sym-edge vert" y1={lo} y2={hi} x1={v} x2={v} data-symband={String(i)} strokeWidth={8 * u} />
+          const g = sym.sym
+          const c = { x: g.x, y: g.y }
+          const axis = g.kind === 'mirror' ? axisOf(g.angle) : null
+          const area = grow(box, pad)
+          if (axis) {
+            const x = axis === 'x'
+            const at = x ? g.x : g.y
+            // Along the line: the band if there is one, else the selection plus a little.
+            const [a0, a1] = sym.band ? [Math.min(...sym.band), Math.max(...sym.band)] : x ? [area.y, area.y + area.h] : [area.x, area.x + area.w]
+            const lo = x ? area.x : area.y
+            const hi = x ? area.x + area.w : area.y + area.h
+            const replaced = sym.preview === 'low' ? [at, Math.max(hi, at)] : sym.preview === 'high' ? [Math.min(lo, at), at] : null
+            const rect = (from: number, to: number, cls: string, key: string) =>
+              x ? <rect key={key} className={cls} x={from} y={a0} width={to - from} height={a1 - a0} /> : <rect key={key} className={cls} x={a0} y={from} width={a1 - a0} height={to - from} />
+            const seg = (b0: number, b1: number, props: Record<string, string>, cls: string) =>
+              x ? <line className={cls} x1={at} x2={at} y1={b0} y2={b1} {...props} /> : <line className={cls} y1={at} y2={at} x1={b0} x2={b1} {...props} />
+            const edge = (v: number, i: 0 | 1) =>
+              x ? <line key={`e${i}`} className="sym-edge" x1={lo} x2={hi} y1={v} y2={v} data-symband={String(i)} strokeWidth={8 * u} /> : <line key={`e${i}`} className="sym-edge vert" y1={lo} y2={hi} x1={v} x2={v} data-symband={String(i)} strokeWidth={8 * u} />
+            return (
+              <g className="sym-guide">
+                {sym.band && rect(lo, hi, 'sym-band', 'band')}
+                {replaced && rect(replaced[0], replaced[1], 'sym-replaced', 'rep')}
+                {seg(a0, a1, {}, 'sym-axis')}
+                {/* A wide invisible line on top, so the thin one is easy to grab. */}
+                {seg(a0, a1, { 'data-symline': '1', strokeWidth: String(10 * u) }, x ? 'sym-grab' : 'sym-grab horiz')}
+                {sym.band && [edge(sym.band[0], 0), edge(sym.band[1], 1)]}
+              </g>
+            )
+          }
+          const corners = boxCorners(area)
+          const reach = Math.max(...corners.map((p) => dist(p, c))) + pad
+          if (g.kind === 'mirror') {
+            const { d, n } = lineFrame(g.angle)
+            const ends = lineInBox(c, d, area, reach)
+            const replaced = sym.preview ? clipSide(corners, c, n, sym.preview === 'low' ? 1 : -1) : null
+            return (
+              <g className="sym-guide">
+                {replaced && replaced.length > 2 && <polygon className="sym-replaced" points={ptsAttr(replaced)} />}
+                <line className="sym-axis" x1={ends[0].x} y1={ends[0].y} x2={ends[1].x} y2={ends[1].y} />
+                <line className="sym-grab free" data-symline="1" strokeWidth={10 * u} x1={ends[0].x} y1={ends[0].y} x2={ends[1].x} y2={ends[1].y} />
+              </g>
+            )
+          }
+          // Turning: the slice borders as spokes, the kept top slice shaded while pointed at.
+          const step = 360 / g.n
+          const ray = (deg: number, r: number) => ({ x: c.x + r * Math.cos((deg * Math.PI) / 180), y: c.y + r * Math.sin((deg * Math.PI) / 180) })
+          const slice = [c, ...Array.from({ length: 13 }, (_, i) => ray(-90 - step / 2 + (step * i) / 12, reach))]
           return (
             <g className="sym-guide">
-              {sym.band && rect(lo, hi, 'sym-band', 'band')}
-              {replaced && rect(replaced[0], replaced[1], 'sym-replaced', 'rep')}
-              {seg(sym.at, a0, a1, {}, 'sym-axis')}
-              {/* A wide invisible line on top, so the thin one is easy to grab. */}
-              {seg(sym.at, a0, a1, { 'data-symline': '1', strokeWidth: String(10 * u) }, x ? 'sym-grab' : 'sym-grab horiz')}
-              {sym.band && [edge(sym.band[0], 0), edge(sym.band[1], 1)]}
+              {sym.preview && <polygon className="sym-band" points={ptsAttr(slice)} />}
+              {Array.from({ length: g.n }, (_, k) => {
+                const e = ray(-90 - step / 2 + step * k, reach)
+                return <line key={k} className="sym-axis" x1={c.x} y1={c.y} x2={e.x} y2={e.y} />
+              })}
+              <circle className="sym-centre" cx={c.x} cy={c.y} r={4 * u} />
+              <circle className="sym-grab free" data-symline="1" cx={c.x} cy={c.y} r={10 * u} />
             </g>
           )
         })()}
         {mirror &&
           tool === 'node' &&
-          selected.map((s) => {
-            // While dragging, the line stays where the drag began.
-            const m = drag.current?.mirrors?.get(s.id)
-            const b = boundsOf([s])
+          (drag.current?.mirrors ?? liveGroups).map((grp, gi) => {
+            const b = boundsOf(shapes.filter((s) => grp.ids.includes(s.id)))
             if (!b) return null
-            const at = m ? m.at : mirror === 'x' ? b.x + b.w / 2 : b.y + b.h / 2
-            const pad = 1
-            return mirror === 'x' ? (
-              <line key={`mirror-${s.id}`} className="mirror-line" x1={at} x2={at} y1={b.y - pad} y2={b.y + b.h + pad} />
-            ) : (
-              <line key={`mirror-${s.id}`} className="mirror-line" y1={at} y2={at} x1={b.x - pad} x2={b.x + b.w + pad} />
+            const g = grp.m.sym
+            const c = { x: g.x, y: g.y }
+            const area = grow(b, 1)
+            if (g.kind === 'turn') {
+              const reach = Math.max(...boxCorners(area).map((p) => dist(p, c)))
+              return (
+                <g key={`mirror-${gi}`}>
+                  {Array.from({ length: g.n }, (_, k) => {
+                    const a = ((-90 + (360 * k) / g.n) * Math.PI) / 180
+                    return <line key={k} className="mirror-line" x1={c.x} y1={c.y} x2={c.x + reach * Math.cos(a)} y2={c.y + reach * Math.sin(a)} />
+                  })}
+                  <circle className="mirror-knob" data-symline="1" cx={c.x} cy={c.y} r={4.5 * u}><title>Drag to move the centre</title></circle>
+                </g>
+              )
+            }
+            const { d } = lineFrame(g.angle)
+            const ends = lineInBox(c, d, area, Math.max(area.w, area.h))
+            // A knob past the end of the line moves it, so the line itself never gets in the way of points on it.
+            const knob = { x: ends[1].x + d.x * 10 * u, y: ends[1].y + d.y * 10 * u }
+            return (
+              <g key={`mirror-${gi}`}>
+                <line className="mirror-line" x1={ends[0].x} y1={ends[0].y} x2={ends[1].x} y2={ends[1].y} />
+                {gi === 0 && (
+                  <circle className="mirror-knob" data-symline="1" cx={knob.x} cy={knob.y} r={4.5 * u}>
+                    <title>Drag to move the mirror line</title>
+                  </circle>
+                )}
+              </g>
             )
           })}
         {tool === 'node' &&
@@ -1130,6 +1288,11 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
                           </g>
                         ) : null,
                       )}
+                    {lonePoints.has(key) && !drag.current?.mirrors && (
+                      <circle className="node-lone" cx={n.x} cy={n.y} r={nodeR * 2}>
+                        <title>No match across the mirror: edits to this point aren’t copied</title>
+                      </circle>
+                    )}
                     <rect
                       data-node={key}
                       className={on ? 'node on' : 'node'}

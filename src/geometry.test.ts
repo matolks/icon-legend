@@ -2,8 +2,16 @@ import { describe, expect, it } from 'vitest'
 import {
   alignShapes,
   applyMirror,
+  applySym,
+  axisSym,
   mirrorPairs,
+  reflectPt,
+  sideOf,
+  symCopies,
+  symPairs,
   symmetrize,
+  unpairedPoints,
+  type Sym,
   cornerAngles,
   evenRadii,
   bakeContour,
@@ -375,45 +383,129 @@ describe('mirror editing', () => {
     stroke: true,
     contours: [{ closed: true, nodes: [{ x: 8, y: 2, r: 0 }, { x: 14, y: 8, r: 0 }, { x: 14, y: 14, r: 0 }, { x: 2, y: 14, r: 0 }, { x: 2, y: 8, r: 0 }] }],
   })
+  const upright = axisSym('x', 8)
+  const moved = (s: Shape, i: number, n: Partial<Shape['contours'][0]['nodes'][0]>): Shape => ({
+    ...s,
+    contours: [{ ...s.contours[0], nodes: s.contours[0].nodes.map((x, j) => (j === i ? { ...x, ...n } : x)) }],
+  })
 
   it('pairs each point with its mirror, and a middle point with itself', () => {
-    const m = mirrorPairs(house(), 'x')!
-    expect(m.at).toBe(8)
-    expect(m.pairs.get('0:1')).toBe('0:4')
-    expect(m.pairs.get('0:2')).toBe('0:3')
-    expect(m.pairs.get('0:0')).toBe('0:0')
+    const m = mirrorPairs(house(), upright)!
+    expect(m.links.get('h:0:1')).toEqual(['h:0:4'])
+    expect(m.links.get('h:0:2')).toEqual(['h:0:3'])
+    expect(m.links.get('h:0:0')).toEqual(['h:0:0'])
   })
 
   it('copies a moved point to the other side', () => {
     const before = house()
-    const m = mirrorPairs(before, 'x')!
-    const after = { ...before, contours: [{ ...before.contours[0], nodes: before.contours[0].nodes.map((n, i) => (i === 1 ? { ...n, x: 15, y: 7 } : n)) }] }
-    const out = applyMirror(before, after, m)
+    const out = applyMirror(before, moved(before, 1, { x: 15, y: 7 }), mirrorPairs(before, upright)!)
     expect(out.contours[0].nodes[4]).toMatchObject({ x: 1, y: 7 })
   })
 
   it('mirrors a curve handle onto the partner, trading in and out', () => {
     const before = house()
-    const m = mirrorPairs(before, 'x')!
-    const after = { ...before, contours: [{ ...before.contours[0], nodes: before.contours[0].nodes.map((n, i) => (i === 1 ? { ...n, out: { x: 15, y: 10 } } : n)) }] }
-    const out = applyMirror(before, after, m)
+    const out = applyMirror(before, moved(before, 1, { out: { x: 15, y: 10 } }), mirrorPairs(before, upright)!)
     expect(out.contours[0].nodes[4].in).toEqual({ x: 1, y: 10 })
   })
 
   it('keeps a middle point on the line', () => {
     const before = house()
-    const m = mirrorPairs(before, 'x')!
-    const after = { ...before, contours: [{ ...before.contours[0], nodes: before.contours[0].nodes.map((n, i) => (i === 0 ? { ...n, x: 9, y: 1 } : n)) }] }
-    expect(applyMirror(before, after, m).contours[0].nodes[0]).toMatchObject({ x: 8, y: 1 })
+    const out = applyMirror(before, moved(before, 0, { x: 9, y: 1 }), mirrorPairs(before, upright)!)
+    expect(out.contours[0].nodes[0]).toMatchObject({ x: 8, y: 1 })
   })
 
   it('evens out a nearly symmetric shape from its left half', () => {
     const s = house()
     s.contours[0].nodes[1] = { x: 14.25, y: 8.25, r: 0 } // right wall top, a little off
-    const out = symmetrize(s, 'x')
-    const b = boundsOf([s])!
-    const at = b.x + b.w / 2
-    expect(out.contours[0].nodes[1].x).toBeCloseTo(2 * at - 2)
-    expect(out.contours[0].nodes[1].y).toBe(8)
+    const out = symmetrize(s, upright)
+    expect(out.contours[0].nodes[1]).toMatchObject({ x: 14, y: 8 })
+  })
+
+  // A kite along the 45° line through (8, 8): tip and tail on the line, wings either side.
+  const kite = (): Shape => ({
+    id: 'k',
+    fill: true,
+    stroke: false,
+    contours: [{ closed: true, nodes: [{ x: 13, y: 3, r: 0 }, { x: 10, y: 10, r: 0 }, { x: 4, y: 12, r: 0 }, { x: 6, y: 6, r: 0 }] }],
+  })
+  const diagonal: Sym = { kind: 'mirror', x: 8, y: 8, angle: 45 }
+
+  it('mirrors across a 45° line exactly, staying on the grid', () => {
+    expect(reflectPt({ x: 10, y: 10 }, { x: 8, y: 8 }, 45)).toEqual({ x: 6, y: 6 })
+    expect(reflectPt({ x: 9, y: 3 }, { x: 8, y: 8 }, 135)).toEqual({ x: 3, y: 9 })
+    const m = mirrorPairs(kite(), diagonal)!
+    expect(m.links.get('k:0:1')).toEqual(['k:0:3'])
+    expect(m.links.get('k:0:0')).toEqual(['k:0:0'])
+    const out = applyMirror(kite(), moved(kite(), 1, { x: 11, y: 10 }), m)
+    expect(out.contours[0].nodes[3]).toMatchObject({ x: 6, y: 5 })
+  })
+
+  it('holds a point on a slanted line when it is dragged off it', () => {
+    const out = applyMirror(kite(), moved(kite(), 0, { x: 14, y: 3 }), mirrorPairs(kite(), diagonal)!)
+    expect(out.contours[0].nodes[0]).toMatchObject({ x: 13.5, y: 2.5 })
+  })
+
+  it('mirrors across any angle', () => {
+    const c = { x: 8, y: 8 }
+    const p = reflectPt({ x: 12, y: 8 }, c, 30)
+    expect(Math.hypot(p.x - 8, p.y - 8)).toBeCloseTo(4)
+    expect(reflectPt(p, c, 30).x).toBeCloseTo(12)
+    // At 30° the image of a point straight right of the centre is 60° up from it.
+    expect(p.x).toBeCloseTo(10)
+    expect(p.y).toBeCloseTo(8 - 2 * Math.sqrt(3))
+    expect(sideOf({ x: 0, y: 0 }, { x: 8, y: 8, angle: 45 })).toBe(-1)
+    expect(sideOf({ x: 16, y: 16 }, { x: 8, y: 8, angle: 45 })).toBe(1)
+  })
+
+  it('evens out from the top-left side of a 45° line', () => {
+    const s = kite()
+    s.contours[0].nodes[1] = { x: 10.25, y: 9.75, r: 0 }
+    const out = symmetrize(s, diagonal, 0.5, 'low')
+    expect(out.contours[0].nodes[1]).toMatchObject({ x: 10, y: 10 })
+  })
+
+  it('pairs points across two shapes, like a pair of eyes', () => {
+    const eye = (id: string, x: number): Shape => ({ id, fill: true, stroke: false, contours: [{ closed: true, nodes: [{ x, y: 6, r: 0 }, { x: x + 2, y: 6, r: 0 }, { x: x + 2, y: 8, r: 0 }, { x, y: 8, r: 0 }] }] })
+    const before = [eye('l', 3), eye('r', 11)]
+    const m = symPairs(before, upright)!
+    expect(m.links.get('l:0:0')).toEqual(['r:0:1'])
+    const after = [{ ...before[0], contours: [{ ...before[0].contours[0], nodes: before[0].contours[0].nodes.map((n, i) => (i === 0 ? { ...n, x: 2 } : n)) }] }, before[1]]
+    const out = applySym(before, after, m)
+    expect(out[1].contours[0].nodes[1]).toMatchObject({ x: 14, y: 6 })
+  })
+
+  it('lists the points that have no partner', () => {
+    const s = moved(house(), 1, { x: 15, y: 4 })
+    expect(unpairedPoints([s], mirrorPairs(s, upright))).toEqual(['h:0:1', 'h:0:4'])
+  })
+
+  // A plus: four arms around (8, 8).
+  const plus = (): Shape => ({
+    id: 'p',
+    fill: true,
+    stroke: false,
+    contours: [{ closed: true, nodes: [[7, 2], [9, 2], [9, 7], [14, 7], [14, 9], [9, 9], [9, 14], [7, 14], [7, 9], [2, 9], [2, 7], [7, 7]].map(([x, y]) => ({ x, y, r: 0 })) }],
+  })
+  const four: Sym = { kind: 'turn', x: 8, y: 8, n: 4 }
+
+  it('copies an edit to every turn of a shape', () => {
+    const m = mirrorPairs(plus(), four)!
+    const out = applyMirror(plus(), moved(plus(), 0, { x: 7, y: 1 }), m)
+    const at = (i: number) => out.contours[0].nodes[i]
+    expect(at(3)).toMatchObject({ x: 15, y: 7 }) // right arm
+    expect(at(6)).toMatchObject({ x: 9, y: 15 }) // bottom arm
+    expect(at(9)).toMatchObject({ x: 1, y: 9 }) // left arm
+  })
+
+  it('evens out every turn from the top', () => {
+    const s = plus()
+    s.contours[0].nodes[3] = { x: 14.25, y: 7.25, r: 0 }
+    expect(symmetrize(s, four).contours[0].nodes[3]).toMatchObject({ x: 14, y: 7 })
+  })
+
+  it('makes turned copies, and slanted mirrored copies', () => {
+    expect(symCopies([plus()], four)).toHaveLength(3)
+    const [c] = symCopies([kite()], { kind: 'mirror', x: 8, y: 8, angle: 135 })
+    expect(c.contours[0].nodes[0]).toMatchObject({ x: 3, y: 13 })
   })
 })

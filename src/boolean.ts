@@ -1,5 +1,5 @@
 import paper from 'paper/dist/paper-core'
-import { bakeContour, boundsOf, holesOf, sampleShape } from './geometry'
+import { axisOf, bakeContour, boundsOf, holesOf, lineFrame, sampleShape, type Sym } from './geometry'
 import { uid, type Contour, type PathNode, type Pt, type Shape, type ShapeBool } from './model'
 
 export type BooleanOp = 'unite' | 'subtract' | 'intersect' | 'exclude'
@@ -406,42 +406,96 @@ export function hollow(s: Shape, width: number): Shape | null {
   return { ...rest, contours: made.contours, fill: true, stroke: false }
 }
 
-/* ---------- Mirror a half ---------- */
+/* ---------- Mirror a half, or repeat a slice ---------- */
+
+const FAR = 10000
+
+/** Turn the boolean result back into contours, dropping slivers. */
+function contoursOf(whole: paper.PathItem): Contour[] {
+  const paths: paper.Path[] = whole instanceof paper.CompoundPath ? (whole.children as paper.Path[]) : [whole as paper.Path]
+  return paths
+    .filter((p) => Math.abs(p.area) > 0.001)
+    .map((p) => simplifyContour(pathToContour(p)))
+    .filter((c) => c.nodes.length > 1)
+}
+
+const areaOf = (p: paper.PathItem) => Math.abs((p as paper.PathItem & { area: number }).area)
 
 /**
  * Make a shape symmetric by keeping one half and mirroring it onto the other: everything on
  * the `keep` side of the line is kept, and its mirror image replaces the rest. The two sides
  * don't need matching points, so this works however far one side has been edited. Works on
  * closed (or filled) shapes; returns null for open lines, or when nothing is on the kept side.
+ * `band` (upright and level lines only) limits it to a stretch along the line.
  */
-export function mirrorHalf(s: Shape, axis: 'x' | 'y', at: number, keep: 'low' | 'high', band?: [number, number]): Shape | null {
+export function mirrorHalf(s: Shape, sym: Sym, keep: 'low' | 'high', band?: [number, number]): Shape | null {
+  if (sym.kind !== 'mirror') return null
   if (!s.fill && s.contours.some((c) => !c.closed)) return null
   setup()
-  const far = 10000
-  // `band` limits the mirror to a stretch along the line, e.g. only the top of a shape when
-  // mirroring left onto right: outside it the shape stays exactly as it is.
-  const [b0, b1] = band ? [Math.min(...band), Math.max(...band)] : [-far, far]
-  const side = (low: boolean) => {
-    const r =
-      axis === 'x'
-        ? new paper.Rectangle(low ? at - far : at, b0, far, b1 - b0)
-        : new paper.Rectangle(b0, low ? at - far : at, b1 - b0, far)
-    return new paper.Path.Rectangle({ rectangle: r, insert: false })
+  const axis = axisOf(sym.angle)
+  const { d, n } = lineFrame(sym.angle)
+  const side = (low: boolean): paper.PathItem => {
+    if (axis) {
+      // `band` limits the mirror to a stretch along the line, e.g. only the top of a shape when
+      // mirroring left onto right: outside it the shape stays exactly as it is.
+      const [b0, b1] = band ? [Math.min(...band), Math.max(...band)] : [-FAR, FAR]
+      const v = axis === 'x' ? sym.x : sym.y
+      const r =
+        axis === 'x'
+          ? new paper.Rectangle(low ? v - FAR : v, b0, FAR, b1 - b0)
+          : new paper.Rectangle(b0, low ? v - FAR : v, b1 - b0, FAR)
+      return new paper.Path.Rectangle({ rectangle: r, insert: false })
+    }
+    const k = low ? -FAR : FAR
+    const p = (a: number, b: number) => new paper.Point(sym.x + d.x * a + n.x * b, sym.y + d.y * a + n.y * b)
+    return new paper.Path({ segments: [p(-FAR, 0), p(FAR, 0), p(FAR, k), p(-FAR, k)], closed: true, insert: false })
   }
+  const useBand = !!band && !!axis
   const lowSide = keep === 'low'
   const item = toItem(s)
   const half = item.intersect(side(lowSide), { insert: false })
-  if (Math.abs((half as paper.PathItem & { area: number }).area) < 0.001) return null
+  if (areaOf(half) < 0.001) return null
   const flipped = half.clone({ insert: false }) as paper.PathItem
-  flipped.scale(axis === 'x' ? -1 : 1, axis === 'y' ? -1 : 1, axis === 'x' ? new paper.Point(at, 0) : new paper.Point(0, at))
+  // Mirror across the line: 2·d·dᵀ − 1, about the line's point.
+  const a = 2 * d.x * d.x - 1
+  const b = 2 * d.x * d.y
+  const e = 2 * d.y * d.y - 1
+  flipped.transform(new paper.Matrix(a, b, b, e, sym.x - a * sym.x - b * sym.y, sym.y - b * sym.x - e * sym.y))
   // Without a band the kept half is all that's left; with one, the rest of the shape stays too.
-  const base = band ? item.subtract(side(!lowSide), { insert: false }) : half
-  const whole = base.unite(flipped, { insert: false })
-  const paths: paper.Path[] = whole instanceof paper.CompoundPath ? (whole.children as paper.Path[]) : [whole as paper.Path]
-  const contours = paths
-    .filter((p) => Math.abs(p.area) > 0.001)
-    .map((p) => simplifyContour(pathToContour(p)))
-    .filter((c) => c.nodes.length > 1)
+  const base = useBand ? item.subtract(side(!lowSide), { insert: false }) : half
+  const contours = contoursOf(base.unite(flipped, { insert: false }))
+  if (!contours.length) return null
+  const { gen: _g, bool: _b, turn: _t, ...rest } = s
+  return { ...rest, contours }
+}
+
+/**
+ * Make a shape the same all the way round: the slice at the top (one nth of a turn, centred
+ * on straight up from the centre) is kept and turned into every other slice's place. Works on
+ * closed (or filled) shapes; returns null for open lines, or when nothing is in the top slice.
+ */
+export function repeatSlice(s: Shape, sym: Sym): Shape | null {
+  if (sym.kind !== 'turn') return null
+  if (!s.fill && s.contours.some((c) => !c.closed)) return null
+  setup()
+  const n = Math.max(2, Math.round(sym.n))
+  const step = 360 / n
+  // The slice as a fan out to far away, with enough points along its rim to stay round.
+  const rim = Math.max(2, Math.ceil(step / 15))
+  const pts = [new paper.Point(sym.x, sym.y)]
+  for (let i = 0; i <= rim; i++) {
+    const t = ((-90 - step / 2 + (step * i) / rim) * Math.PI) / 180
+    pts.push(new paper.Point(sym.x + FAR * Math.cos(t), sym.y + FAR * Math.sin(t)))
+  }
+  const slice = toItem(s).intersect(new paper.Path({ segments: pts, closed: true, insert: false }), { insert: false })
+  if (areaOf(slice) < 0.001) return null
+  let whole: paper.PathItem = slice
+  for (let k = 1; k < n; k++) {
+    const turned = slice.clone({ insert: false }) as paper.PathItem
+    turned.rotate(step * k, new paper.Point(sym.x, sym.y))
+    whole = whole.unite(turned, { insert: false })
+  }
+  const contours = contoursOf(whole)
   if (!contours.length) return null
   const { gen: _g, bool: _b, turn: _t, ...rest } = s
   return { ...rest, contours }
