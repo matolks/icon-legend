@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { databaseReady, listSaved, statusOf, type SavedIcon } from './database'
 import { isBlank, svgsFor } from './export'
-import { sizesOf, type Icon } from './model'
+import { sizesOf, tagColor, TAG_COLORS, type Icon } from './model'
 import { Glyph } from './ProofStrip'
 import type { Editor } from './store'
 
@@ -42,15 +42,6 @@ function TextPick<T extends string>({ label, value, set, options }: { label: str
   )
 }
 
-function TagGlyph() {
-  return (
-    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
-      <path d="M2 2.5h5.5L14 9l-5 5-6.5-6.5z" />
-      <circle cx="5.25" cy="5.75" r="1" fill="currentColor" stroke="none" />
-    </svg>
-  )
-}
-
 /** Every icon in the library at a glance, filterable by tag and file size. Clicking one opens it. */
 export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
   const [query, setQuery] = useState('')
@@ -63,6 +54,24 @@ export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
   const [naming, setNaming] = useState(false)
   const [draft, setDraft] = useState('')
   const nameRef = useRef<HTMLInputElement>(null)
+  // The name of the tag being handed out, as typed in the bar; renames it on Enter or leaving the field.
+  const [renaming, setRenaming] = useState('')
+  useEffect(() => setRenaming(tagging ?? ''), [tagging])
+  const colors = ed.library.tagColors
+  // The tag editor stays open while you click cards to tag them; Escape or a click anywhere else closes it.
+  useEffect(() => {
+    if (!tagging) return
+    const onClick = (e: MouseEvent) => {
+      if (!(e.target as Element).closest?.('.tag-pop, .chip-edit, .home-card')) setTagging(null)
+    }
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setTagging(null)
+    document.addEventListener('click', onClick)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('click', onClick)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [tagging])
 
   // What's in the database, so stored icons can be marked. Re-read after saves and deletes.
   const [saved, setSaved] = useState<Map<string, SavedIcon> | null>(null)
@@ -123,6 +132,14 @@ export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
     if (t) setTagging(t)
   }
 
+  const renameTagging = () => {
+    const to = renaming.trim()
+    if (!tagging || !to || to === tagging) return setRenaming(tagging ?? '')
+    ed.renameTag(tagging, to)
+    setTags((now) => [...new Set(now.map((t) => (t === tagging ? to : t)))])
+    setTagging(to)
+  }
+
   const toggleOn = (id: string, t: string) => ed.setTags([id], (now) => (now.includes(t) ? now.filter((x) => x !== t) : [...now, t]))
 
   return (
@@ -167,19 +184,77 @@ export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
                 title="Click to add or remove this tag from the filter. Alt-click shows only this tag."
                 onClick={(e) => pickTag(t, e.altKey)}
               >
-                <TagGlyph />
+                <span className="tag-dot" style={{ background: tagColor(t, colors) }} aria-hidden="true" />
                 {t} <small>{n} · {fmtBytes(b)}</small>
               </button>
               <button
                 className="chip-edit"
-                title={`Tag icons with “${t}”: click icons to add or remove it`}
-                aria-label={`Tag icons with ${t}`}
+                title={`Edit “${t}”: rename it, change its colour, or click icons to add or remove it`}
+                aria-label={`Edit tag ${t}`}
                 onClick={() => setTagging(tagging === t ? null : t)}
               >
                 <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M10.5 2.5l3 3L6 13H3v-3z" />
                 </svg>
               </button>
+              {tagging === t && (
+                <div className="tag-pop" role="dialog" aria-label={`Edit tag ${t}`}>
+                  <div className="tag-pop-row">
+                    <span className="tag-dot big" style={{ background: tagColor(t, colors) }} aria-hidden="true" />
+                    <input
+                      className="tag-rename"
+                      aria-label="Tag name"
+                      title="Rename the tag on every icon that has it"
+                      value={renaming}
+                      onChange={(e) => setRenaming(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') e.currentTarget.blur()
+                        if (e.key === 'Escape') {
+                          e.stopPropagation()
+                          setRenaming(t)
+                          requestAnimationFrame(() => (e.target as HTMLInputElement).blur())
+                        }
+                      }}
+                      onBlur={renameTagging}
+                    />
+                  </div>
+                  <div className="tag-swatches" role="radiogroup" aria-label="Tag colour">
+                    {TAG_COLORS.map((c) => (
+                      <button
+                        key={c}
+                        role="radio"
+                        aria-checked={tagColor(t, colors) === c}
+                        aria-label={`Colour ${c}`}
+                        className="tag-swatch"
+                        style={{ background: c }}
+                        onClick={() => ed.setTagColor(t, c)}
+                      />
+                    ))}
+                  </div>
+                  <p className="tag-pop-hint">
+                    <b>{n}</b> {n === 1 ? 'icon' : 'icons'}. Click icons below to add or remove this tag.
+                  </p>
+                  <div className="tag-pop-actions">
+                    <button
+                      className="tag-pop-delete"
+                      title="Take this tag off every icon"
+                      onClick={() => {
+                        ed.setTags(all.map((i) => i.id), (now) => now.filter((x) => x !== t))
+                        setTags(activeTags.filter((x) => x !== t))
+                        setTagging(null)
+                      }}
+                    >
+                      Delete
+                    </button>
+                    <button title="Add the tag to every icon shown" disabled={!icons.length} onClick={() => ed.setTags(icons.map((i) => i.id), (now) => [...now, t])}>
+                      Tag all shown
+                    </button>
+                    <button className="primary" onClick={() => setTagging(null)}>
+                      Done
+                    </button>
+                  </div>
+                </div>
+              )}
             </span>
           ))}
           {naming ? (
@@ -221,35 +296,6 @@ export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
         </div>
       </div>
 
-      {tagging && (
-        <div className="tag-bar" role="status">
-          <TagGlyph />
-          <span>
-            Click icons to add or remove <b>{tagging}</b>.
-          </span>
-          <button
-            title="Add the tag to every icon shown"
-            disabled={!icons.length}
-            onClick={() => ed.setTags(icons.map((i) => i.id), (now) => [...now, tagging])}
-          >
-            Tag all shown
-          </button>
-          <button
-            title="Take this tag off every icon"
-            onClick={() => {
-              ed.setTags(all.map((i) => i.id), (now) => now.filter((x) => x !== tagging))
-              setTags(activeTags.filter((x) => x !== tagging))
-              setTagging(null)
-            }}
-          >
-            Delete tag
-          </button>
-          <button className="primary" onClick={() => setTagging(null)}>
-            Done
-          </button>
-        </div>
-      )}
-
       <ul className="home-grid">
         {!filtered && !tagging && (
           <li>
@@ -289,11 +335,11 @@ export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
                 </span>
                 <span className="home-name">{i.name || 'Untitled'}</span>
                 {!!i.tags?.length && (
-                  <span className="home-tags">
-                    {i.tags.slice(0, 3).map((t) => (
-                      <span key={t}>{t}</span>
+                  <span className="home-dots" title={i.tags.join(', ')}>
+                    {i.tags.slice(0, 5).map((t) => (
+                      <span key={t} style={{ background: tagColor(t, colors) }} />
                     ))}
-                    {i.tags.length > 3 && <span>+{i.tags.length - 3}</span>}
+                    {i.tags.length > 5 && <small>+{i.tags.length - 5}</small>}
                   </span>
                 )}
                 <span className="home-meta">

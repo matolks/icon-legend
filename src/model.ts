@@ -35,7 +35,19 @@ export type Shape = { id: string; contours: Contour[]; fill: boolean; stroke: bo
 export type Variant = { strokeWidth: number; shapes: Shape[] | null }
 /** `tags` group icons on Home, so the library can be filtered. */
 export type Icon = { id: string; name: string; source: number; variants: Record<number, Variant>; tags?: string[] }
-export type Library = { icons: Icon[] }
+/** `tagColors` holds the colours picked for tags; a tag without one gets a steady default from {@link tagColor}. */
+export type Library = { icons: Icon[]; tagColors?: Record<string, string> }
+
+/** Colours a tag can take: distinct from each other and readable as small dots on the pale cards. */
+export const TAG_COLORS = ['#c9006a', '#e0561b', '#d39a00', '#2e7d4f', '#0f8f8a', '#2f6fd1', '#6b4fd3', '#8a5a3c', '#4f5a5f']
+
+/** A tag's colour: the one picked for it, or one chosen from its name so it stays the same. */
+export function tagColor(tag: string, picked?: Record<string, string>): string {
+  if (picked?.[tag]) return picked[tag]
+  let h = 0
+  for (const c of tag) h = (h * 31 + c.charCodeAt(0)) >>> 0
+  return TAG_COLORS[h % TAG_COLORS.length]
+}
 
 /**
  * Two masters cover every size the app draws: 16 is scaled for 9–19 pt and

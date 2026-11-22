@@ -92,7 +92,7 @@ export function useEditor() {
 
   const editIcon = useCallback(
     (fn: (i: Icon) => Icon, transient = false) => {
-      update((l) => ({ icons: l.icons.map((i) => (i.id === iconId ? fn(i) : i)) }), transient)
+      update((l) => ({ ...l, icons: l.icons.map((i) => (i.id === iconId ? fn(i) : i)) }), transient)
     },
     [update, iconId],
   )
@@ -171,7 +171,7 @@ export function useEditor() {
   const addIcon = useCallback(() => {
     const icon = newIcon(`Untitled ${libRef.current.icons.length + 1}`)
     // Newest first, so a new icon lands at the top of the list, next to the New button.
-    update((l) => ({ icons: [icon, ...l.icons] }))
+    update((l) => ({ ...l, icons: [icon, ...l.icons] }))
     setActiveId(icon.id)
     setSize(icon.source)
   }, [update])
@@ -182,7 +182,7 @@ export function useEditor() {
       const from = libRef.current.icons.find((i) => i.id === id)
       if (!from) return
       const icon: Icon = { ...structuredClone(from), id: uid(), name: `${from.name || 'Untitled'} copy` }
-      update((l) => ({ icons: [icon, ...l.icons] }))
+      update((l) => ({ ...l, icons: [icon, ...l.icons] }))
       setActiveId(icon.id)
       setSize(icon.source)
     },
@@ -191,7 +191,7 @@ export function useEditor() {
 
   /** Swap in another version of an icon (say, the one saved in the database). Undoable. */
   const replaceIcon = useCallback(
-    (icon: Icon) => update((l) => ({ icons: l.icons.map((i) => (i.id === icon.id ? icon : i)) })),
+    (icon: Icon) => update((l) => ({ ...l, icons: l.icons.map((i) => (i.id === icon.id ? icon : i)) })),
     [update],
   )
 
@@ -199,6 +199,7 @@ export function useEditor() {
   const setTags = useCallback(
     (ids: string[], fn: (tags: string[]) => string[]) =>
       update((l) => ({
+        ...l,
         icons: l.icons.map((i) => {
           if (!ids.includes(i.id)) return i
           const tags = [...new Set(fn(i.tags ?? []).map((t) => t.trim()).filter(Boolean))]
@@ -209,11 +210,36 @@ export function useEditor() {
     [update],
   )
 
+  /** Rename a tag on every icon that has it, keeping its colour. Renaming onto an existing tag merges the two. Undoable. */
+  const renameTag = useCallback(
+    (from: string, to: string) => {
+      const name = to.trim()
+      if (!name || name === from) return
+      update((l) => {
+        const colors = { ...l.tagColors }
+        if (colors[from] && !colors[name]) colors[name] = colors[from]
+        delete colors[from]
+        return {
+          ...l,
+          tagColors: colors,
+          icons: l.icons.map((i) => (i.tags?.includes(from) ? { ...i, tags: [...new Set(i.tags.map((t) => (t === from ? name : t)))] } : i)),
+        }
+      })
+    },
+    [update],
+  )
+
+  /** Pick a tag's colour, shown as a dot on each icon that has it. Undoable. */
+  const setTagColor = useCallback(
+    (tag: string, color: string) => update((l) => ({ ...l, tagColors: { ...l.tagColors, [tag]: color } })),
+    [update],
+  )
+
   const removeIcon = useCallback(
     (id: string) => {
       update((l) => {
         const icons = l.icons.filter((i) => i.id !== id)
-        return { icons: icons.length ? icons : [newIcon()] }
+        return { ...l, icons: icons.length ? icons : [newIcon()] }
       })
     },
     [update],
@@ -247,6 +273,8 @@ export function useEditor() {
     removeIcon,
     replaceIcon,
     setTags,
+    renameTag,
+    setTagColor,
   }
 }
 
