@@ -250,6 +250,8 @@ export type SymControls = {
   setBand: (b: [number, number]) => void
   setPreview: (keep: 'low' | 'high' | null) => void
   setOpen: (open: boolean) => void
+  showLine: boolean
+  setShowLine: (show: boolean) => void
 }
 
 type Props = {
@@ -917,8 +919,12 @@ export function Inspector({ ed, sel, setSel, step, say, sym, onEnterGroup }: Pro
                 onBegin={() => {}}
                 onChange={sym.setAt}
               />
-              <span className="angle-hint">{sym.guessed ? (symLine === size / 2 ? 'canvas middle' : 'shape middle') : 'set by you'} · drag it on the canvas</span>
+              <span className="angle-hint">{sym.guessed ? (symLine === size / 2 ? 'canvas middle' : 'shape middle') : 'set by you'}</span>
             </div>
+            <label className="check" title="Show the mirror line on the canvas, where it can be dragged. It also shows while you point at a mirror button.">
+              <input type="checkbox" checked={sym.showLine} onChange={(e) => sym.setShowLine(e.target.checked)} />
+              <span>Show line on canvas</span>
+            </label>
             <label className="check" title={`Mirror only a stretch of the shape, e.g. just its ${symAxis === 'x' ? 'top' : 'left side'}. Drag the band's edges on the canvas.`}>
               <input type="checkbox" checked={sym.partOnly} onChange={(e) => sym.setPartOnly(e.target.checked)} />
               <span>Only part of the shape</span>
@@ -1092,11 +1098,7 @@ export function Inspector({ ed, sel, setSel, step, say, sym, onEnterGroup }: Pro
 
           {!sel.nodes.length && <MatchPanel ed={ed} selected={selected} step={step} setSel={setSel} />}
         </>
-      ) : (
-        <section className="panel empty-sel">
-          <p className="status">Select a shape to size, turn or mirror it. Drag around several, or Shift-click, to merge or cut them. Alt-drag takes shapes out of the selection.</p>
-        </section>
-      )}
+      ) : null}
     </aside>
   )
 }

@@ -266,7 +266,6 @@ button.danger:hover:not(:disabled) { border-color: var(--ink); }
 .panel.closed .panel-head button { color: var(--graphite); }
 .panel-body { display: grid; gap: 14px; padding: 2px 14px 18px; }
 .panel-body > * { margin: 0; }
-.empty-sel { padding: 16px 14px; }
 .inspector button { border-radius: 5px; }
 
 /* Labels over controls read as one quiet line. */
@@ -550,7 +549,7 @@ input.search { width: 200px; font: 400 12px/1 var(--body); color: var(--ink); ba
 .sym-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .sym-head .tg-btn { height: 26px; font-size: 12px; }
 .sym-keep { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.sym-keep button { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 6px; font-size: 11.5px; white-space: nowrap; }
+.sym-keep button { min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 6px; font-size: 11.5px; white-space: nowrap; }
 .sym-keep svg { flex: none; }
 .sym-line { display: flex; align-items: center; gap: 8px; }
 .sym-line .num { flex: 1; }
@@ -643,7 +642,7 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .angle-row { margin: 0; }
 .angle-row button { padding: 6px 10px; font-size: 11.5px; }
 .seg-mini { display: grid; grid-template-columns: 1fr 1fr; width: 100%; padding: 2px; gap: 2px; border-radius: 7px; background: rgb(20 24 27 / 0.06); }
-.seg-mini button { display: flex; align-items: center; justify-content: center; gap: 5px; height: 28px; padding: 0 6px; border: 0; background: transparent; color: var(--graphite); font-size: 11.5px; white-space: nowrap; }
+.seg-mini button { min-width: 0; display: flex; align-items: center; justify-content: center; gap: 5px; height: 28px; padding: 0 6px; border: 0; background: transparent; color: var(--graphite); font-size: 11.5px; white-space: nowrap; }
 .seg-mini button.on { background: var(--sheet); color: var(--ink); box-shadow: 0 1px 2px rgb(20 24 27 / 0.14); }
 .seg-mini svg { flex: none; }
 .sym-keep button { text-transform: capitalize; }
@@ -656,7 +655,7 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .inspector .live-card .num { margin-top: 10px; }
 .inspector .hint { margin: 0; }
 .panel-head button { padding: 11px 14px; }
-.panel-body { gap: 12px; padding: 2px 14px 16px; }
+.panel-body { gap: 12px; padding: 2px 14px 16px; grid-template-columns: minmax(0, 1fr); }
 
 /* ---------- Canvas: the mirror line and lasso ---------- */
 .sym-axis { stroke: var(--magenta); stroke-width: 1.25px; stroke-dasharray: 6 3 1 3; vector-effect: non-scaling-stroke; pointer-events: none; }

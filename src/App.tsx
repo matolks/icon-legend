@@ -92,6 +92,16 @@ export function App() {
   const [partOnly, setPartOnly] = useState(false)
   const [symPreview, setSymPreview] = useState<'low' | 'high' | null>(null)
   const [symOpen, setSymOpen] = useState(false)
+  // The mirror line only sits on the canvas when asked for (remembered), or while a mirror button is pointed at.
+  const [showSymLine, setShowSymLineState] = useState(() => localStorage.getItem('icon-legend.symLine') === '1')
+  const setShowSymLine = (v: boolean) => {
+    setShowSymLineState(v)
+    try {
+      localStorage.setItem('icon-legend.symLine', v ? '1' : '0')
+    } catch {
+      /* storage blocked: it just won't be remembered */
+    }
+  }
   /** The icon waiting on the delete confirmation, and a counter that tells Home to re-check the database. */
   const [deleting, setDeleting] = useState<string | null>(null)
   const [dbVersion, setDbVersion] = useState(0)
@@ -229,9 +239,11 @@ export function App() {
     setBand: (v) => setBandTyped({ key: symKey, v }),
     setPreview: setSymPreview,
     setOpen: setSymOpen,
+    showLine: showSymLine,
+    setShowLine: setShowSymLine,
   }
   const symGuide: SymGuide | null =
-    symOpen && symSelected.length && !sel.nodes.length
+    symOpen && (showSymLine || symPreview) && symSelected.length && !sel.nodes.length
       ? { axis: symAxis, at: symAt, band, preview: symPreview, setAt: sym.setAt, setBand: sym.setBand }
       : null
 
