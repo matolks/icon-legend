@@ -1,15 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Canvas, EMPTY, parseKey, type Selection, type Tool } from './Canvas'
+import { Canvas, EMPTY, parseKey, type Selection, type SelectMode, type SymGuide, type Tool } from './Canvas'
 import { databaseReady, getSaved, loadSaved, saveIcons, statusOf, type SavedIcon } from './database'
 import { DeleteDialog } from './DeleteDialog'
 import { isBlank } from './export'
 import { ExportDialog } from './ExportDialog'
-import { mapPoints, removeSides, type MirrorAxis } from './geometry'
-import { connectSelection, Inspector } from './Inspector'
+import { boundsOf, mapPoints, mirrorLine, removeSides, type MirrorAxis } from './geometry'
+import { connectSelection, Inspector, type SymControls } from './Inspector'
 import { liveLabel, relive, unpack } from './boolean'
 import { scaleShapes, uid, type Shape } from './model'
-import { Guide } from './Guide'
-import { keylineBox, type Keyline, type Master } from './guideRules'
 import { Home } from './Home'
 import { ShapePicker } from './ShapePicker'
 import { PRESETS, type Preset } from './shapes'
@@ -27,21 +25,40 @@ const TOOLS: { id: Tool; key: string; label: string; glyph: ReactNode }[] = [
   { id: 'pen', key: 'P', label: 'Pen', glyph: <><path d="M12 3l5 10-5 8-5-8z" /><path d="M12 3v8" /></> },
 ]
 
-type View = 'home' | 'edit' | 'preview' | 'guide'
+type View = 'home' | 'edit' | 'preview'
 
 const VIEWS: { id: View; label: string }[] = [
   { id: 'home', label: 'Home' },
   { id: 'edit', label: 'Edit' },
   { id: 'preview', label: 'Preview' },
-  { id: 'guide', label: 'Guide' },
 ]
 
 const STEPS = [
-  { value: 1, label: '1 px' },
-  { value: 0.5, label: '½ px' },
-  { value: 0.25, label: '¼ px' },
-  { value: 0, label: 'Off' },
+  { value: 1, label: '1', title: 'Snap to whole pixels' },
+  { value: 0.5, label: '½', title: 'Snap to half pixels' },
+  { value: 0.25, label: '¼', title: 'Snap to quarter pixels' },
+  { value: 0, label: 'Off', title: 'No snapping' },
 ]
+
+/** A 16 px line icon for the header. */
+function HIcon({ d, solid }: { d: string; solid?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {solid && <path d={solid} fill="currentColor" stroke="none" />}
+      <path d={d} />
+    </svg>
+  )
+}
+
+/** An on/off button in the header's view options. */
+function Toggle({ on, set, label, title, icon }: { on: boolean; set: (v: boolean) => void; label: string; title: string; icon: ReactNode }) {
+  return (
+    <button className={on ? 'hseg-btn on' : 'hseg-btn'} aria-pressed={on} title={title} onClick={() => set(!on)}>
+      {icon}
+      <span>{label}</span>
+    </button>
+  )
+}
 
 export function App() {
   const root = useEditor()
@@ -66,6 +83,15 @@ export function App() {
   const [showGaps, setShowGaps] = useState(true)
   const [keylines, setKeylines] = useState(false)
   const [mirror, setMirror] = useState<MirrorAxis | null>(null)
+  const [selectMode, setSelectMode] = useState<SelectMode>('rect')
+  // Make symmetric: the direction, a line typed or dragged for this selection, and the band
+  // when only part of the shape is mirrored. Both reset when the selection changes.
+  const [symAxis, setSymAxis] = useState<MirrorAxis>('x')
+  const [symTyped, setSymTyped] = useState<{ key: string; v: number } | null>(null)
+  const [bandTyped, setBandTyped] = useState<{ key: string; v: [number, number] } | null>(null)
+  const [partOnly, setPartOnly] = useState(false)
+  const [symPreview, setSymPreview] = useState<'low' | 'high' | null>(null)
+  const [symOpen, setSymOpen] = useState(false)
   /** The icon waiting on the delete confirmation, and a counter that tells Home to re-check the database. */
   const [deleting, setDeleting] = useState<string | null>(null)
   const [dbVersion, setDbVersion] = useState(0)
@@ -168,16 +194,6 @@ export function App() {
     setView('edit')
   }
 
-  /** Add a guide shape, centred, to the icon being edited at its current size. */
-  const useKeyline = (k: Keyline, master: Master) => {
-    const made = scaleShapes([k.make(keylineBox(k, master))], root.size / master)[0]
-    root.editShapes((all) => [...all, made])
-    setOpenGroup(null)
-    setView('edit')
-    setTool('select')
-    setSel({ shapes: [made.id], nodes: [] })
-  }
-
   const newIcon = () => {
     ed.addIcon()
     setView('edit')
@@ -187,6 +203,37 @@ export function App() {
     setTool('select')
     setSel({ shapes: ed.shapes.filter((s) => !s.locked && !s.hidden).map((s) => s.id), nodes: [] })
   }
+
+  const symSelected = ed.shapes.filter((x) => sel.shapes.includes(x.id))
+  const symBox = boundsOf(symSelected)
+  const symKey = `${ed.icon.id}|${ed.size}|${symAxis}|${sel.shapes.join(',')}`
+  const symGuessed = symTyped?.key !== symKey
+  const symAt = !symGuessed ? symTyped!.v : symSelected.length ? mirrorLine(symSelected[0], symAxis, ed.size) : ed.size / 2
+  // Only part starts with the first half along the line: the top when mirroring left ↔ right.
+  const band: [number, number] | null = !partOnly || !symBox
+    ? null
+    : bandTyped?.key === symKey
+      ? bandTyped.v
+      : symAxis === 'x'
+        ? [symBox.y, symBox.y + symBox.h / 2]
+        : [symBox.x, symBox.x + symBox.w / 2]
+  const sym: SymControls = {
+    axis: symAxis,
+    setAxis: setSymAxis,
+    at: symAt,
+    guessed: symGuessed,
+    setAt: (v) => setSymTyped({ key: symKey, v }),
+    band,
+    partOnly,
+    setPartOnly,
+    setBand: (v) => setBandTyped({ key: symKey, v }),
+    setPreview: setSymPreview,
+    setOpen: setSymOpen,
+  }
+  const symGuide: SymGuide | null =
+    symOpen && symSelected.length && !sel.nodes.length
+      ? { axis: symAxis, at: symAt, band, preview: symPreview, setAt: sym.setAt, setBand: sym.setBand }
+      : null
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -319,6 +366,11 @@ export function App() {
         setTool('select')
         return
       }
+      if (k === 'q') {
+        setTool('select')
+        setSelectMode(selectMode === 'lasso' ? 'rect' : 'lasso')
+        return
+      }
       const found = TOOLS.find((x) => x.key.toLowerCase() === k)
       if (found) setTool(found.id)
     }
@@ -329,7 +381,13 @@ export function App() {
   return (
     <div className={view === 'edit' ? 'app' : 'app full'}>
       <header className="top">
-        <span className="brand">Icon Legend</span>
+        <span className="brand">
+          <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true">
+            <rect x="1" y="1" width="14" height="14" rx="4" fill="var(--ink)" />
+            <path d="M5 11V5h3.2a2 2 0 0 1 0 4H5" fill="none" stroke="var(--sheet)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          Icon Legend
+        </span>
         <nav className="views" aria-label="Views">
           {VIEWS.map((v) => (
             <button key={v.id} className={view === v.id ? 'view on' : 'view'} aria-current={view === v.id ? 'page' : undefined} onClick={() => setView(v.id)}>
@@ -338,79 +396,123 @@ export function App() {
           ))}
         </nav>
         {view === 'edit' && (
-          <input
-            className="name"
-            aria-label="Icon name"
-            value={ed.icon.name}
-            onFocus={ed.checkpoint}
-            onChange={(e) => ed.rename(e.target.value)}
-          />
+          <label className="name-wrap" title="Rename this icon">
+            <input
+              className="name"
+              aria-label="Icon name"
+              placeholder="Untitled"
+              spellCheck={false}
+              value={ed.icon.name}
+              size={Math.max(8, Math.min(28, (ed.icon.name || 'Untitled').length + 1))}
+              onFocus={ed.checkpoint}
+              onChange={(e) => ed.rename(e.target.value)}
+              onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && (e.target as HTMLInputElement).blur()}
+            />
+            <svg className="name-pen" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M10.5 2.5l3 3L6 13H3v-3z" />
+            </svg>
+          </label>
         )}
         {view === 'edit' && dbState && !(dbState === 'new' && isBlank(root.icon)) && (
           <span className={`db-pill ${dbState}`} role="status">
-            {dbState === 'saved' && <span title="The copy in the database matches this one">✓ In database</span>}
+            {dbState === 'saved' && (
+              <span className="db-ok" title="The copy in the database matches this one">
+                <HIcon d="M3.5 8.5l3 3 6-7" />
+                In database
+              </span>
+            )}
             {dbState === 'changed' && (
               <>
-                <span title="Edited since it was last saved to the database">Changed since saved</span>
-                <button className="primary" disabled={dbBusy} title="Replace the copy in the database with this one" onClick={saveOver}>
+                <span className="db-dot" title="Edited since it was last saved to the database">Changed</span>
+                <button className="db-save" disabled={dbBusy} title="Replace the copy in the database with this one" onClick={saveOver}>
+                  {dbBusy ? <i className="spin" aria-hidden="true" /> : <HIcon d="M8 11V4M5 6.5L8 3.5l3 3M3 12.5h10" />}
                   Save over
                 </button>
-                <button disabled={dbBusy} title="Go back to the version in the database (⌘Z undoes it)" onClick={revert}>
+                <button className="db-ghost" disabled={dbBusy} title="Go back to the version in the database (⌘Z undoes it)" onClick={revert}>
                   Revert
                 </button>
               </>
             )}
             {dbState === 'new' && (
-              <button disabled={dbBusy} title="Store this icon in the database" onClick={saveOver}>
+              <button className="db-add" disabled={dbBusy} title="Store this icon in the database" onClick={saveOver}>
+                {dbBusy ? (
+                  <i className="spin" aria-hidden="true" />
+                ) : (
+                  <HIcon d="M4.5 12.5h-.5a3 3 0 0 1-.4-6A4.5 4.5 0 0 1 12.3 6 3.2 3.2 0 0 1 12 12.5h-.5M8 13.5V8M6 10l2-2 2 2" />
+                )}
                 Add to database
               </button>
             )}
           </span>
         )}
-        <div className="spacer" role="status" aria-live="polite">{message}</div>
+        <div className="spacer" role="status" aria-live="polite">
+          {message && <span className="toast">{message}</span>}
+        </div>
         {view === 'edit' && (
           <>
-            <label className="snap" title="Gently pull a moving selection to the center of the canvas. Hold ⌘ to ignore it.">
-              <input type="checkbox" checked={centerSnap} onChange={(e) => setCenterSnap(e.target.checked)} />
-              <span>Center</span>
-            </label>
-            <label className="snap" title="Draw Material's keyline shapes: circle, square and the two rectangles that look the same size">
-              <input type="checkbox" checked={keylines} onChange={(e) => setKeylines(e.target.checked)} />
-              <span>Keylines</span>
-            </label>
-            <label className="snap" title="Show the space around a selection, to the nearest shape or the canvas edge.">
-              <input type="checkbox" checked={showGaps} onChange={(e) => setShowGaps(e.target.checked)} />
-              <span>Spacing</span>
-            </label>
-            <label className="snap" title="Edit points symmetrically: moving a point, a curve handle or a side changes its match on the other side of the shape too. Works in Edit points (A).">
-              <span>Mirror</span>
-              <select
-                value={mirror ?? ''}
-                onChange={(e) => {
-                  const v = (e.target.value || null) as MirrorAxis | null
-                  setMirror(v)
-                  if (v && tool !== 'node') setTool('node')
-                }}
-              >
-                <option value="">Off</option>
-                <option value="x" title="Left and right mirror each other">↔</option>
-                <option value="y" title="Top and bottom mirror each other">↕</option>
-              </select>
-            </label>
-            <label className="snap">
-              <span>Snap</span>
-              <select value={step} onChange={(e) => setStep(Number(e.target.value))}>
-                {STEPS.map((s) => (
-                  <option key={s.value} value={s.value}>{s.label}</option>
-                ))}
-              </select>
-            </label>
-            <button onClick={ed.undo} title="Undo (⌘Z)">Undo</button>
-            <button onClick={ed.redo} title="Redo (⇧⌘Z)">Redo</button>
+            <div className="hseg" role="group" aria-label="Guides">
+              <Toggle
+                on={centerSnap}
+                set={setCenterSnap}
+                label="Center"
+                title="Gently pull a moving selection to the center of the canvas. Hold ⌘ to ignore it."
+                icon={<HIcon d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3" solid="M8 6a2 2 0 1 1 0 4a2 2 0 1 1 0-4z" />}
+              />
+              <Toggle
+                on={keylines}
+                set={setKeylines}
+                label="Keylines"
+                title="Draw Material's keyline shapes: circle, square and the two rectangles that look the same size"
+                icon={<HIcon d="M2.5 2.5h11v11h-11zM8 3a5 5 0 1 1 0 10a5 5 0 1 1 0-10z" />}
+              />
+              <Toggle
+                on={showGaps}
+                set={setShowGaps}
+                label="Spacing"
+                title="Show the space around a selection, to the nearest shape or the canvas edge."
+                icon={<HIcon d="M2 3v10M14 3v10M4.5 8h7M6 6.5L4.5 8 6 9.5M10 6.5l1.5 1.5L10 9.5" />}
+              />
+            </div>
+            <div className="hseg" role="radiogroup" aria-label="Mirror point edits" title="Mirror: moving a point, a curve handle or a side changes its match on the other side of the shape too. Works in Edit points (A).">
+              <span className="hseg-label">Mirror</span>
+              {([null, 'x', 'y'] as const).map((m) => (
+                <button
+                  key={m ?? 'off'}
+                  role="radio"
+                  aria-checked={mirror === m}
+                  className={mirror === m ? 'hseg-btn on' : 'hseg-btn'}
+                  title={m === null ? 'Mirror off' : m === 'x' ? 'Left and right mirror each other' : 'Top and bottom mirror each other'}
+                  onClick={() => {
+                    setMirror(m)
+                    if (m && tool !== 'node') setTool('node')
+                  }}
+                >
+                  {m === null ? 'Off' : m === 'x' ? '↔' : '↕'}
+                </button>
+              ))}
+            </div>
+            <div className="hseg" role="radiogroup" aria-label="Snap to grid">
+              <span className="hseg-label">Snap</span>
+              {STEPS.map((st) => (
+                <button key={st.value} role="radio" aria-checked={step === st.value} className={step === st.value ? 'hseg-btn on' : 'hseg-btn'} title={st.title} onClick={() => setStep(st.value)}>
+                  {st.label}
+                </button>
+              ))}
+            </div>
+            <div className="hseg" role="group" aria-label="History">
+              <button className="hseg-btn icon" onClick={ed.undo} disabled={!ed.canUndo} title="Undo (⌘Z)" aria-label="Undo">
+                <HIcon d="M5.5 3.5L2.5 6.5l3 3M2.5 6.5h7a4 4 0 0 1 0 8H7" />
+              </button>
+              <button className="hseg-btn icon" onClick={ed.redo} disabled={!ed.canRedo} title="Redo (⇧⌘Z)" aria-label="Redo">
+                <HIcon d="M10.5 3.5l3 3-3 3M13.5 6.5h-7a4 4 0 0 0 0 8H9" />
+              </button>
+            </div>
           </>
         )}
-        {view === 'home' && <button onClick={newIcon}>New icon</button>}
-        <button className="primary" onClick={() => setExportOpen(true)}>Export</button>
+        <button className="export-btn" onClick={() => setExportOpen(true)}>
+          <HIcon d="M8 2.5v8M4.5 7L8 10.5 11.5 7M2.5 13.5h11" />
+          Export
+        </button>
       </header>
 
       {exportOpen && (
@@ -435,7 +537,7 @@ export function App() {
         />
       )}
 
-      {view === 'home' ? <Home ed={ed} onOpen={open} onNew={newIcon} onDelete={setDeleting} dbVersion={dbVersion} /> : view === 'preview' ? <Preview ed={ed} onOpen={open} /> : view === 'guide' ? <Guide onUse={useKeyline} editSize={root.size} /> : <>
+      {view === 'home' ? <Home ed={ed} onOpen={open} onNew={newIcon} onDelete={setDeleting} dbVersion={dbVersion} /> : view === 'preview' ? <Preview ed={ed} onOpen={open} /> : <>
         <nav className="library" aria-label="Icons" ref={libRef}>
           <div className="lib-head">
             <h2>Icons</h2>
@@ -475,6 +577,32 @@ export function App() {
               </svg>
             </button>
           ))}
+          {(tool === 'select' || tool === 'node') && (
+            <div className="pick-mode" role="radiogroup" aria-label="Drag to select with">
+              <button
+                role="radio"
+                aria-checked={selectMode === 'rect'}
+                className={selectMode === 'rect' ? 'on' : ''}
+                title="Drag a rectangle to select (Q switches). Shift-drag adds, Alt-drag takes away."
+                onClick={() => setSelectMode('rect')}
+              >
+                <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeDasharray="2 1.6" aria-hidden="true">
+                  <rect x="2.5" y="3.5" width="11" height="9" rx="1" />
+                </svg>
+              </button>
+              <button
+                role="radio"
+                aria-checked={selectMode === 'lasso'}
+                className={selectMode === 'lasso' ? 'on' : ''}
+                title="Lasso: draw round what you want to select (Q switches). Shift-drag adds, Alt-drag takes away."
+                onClick={() => setSelectMode('lasso')}
+              >
+                <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeDasharray="2 1.6" aria-hidden="true">
+                  <path d="M4 11.5C1.5 9.5 2 4 8 3.5s7 4 4 6.5-6 1-6 1" />
+                </svg>
+              </button>
+            </div>
+          )}
           {tool === 'shape' && <ShapePicker preset={preset} setPreset={setPreset} />}
         </div>
 
@@ -505,10 +633,10 @@ export function App() {
             <button className="primary" onClick={exitGroup}>Done</button>
           </div>
         )}
-          <Canvas ed={ed} tool={tool} setTool={setTool} sel={sel} setSel={setSel} step={step} centerSnap={centerSnap} showGaps={showGaps} preset={preset} ink={root.shapes} inGroup={!!group} keylines={keylines} mirror={mirror} onEnterGroup={enterGroup} onExitGroup={exitGroup} />
+          <Canvas ed={ed} tool={tool} setTool={setTool} sel={sel} setSel={setSel} step={step} centerSnap={centerSnap} showGaps={showGaps} preset={preset} ink={root.shapes} inGroup={!!group} keylines={keylines} mirror={mirror} sym={symGuide} selectMode={selectMode} onEnterGroup={enterGroup} onExitGroup={exitGroup} />
         </main>
 
-        <Inspector ed={ed} sel={sel} setSel={setSel} step={step} say={say} onSelectAll={selectAll} onEnterGroup={enterGroup} />
+        <Inspector ed={ed} sel={sel} setSel={setSel} step={step} say={say} sym={sym} onEnterGroup={enterGroup} />
         <ProofStrip ed={ed} />
       </>}
     </div>

@@ -210,7 +210,7 @@ describe('outline stroke', () => {
   })
 
   it('keeps an unfilled outline as a ring', () => {
-    const ring = outlineStroke(makeRect({ x: 2, y: 2, w: 12, h: 12 }), 2)!
+    const ring = outlineStroke({ ...makeRect({ x: 2, y: 2, w: 12, h: 12 }), fill: false, stroke: true }, 2)!
     expect(ring.contours).toHaveLength(2)
     expect(box(ring)).toEqual([1, 1, 14, 14])
   })
@@ -276,7 +276,7 @@ describe('cut line', () => {
 
 describe('merge as drawn', () => {
   const block = { ...makeRect({ x: 8, y: 8, w: 6, h: 6 }), fill: true, stroke: false }
-  const ring = makeEllipse({ x: 2, y: 2, w: 8, h: 8 }) // stroke only
+  const ring = { ...makeEllipse({ x: 2, y: 2, w: 8, h: 8 }), fill: false, stroke: true } // stroke only
   const dot = { ...makeEllipse({ x: 5, y: 5, w: 2, h: 2 }), fill: true, stroke: false } // inside the ring
 
   it('keeps a stroked circle a ring instead of filling it', () => {

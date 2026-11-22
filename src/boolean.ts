@@ -175,7 +175,23 @@ export const OP_LABEL: Record<LiveOp, string> = {
   bridge: 'Bridge',
 }
 
-function result(op: LiveOp, pieces: Shape[], line?: number): Shape | null {
+/**
+ * Cut with gap: cut each top piece out of the bottom one with `gap` of clear space round it,
+ * and keep the top pieces, so they sit in a knocked-out hole (a badge on an icon).
+ */
+function gapCut(pieces: Shape[], gap: number): Shape | null {
+  const [base, ...cutters] = pieces
+  const solid = cutters.map((p) => ({ ...p, fill: true }))
+  // Stroking a filled cutter 2 × gap wide grows it by `gap` on every side.
+  const grown = solid.map((p) => outlineStroke({ ...p, stroke: true }, gap * 2) ?? p)
+  const cut = combine([{ ...base, fill: true, stroke: false }, ...grown], 'subtract')
+  const kept = cut ? [cut, ...solid] : solid
+  const made = combine(kept.map((p) => ({ ...p, fill: true, stroke: false })), 'unite')
+  return made && { ...made, fill: true, stroke: false }
+}
+
+function result(op: LiveOp, pieces: Shape[], line?: number, gap?: number): Shape | null {
+  if (op === 'subtract' && gap) return gapCut(pieces, gap)
   if (op === 'bridge') return pieces.length === 2 ? bridge(pieces) : combine(pieces, 'unite')
   // A line cut takes away only the band each cutter's outline covers, not its whole inside.
   const cut = op === 'subtract' && line ? [pieces[0], ...pieces.slice(1).map((p) => outlineStroke({ ...p, fill: false, stroke: true }, line) ?? p)] : pieces
@@ -193,7 +209,7 @@ function result(op: LiveOp, pieces: Shape[], line?: number): Shape | null {
 const usesLine = (op: LiveOp) => op === 'subtract' || op === 'unite'
 
 /** What a combination is called: a cut-out along outlines is a "Cut line". */
-export const liveLabel = (b: ShapeBool) => (b.line ? (b.op === 'subtract' ? 'Cut line' : b.op === 'unite' ? 'Merge as drawn' : OP_LABEL[b.op]) : OP_LABEL[b.op])
+export const liveLabel = (b: ShapeBool) => (b.gap && b.op === 'subtract' ? 'Cut with gap' : b.line ? (b.op === 'subtract' ? 'Cut line' : b.op === 'unite' ? 'Merge as drawn' : OP_LABEL[b.op]) : OP_LABEL[b.op])
 
 /**
  * Unpack combinations that use the same operation into their pieces, so every shape stays
@@ -202,25 +218,34 @@ export const liveLabel = (b: ShapeBool) => (b.line ? (b.op === 'subtract' ? 'Cut
  * both out of A. A cut-out only unpacks as the base (the bottom piece), since cutting a
  * cut-out out of something is not the same.
  */
-export function unpack(pieces: Shape[], op: LiveOp, line?: number): Shape[] {
+export function unpack(pieces: Shape[], op: LiveOp, line?: number, gap?: number): Shape[] {
   if (op === 'bridge') return pieces
-  const same = (b: ShapeBool) => b.op === op && (b.line ?? 0) === (line ?? 0)
+  const same = (b: ShapeBool) => b.op === op && (b.line ?? 0) === (line ?? 0) && (b.gap ?? 0) === (gap ?? 0)
   return pieces.flatMap((p, i) => (p.bool && same(p.bool) && (op !== 'subtract' || i === 0) ? p.bool.children : [p]))
 }
 
 /** Combine shapes but keep them as pieces, so they can still be moved and the result redone. */
-export function makeLive(pieces: Shape[], op: LiveOp, line?: number): Shape | null {
-  const flat = unpack(pieces, op, line)
-  const made = result(op, flat, line)
+export function makeLive(pieces: Shape[], op: LiveOp, line?: number, gap?: number): Shape | null {
+  const flat = unpack(pieces, op, line, gap)
+  const made = result(op, flat, line, gap)
   if (!made) return null
   // An unpacked bottom combination keeps the paint it had, not its first piece's.
   const paint =
-    op === 'unite' && line
+    (op === 'unite' && line) || (op === 'subtract' && gap)
       ? { fill: true, stroke: false }
       : flat !== pieces && pieces[0].bool
         ? { fill: pieces[0].fill, stroke: pieces[0].stroke }
         : {}
-  return { ...made, ...paint, id: uid(), bool: line ? { op, children: flat, line } : { op, children: flat } }
+  return { ...made, ...paint, id: uid(), bool: boolFor(op, flat, line, gap) }
+}
+
+function boolFor(op: LiveOp, children: Shape[], line?: number, gap?: number): ShapeBool {
+  return {
+    op,
+    children,
+    ...(line && usesLine(op) ? { line } : {}),
+    ...(gap && op === 'subtract' ? { gap } : {}),
+  }
 }
 
 /**
@@ -228,14 +253,21 @@ export function makeLive(pieces: Shape[], op: LiveOp, line?: number): Shape | nu
  * left it is no longer a combination, so that piece takes its place; with none it goes.
  * A result that is empty (say the pieces no longer overlap) is kept, so moving back restores it.
  */
-export function relive(s: Shape, given: Shape[], op: LiveOp = s.bool!.op, line: number | undefined = op === s.bool!.op ? s.bool!.line : undefined): Shape[] {
-  const pieces = unpack(given, op, line)
+/** `line` and `gap` default to the shape's own while the op stays; pass 0 to drop one. */
+export function relive(
+  s: Shape,
+  given: Shape[],
+  op: LiveOp = s.bool!.op,
+  line: number | undefined = op === s.bool!.op ? s.bool!.line : undefined,
+  gap: number | undefined = op === s.bool!.op ? s.bool!.gap : undefined,
+): Shape[] {
+  const pieces = unpack(given, op, line, gap)
   if (!pieces.length) return []
   if (pieces.length === 1) return [pieces[0]]
-  const made = result(op, pieces, line)
-  const drawn = !!line && op === 'unite'
-  const paint = drawn ? { fill: true, stroke: false } : {}
-  return [{ ...s, ...paint, contours: made?.contours ?? [], bool: line && usesLine(op) ? { op, children: pieces, line } : { op, children: pieces } }]
+  const made = result(op, pieces, line, gap)
+  const solid = (!!line && op === 'unite') || (!!gap && op === 'subtract')
+  const paint = solid ? { fill: true, stroke: false } : {}
+  return [{ ...s, ...paint, contours: made?.contours ?? [], bool: boolFor(op, pieces, line, gap) }]
 }
 
 /** Drop the pieces and keep only the result: a plain path again. */
@@ -358,6 +390,22 @@ export function outlineStroke(s: Shape, width: number): Shape | null {
   return { ...rest, contours, fill: true, stroke: false }
 }
 
+/* ---------- Hollow ---------- */
+
+/**
+ * Hollow a filled shape into a ring `width` wide that follows its outline: what's left is
+ * the band just inside the edge. Holes it already has get the same ring inside them.
+ */
+export function hollow(s: Shape, width: number): Shape | null {
+  if (s.contours.some((c) => !c.closed) || width <= 0) return null
+  const band = outlineStroke({ ...s, fill: false, stroke: true }, width * 2)
+  if (!band) return null
+  const made = combine([{ ...s, fill: true, stroke: false }, band], 'intersect')
+  if (!made) return null
+  const { gen: _g, bool: _b, turn: _t, ...rest } = s
+  return { ...rest, contours: made.contours, fill: true, stroke: false }
+}
+
 /* ---------- Mirror a half ---------- */
 
 /**
@@ -366,20 +414,29 @@ export function outlineStroke(s: Shape, width: number): Shape | null {
  * don't need matching points, so this works however far one side has been edited. Works on
  * closed (or filled) shapes; returns null for open lines, or when nothing is on the kept side.
  */
-export function mirrorHalf(s: Shape, axis: 'x' | 'y', at: number, keep: 'low' | 'high'): Shape | null {
+export function mirrorHalf(s: Shape, axis: 'x' | 'y', at: number, keep: 'low' | 'high', band?: [number, number]): Shape | null {
   if (!s.fill && s.contours.some((c) => !c.closed)) return null
   setup()
   const far = 10000
+  // `band` limits the mirror to a stretch along the line, e.g. only the top of a shape when
+  // mirroring left onto right: outside it the shape stays exactly as it is.
+  const [b0, b1] = band ? [Math.min(...band), Math.max(...band)] : [-far, far]
+  const side = (low: boolean) => {
+    const r =
+      axis === 'x'
+        ? new paper.Rectangle(low ? at - far : at, b0, far, b1 - b0)
+        : new paper.Rectangle(b0, low ? at - far : at, b1 - b0, far)
+    return new paper.Path.Rectangle({ rectangle: r, insert: false })
+  }
   const lowSide = keep === 'low'
-  const box =
-    axis === 'x'
-      ? new paper.Rectangle(lowSide ? at - far : at, -far, far, 2 * far)
-      : new paper.Rectangle(-far, lowSide ? at - far : at, 2 * far, far)
-  const half = toItem(s).intersect(new paper.Path.Rectangle({ rectangle: box, insert: false }), { insert: false })
+  const item = toItem(s)
+  const half = item.intersect(side(lowSide), { insert: false })
   if (Math.abs((half as paper.PathItem & { area: number }).area) < 0.001) return null
   const flipped = half.clone({ insert: false }) as paper.PathItem
   flipped.scale(axis === 'x' ? -1 : 1, axis === 'y' ? -1 : 1, axis === 'x' ? new paper.Point(at, 0) : new paper.Point(0, at))
-  const whole = half.unite(flipped, { insert: false })
+  // Without a band the kept half is all that's left; with one, the rest of the shape stays too.
+  const base = band ? item.subtract(side(!lowSide), { insert: false }) : half
+  const whole = base.unite(flipped, { insert: false })
   const paths: paper.Path[] = whole instanceof paper.CompoundPath ? (whole.children as paper.Path[]) : [whole as paper.Path]
   const contours = paths
     .filter((p) => Math.abs(p.area) > 0.001)

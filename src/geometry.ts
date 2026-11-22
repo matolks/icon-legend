@@ -366,14 +366,47 @@ export function mapPoints(s: Shape, f: (p: Pt) => Pt): Shape {
   }
 }
 
+/**
+ * Grow or shrink a shape around `c`, keeping its proportions: corner radii, and a cut line
+ * or gap, scale with it so it looks the same, only bigger or smaller.
+ */
+export function scaleAbout(s: Shape, k: number, c: Pt): Shape {
+  const moved = mapPoints(s, (p) => ({ x: c.x + (p.x - c.x) * k, y: c.y + (p.y - c.y) * k }))
+  const radii = (x: Shape): Shape => ({
+    ...x,
+    contours: x.contours.map((cc) => ({ ...cc, nodes: cc.nodes.map((n) => ({ ...n, r: n.r * k })) })),
+    bool: x.bool && {
+      ...x.bool,
+      children: x.bool.children.map(radii),
+      ...(x.bool.line ? { line: x.bool.line * k } : {}),
+      ...(x.bool.gap ? { gap: x.bool.gap * k } : {}),
+    },
+  })
+  return radii(moved)
+}
+
 export function snapShapes(shapes: Shape[], step: number): Shape[] {
   const q = (v: number) => Math.round(v / step) * step
   return shapes.map((s) => mapPoints(s, (p) => ({ x: q(p.x), y: q(p.y) })))
 }
 
+/** Is `p` inside the polygon `poly`? Even-odd ray casting. */
+export function inPolygon(p: Pt, poly: Pt[]): boolean {
+  let inside = false
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i]
+    const b = poly[j]
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside
+  }
+  return inside
+}
+
 /* ---------- Shape factories ---------- */
 
-const shape = (contours: Contour[]): Shape => ({ id: uid(), contours, fill: false, stroke: true })
+/** Closed shapes start filled with no stroke; open lines have no inside, so they're stroked. */
+export const paintFor = (contours: Contour[]) =>
+  contours.every((c) => c.closed) ? { fill: true, stroke: false } : { fill: false, stroke: true }
+const shape = (contours: Contour[]): Shape => ({ id: uid(), contours, ...paintFor(contours) })
 
 export function makeRect(b: Box, r = 0): Shape {
   const pts = [

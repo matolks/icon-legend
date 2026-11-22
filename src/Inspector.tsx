@@ -1,10 +1,10 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { Panel } from './Panel'
-import { mirrorHalf, flatten, liveLabel, makeLive, outlineStroke, relive, type BooleanOp, type LiveOp } from './boolean'
+import { mirrorHalf, flatten, hollow, liveLabel, makeLive, outlineStroke, relive, type BooleanOp, type LiveOp } from './boolean'
 import { EMPTY, parseKey, type Selection } from './Canvas'
-import { mirrorLine, shapeD, symmetrize, type MirrorAxis } from './geometry'
-import { alignShapes, boundsOf, cornerAngles, evenRadii, flipShapes, pivotFor, pivotOf, openAt, removeSides, joinEnds, mapPoints, rotateShapes, skewShapes, snapShapes, toDiamond, type Align, type EndRef } from './geometry'
-import { sizesOf, type Shape } from './model'
+import { mirrorLine, scaleAbout, shapeD, symmetrize, type MirrorAxis } from './geometry'
+import { alignShapes, boundsOf, cornerAngles, evenRadii, flipShapes, pivotFor, pivotOf, openAt, removeSides, joinEnds, mapPoints, rotateShapes, skewShapes, toDiamond, type Align, type EndRef } from './geometry'
+import { sizesOf, uid, type Shape } from './model'
 import { regenerate, scaleTurned, SPECS, turnedFrame } from './shapes'
 import { MatchPanel } from './MatchPanel'
 import { classify } from './guideRules'
@@ -43,6 +43,12 @@ const CUT_LINE_GLYPH = <path d="M1 1H15V15H1ZM8 3.5A4.5 4.5 0 1 0 8 12.5A4.5 4.5
 
 /** A ring and a filled square kept as they look. */
 const DRAWN_GLYPH = <><circle cx="6" cy="6" r="4.25" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M8.5 8.5H15V15H8.5Z" fill="currentColor" /></>
+
+/** A small filled square sitting in a hole a little bigger than it. */
+const GAP_GLYPH = <path d="M1 1H15V15H1ZM5 5V14H14V5ZM7 7H12V12H7Z" fill="currentColor" />
+
+/** A ring: a filled square hollowed out. */
+const HOLLOW_GLYPH = <path d="M1.5 1.5H14.5V14.5H1.5ZM4 4V12H12V4Z" fill="currentColor" />
 
 const BRIDGE_GLYPH = <path d="M5 1A3.5 3.5 0 0 1 7.6 6.8L11 10H15V15H1V10H5L1.9 6.8A3.5 3.5 0 0 1 5 1Z" fill="currentColor" />
 
@@ -128,7 +134,9 @@ function Num({
   slider?: boolean
 }) {
   const started = useRef(false)
-  const [draft, setDraft] = useState<string | null>(null)
+  // What is being typed, and the value it stood for. It only shows while the value is still
+  // that one: once the selection (or anything else) changes the value, the real one shows.
+  const [draft, setDraft] = useState<{ text: string; at: number } | null>(null)
   const apply = (raw: string) => {
     const v = Number(raw)
     if (raw === '' || Number.isNaN(v)) return
@@ -143,20 +151,22 @@ function Num({
     setDraft(null)
   }
   const shown = Math.round(value * 100) / 100
+  const typing = draft && (draft.text.trim() === '' || draft.text === '-' || Math.abs(draft.at - shown) < 0.005)
   return (
     <div className={slider ? 'num num-wide' : 'num'}>
       <label>
         <span>{label}</span>
         <input
           type="number"
-          value={draft ?? shown}
+          value={typing ? draft.text : shown}
           min={min}
           max={max}
           step={step}
           onChange={(e) => {
-            setDraft(e.target.value)
+            setDraft({ text: e.target.value, at: Math.round(Number(e.target.value) * 100) / 100 })
             apply(e.target.value)
           }}
+          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
           onBlur={end}
         />
       </label>
@@ -225,38 +235,69 @@ export function connectSelection(ed: Editor, sel: Selection, setSel: (s: Selecti
   return true
 }
 
+/** Make symmetric's settings. They live in App, because the canvas draws the line too. */
+export type SymControls = {
+  axis: MirrorAxis
+  setAxis: (a: MirrorAxis) => void
+  /** Where the mirror line is: guessed for the selection, or where it was typed or dragged. */
+  at: number
+  guessed: boolean
+  setAt: (v: number) => void
+  /** Only mirror this stretch along the line; null mirrors the whole shape. */
+  band: [number, number] | null
+  partOnly: boolean
+  setPartOnly: (on: boolean) => void
+  setBand: (b: [number, number]) => void
+  setPreview: (keep: 'low' | 'high' | null) => void
+  setOpen: (open: boolean) => void
+}
+
 type Props = {
   ed: Editor
   sel: Selection
   setSel: (s: Selection) => void
   step: number
   say: (m: string) => void
-  onSelectAll: () => void
+  sym: SymControls
   onEnterGroup: (id: string) => void
 }
 
-export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGroup }: Props) {
+export function Inspector({ ed, sel, setSel, step, say, sym, onEnterGroup }: Props) {
   const { size, shapes, icon, variant } = ed
   const selected = shapes.filter((s) => sel.shapes.includes(s.id))
   const box = boundsOf(selected)
   const isSource = size === icon.source
   const follows = variant.shapes === null
 
-  // Make symmetric: which way the halves face, and where the mirror line sits. The line is
-  // guessed for the selection, and a typed-in position holds until the selection changes.
-  const [symAxis, setSymAxis] = useState<MirrorAxis>('x')
-  const [lineTyped, setLineTyped] = useState<{ key: string; v: number } | null>(null)
-  const selKey = `${symAxis}|${sel.shapes.join(',')}`
-  const guessed = selected.length ? mirrorLine(selected[0], symAxis, size) : size / 2
-  const symLine = lineTyped?.key === selKey ? lineTyped.v : guessed
-  const makeSymmetric = (keep: 'low' | 'high') =>
+  const [keepRatio, setKeepRatio] = useState(false)
+  const [scalePct, setScalePct] = useState('')
+  const [hollowW, setHollowW] = useState<number | null>(null)
+
+  // Make symmetric. With one shape the line is the one shown on the canvas; with several,
+  // each shape mirrors across its own middle unless a line was set.
+  const symAxis = sym.axis
+  const symLine = sym.at
+  const makeSymmetric = (keep: 'low' | 'high') => {
+    let partial = false
     ed.editShapes((all) =>
       all.map((x) => {
         if (!sel.shapes.includes(x.id)) return x
-        const at = selected.length === 1 ? symLine : mirrorLine(x, symAxis, size)
-        return mirrorHalf(x, symAxis, at, keep) ?? symmetrize(x, symAxis, 0.5, keep, at)
+        const at = selected.length === 1 || !sym.guessed ? symLine : mirrorLine(x, symAxis, size)
+        const halved = mirrorHalf(x, symAxis, at, keep, sym.band ?? undefined)
+        if (halved) return halved
+        if (sym.band) partial = true
+        return symmetrize(x, symAxis, 0.5, keep, at)
       }),
     )
+    if (partial) say('Only part works on closed or filled shapes, so open lines were mirrored whole.')
+  }
+  /** Add a mirrored copy of the selection across the line, leaving the original as it is. */
+  const mirrorCopy = () => {
+    const copies = flipShapes(selected, { x: symLine, y: symLine }, symAxis).map((s) => ({ ...s, id: uid() }))
+    ed.editShapes((all) => [...all, ...copies])
+    setSel({ shapes: [...sel.shapes, ...copies.map((c) => c.id)], nodes: [] })
+    say('Mirrored copy added and selected with the original: Merge joins them.')
+  }
 
   const nodeSet = new Set(sel.nodes)
   const radiusTargets = selected.flatMap((s) =>
@@ -333,7 +374,21 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
 
   const setBox = (key: 'x' | 'y' | 'w' | 'h', v: number) => {
     if (!box) return
-    if (tf && (key === 'w' || key === 'h')) {
+    const sizing = key === 'w' || key === 'h'
+    if (sizing && keepRatio) {
+      // Ratio locked: the other side follows, and the top left corner stays put.
+      const cur = shown![key]
+      if (!cur) return
+      const k = Math.max(0.01, v) / cur
+      if (tf) {
+        const mid = { x: tf.box.x + tf.box.w / 2, y: tf.box.y + tf.box.h / 2 }
+        ed.editShapes((all) => all.map((s) => (s.id === selected[0].id ? scaleTurned(s, tf, k, k, mid) : s)), true)
+      } else {
+        ed.editShapes((all) => all.map((s) => (sel.shapes.includes(s.id) ? scaleAbout(s, k, { x: box.x, y: box.y }) : s)), true)
+      }
+      return
+    }
+    if (tf && sizing) {
       const sx = key === 'w' && tf.box.w ? Math.max(0.01, v) / tf.box.w : 1
       const sy = key === 'h' && tf.box.h ? Math.max(0.01, v) / tf.box.h : 1
       const mid = { x: tf.box.x + tf.box.w / 2, y: tf.box.y + tf.box.h / 2 }
@@ -356,6 +411,17 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
 
   const setPaint = (key: 'fill' | 'stroke', on: boolean) =>
     ed.editShapes((all) => all.map((s) => (sel.shapes.includes(s.id) ? { ...s, [key]: on } : s)))
+
+  /** Grow or shrink the selection around its centre by `k`, keeping its proportions. */
+  const scaleBy = (k: number) => {
+    if (!box || !(k > 0) || k === 1) return
+    transform((sh, c) => sh.map((s) => scaleAbout(s, k, c)))
+  }
+  const applyScale = () => {
+    const v = Number(scalePct)
+    setScalePct('')
+    if (scalePct.trim() && v > 0) scaleBy(v / 100)
+  }
 
   /** Apply a transform to the selected shapes around the centre of the selection. */
   const transform = (fn: (shapes: Shape[], c: { x: number; y: number }) => Shape[]) => {
@@ -407,11 +473,14 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
   // outer edge still are, so narrow ones can close up under the stroke.
   const strokeHidesCuts = selected.some((s) => s.fill && s.stroke && s.bool?.op === 'subtract')
   /** Switch a combination's operation. `line` makes a cut-out cut along outlines that wide. */
-  const setOp = (op: LiveOp, line = 0) => {
+  const setOp = (op: LiveOp, line = 0, gap = 0) => {
     if (!live) return
     if (op === 'bridge' && live.bool!.children.length !== 2) return say('Bridge needs exactly two pieces.')
-    ed.editShapes((all) => all.flatMap((s) => (s.id === live.id ? relive(s, s.bool!.children, op, line) : [s])))
+    ed.editShapes((all) => all.flatMap((s) => (s.id === live.id ? relive(s, s.bool!.children, op, line, gap) : [s])))
   }
+  const setGap = (gap: number) =>
+    live && ed.editShapes((all) => all.flatMap((s) => (s.id === live.id ? relive(s, s.bool!.children, 'subtract', undefined, Math.max(0.05, gap)) : [s])), true)
+  const isGapCut = !!(live?.bool!.op === 'subtract' && live.bool!.gap)
   const isLineCut = !!(live?.bool!.op === 'subtract' && live.bool!.line)
   const isDrawnMerge = !!(live?.bool!.op === 'unite' && live.bool!.line)
 
@@ -428,10 +497,12 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
     return [base, ...list.filter((x) => x !== base)]
   }
 
-  const runCombine = (op: BooleanOp | 'bridge' | 'cutline' | 'drawn') => {
+  const runCombine = (op: BooleanOp | 'bridge' | 'cutline' | 'drawn' | 'gap') => {
     if (op === 'bridge' && selected.length !== 2) return say('Select exactly two shapes to bridge.')
     const made =
-      op === 'cutline'
+      op === 'gap'
+        ? makeLive(biggestFirst(selected), 'subtract', undefined, strokeW)
+        : op === 'cutline'
         ? makeLive(biggestFirst(selected), 'subtract', strokeW)
         : op === 'drawn'
           ? makeLive(selected, 'unite', strokeW)
@@ -447,6 +518,21 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
     setSel({ shapes: [made.id], nodes: [] })
   }
 
+  const hollowWidth = hollowW ?? strokeW
+  const canHollow = selected.length > 0 && selected.every((s) => s.contours.every((c) => c.closed))
+  const runHollow = () => {
+    let failed = 0
+    ed.editShapes((all) =>
+      all.map((x) => {
+        if (!sel.shapes.includes(x.id)) return x
+        const made = hollow(x, hollowWidth)
+        if (!made) failed++
+        return made ?? x
+      }),
+    )
+    if (failed) say('A shape too thin for that width was left as it was.')
+  }
+
   /** Turn `flag` on or off for these shapes. Turning it on drops them from the selection. */
   const setFlag = (flag: 'locked' | 'hidden', ids: string[], on: boolean) => {
     ed.editShapes((all) =>
@@ -458,24 +544,7 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
     )
     if (on) setSel({ shapes: sel.shapes.filter((id) => !ids.includes(id)), nodes: [] })
   }
-  /** Lock the selection: it can't be clicked, drag-selected or moved until unlocked. */
-  const lock = () => setFlag('locked', sel.shapes, true)
-  /** Hide the selection from the canvas while you work on something else. */
-  const hide = () => setFlag('hidden', sel.shapes, true)
   const hiddenCount = shapes.filter((s) => s.hidden).length
-
-  const reorder = (dir: 1 | -1) =>
-    ed.editShapes((all) => {
-      const next = [...all]
-      const order = dir === 1 ? [...next.keys()].reverse() : [...next.keys()]
-      for (const i of order) {
-        const j = i + dir
-        if (sel.shapes.includes(next[i].id) && next[j] && !sel.shapes.includes(next[j].id)) {
-          ;[next[i], next[j]] = [next[j], next[i]]
-        }
-      }
-      return next
-    })
 
   return (
     <aside className="inspector" aria-label="Properties">
@@ -523,19 +592,6 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
             </span>
           </div>
         )}
-        <div className="row">
-          <button title="Select every shape (⌘A), then drag inside the box to move them" onClick={onSelectAll} disabled={!shapes.length}>
-            Select all
-          </button>
-          <button
-            title={`Move every point onto the ${step || 0.25} px grid`}
-            // Locked shapes stay exactly where they are.
-            onClick={() => ed.editShapes((all) => all.map((s) => (s.locked || s.hidden ? s : snapShapes([s], step || 0.25)[0])))}
-            disabled={!shapes.length}
-          >
-            Snap to grid
-          </button>
-        </div>
       </Panel>
 
       {shapes.length > 0 && (
@@ -617,36 +673,52 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
               </div>
             </Panel>
           )}
-          <Panel id="shape" title={sel.nodes.length ? `${sel.nodes.length} ${sel.nodes.length === 1 ? 'point' : 'points'}` : selected.length === 1 ? 'Shape' : `${selected.length} shapes`}>
+          <Panel id="shape" title={sel.nodes.length ? `${sel.nodes.length} ${sel.nodes.length === 1 ? 'point' : 'points'}` : selected.length === 1 ? layerName(selected[0]) : `${selected.length} shapes`}>
             <div className="paint-row">
-            <Tools label="Paint">
-              <Tool title="Draw the outline" on={selected.every((s) => s.stroke)} onClick={() => setPaint('stroke', !selected.every((s) => s.stroke))}>
-                <G d="M3 3h10v10H3z" />
-                Stroke
-              </Tool>
-              <Tool title="Fill the inside" on={selected.every((s) => s.fill)} onClick={() => setPaint('fill', !selected.every((s) => s.fill))}>
-                <G d="M3 3h10v10H3z" fill />
-                Fill
-              </Tool>
-            </Tools>
-            {selected.some((s) => s.stroke) && (
-              <button
-                className="outline-btn"
-                title="Turn the stroke into real filled shape, so the shape is exactly the ink you see. Cuts then take out exactly what they cover. The stroke can't be adjusted afterwards (⌘Z undoes it)."
-                onClick={() =>
-                  ed.editShapes((all) =>
-                    all.map((x) => (sel.shapes.includes(x.id) && x.stroke ? (outlineStroke(x, ed.variant.strokeWidth) ?? x) : x)),
-                  )
-                }
-              >
-                Outline stroke
-              </button>
-            )}
+              <Tools label="Paint">
+                <Tool title="Fill the inside" on={selected.every((s) => s.fill)} onClick={() => setPaint('fill', !selected.every((s) => s.fill))}>
+                  <G d="M3 3h10v10H3z" fill />
+                  Fill
+                </Tool>
+                <Tool title="Draw the outline" on={selected.every((s) => s.stroke)} onClick={() => setPaint('stroke', !selected.every((s) => s.stroke))}>
+                  <G d="M3 3h10v10H3z" />
+                  Stroke
+                </Tool>
+              </Tools>
+              {selected.some((s) => s.stroke) && (
+                <button
+                  className="outline-btn"
+                  title="Turn the stroke into real filled shape, so the shape is exactly the ink you see. Cuts then take out exactly what they cover. The stroke can't be adjusted afterwards (⌘Z undoes it)."
+                  onClick={() =>
+                    ed.editShapes((all) =>
+                      all.map((x) => (sel.shapes.includes(x.id) && x.stroke ? (outlineStroke(x, ed.variant.strokeWidth) ?? x) : x)),
+                    )
+                  }
+                >
+                  Outline stroke
+                </button>
+              )}
             </div>
-            <div className="grid2">
-              {(['x', 'y', 'w', 'h'] as const).map((k) => (
-                <Num key={k} label={k.toUpperCase()} value={shown![k]} step={step || 0.25} onBegin={ed.checkpoint} onChange={(v) => setBox(k, v)} />
-              ))}
+            <div className="boxgrid" key={sel.shapes.join(',')}>
+              <Num label="X" value={shown!.x} step={step || 0.25} onBegin={ed.checkpoint} onChange={(v) => setBox('x', v)} />
+              <Num label="Y" value={shown!.y} step={step || 0.25} onBegin={ed.checkpoint} onChange={(v) => setBox('y', v)} />
+              <span />
+              <Num label="W" value={shown!.w} step={step || 0.25} onBegin={ed.checkpoint} onChange={(v) => setBox('w', v)} />
+              <Num label="H" value={shown!.h} step={step || 0.25} onBegin={ed.checkpoint} onChange={(v) => setBox('h', v)} />
+              <button
+                className={keepRatio ? 'ratio on' : 'ratio'}
+                aria-pressed={keepRatio}
+                title={keepRatio ? 'Width and height change together' : 'Lock the ratio so width and height change together'}
+                onClick={() => setKeepRatio(!keepRatio)}
+              >
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
+                  {keepRatio ? (
+                    <path d="M6.5 9.5l3-3M5 7.5L3.8 8.7a2.5 2.5 0 0 0 3.5 3.5L8.5 11M11 8.5l1.2-1.2a2.5 2.5 0 0 0-3.5-3.5L7.5 5" />
+                  ) : (
+                    <path d="M5 7.5L3.8 8.7a2.5 2.5 0 0 0 3.5 3.5L8.5 11M11 8.5l1.2-1.2a2.5 2.5 0 0 0-3.5-3.5L7.5 5" />
+                  )}
+                </svg>
+              </button>
             </div>
             <Num
               label="Corner radius"
@@ -709,20 +781,70 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                   onChange={(v) => setParam(q.key, Math.min(q.max, Math.max(q.min, v)))}
                 />
               ))}
-              <p className="hint">Stays adjustable through moves, resizes and rotation. Editing its points makes it a plain path.</p>
+              <p className="hint" title="Editing its points makes it a plain path.">Stays adjustable through moves, resizes and turns.</p>
             </Panel>
           )}
 
           <Panel id="transform" title="Transform">
-            <div className="tg-grid">
-              <Tools label="Rotate">
-                {([-90, -15, 15, 90] as const).map((deg) => (
-                  <Tool key={deg} title={`Rotate ${Math.abs(deg)}° ${deg < 0 ? 'left' : 'right'}`} onClick={() => transform((sh) => rotateShapes(sh, pivotFor(sh), deg))}>
-                    <G d={deg < 0 ? 'M3.5 8.5a4.5 4.5 0 1 0 1.4-3.3M3.4 2.4v3h3' : 'M12.5 8.5a4.5 4.5 0 1 1-1.4-3.3M12.6 2.4v3h-3'} />
-                    <small>{Math.abs(deg)}</small>
+            <Tools label="Rotate">
+              {([-90, -45, -15, 15, 45, 90] as const).map((deg) => (
+                <Tool key={deg} title={`Rotate ${Math.abs(deg)}° ${deg < 0 ? 'left' : 'right'}`} onClick={() => transform((sh) => rotateShapes(sh, pivotFor(sh), deg))}>
+                  <G d={deg < 0 ? 'M3.5 8.5a4.5 4.5 0 1 0 1.4-3.3M3.4 2.4v3h3' : 'M12.5 8.5a4.5 4.5 0 1 1-1.4-3.3M12.6 2.4v3h-3'} />
+                  <small>{Math.abs(deg)}</small>
+                </Tool>
+              ))}
+            </Tools>
+            {(turnedBy !== null || anyTurned) && (
+              <div className="angle-row">
+                {turnedBy !== null && (
+                  <Num
+                    label="Angle °"
+                    value={turnedBy}
+                    step={1}
+                    onBegin={ed.checkpoint}
+                    onChange={(v) => {
+                      const delta = v - turnedBy
+                      if (!delta) return
+                      ed.editShapes((all) => {
+                        const ids = new Set(sel.shapes)
+                        const mine = all.filter((s) => ids.has(s.id))
+                        const done = new Map(rotateShapes(mine, pivotFor(mine), delta).map((s) => [s.id, s]))
+                        return all.map((s) => done.get(s.id) ?? s)
+                      }, true)
+                    }}
+                  />
+                )}
+                {anyTurned && (
+                  <button title="Turn back to how it was drawn, around the same point" onClick={straighten}>
+                    Straighten
+                  </button>
+                )}
+              </div>
+            )}
+            <div className="scale-row">
+              <span className="tg-label">Scale</span>
+              <div className="tg-row">
+                {[50, 90, 110, 200].map((pct) => (
+                  <Tool key={pct} title={`Scale to ${pct}%, keeping the shape's proportions, around its centre`} onClick={() => scaleBy(pct / 100)}>
+                    <small>{pct}%</small>
                   </Tool>
                 ))}
-              </Tools>
+              </div>
+              <label className="scale-pct" title="Type a percentage and press Enter: 80 shrinks to 80%, 125 grows by a quarter">
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  placeholder="100"
+                  min={1}
+                  value={scalePct}
+                  onChange={(e) => setScalePct(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && applyScale()}
+                  onBlur={applyScale}
+                />
+                <span>%</span>
+              </label>
+            </div>
+            <div className="tg-grid">
               <Tools label="Flip">
                 <Tool title="Flip left to right" onClick={() => transform((sh, c) => flipShapes(sh, c, 'x'))}>
                   <G solid="M6.5 4L2 12h4.5z" d="M9.5 4L14 12H9.5zM8 1.5v13" />
@@ -731,96 +853,88 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                   <G solid="M4 6.5h8L12 2z" d="M4 9.5h8V14zM1.5 8h13" />
                 </Tool>
               </Tools>
-              <Tools label="Slant">
+              <Tools label="Slant · reshape">
                 <Tool title="Slant the top to the left by 15°" onClick={() => transform((sh, c) => skewShapes(sh, c, -15))}>
                   <G d="M2 4h9l3 8H5z" />
                 </Tool>
                 <Tool title="Slant the top to the right by 15°" onClick={() => transform((sh, c) => skewShapes(sh, c, 15))}>
                   <G d="M5 4h9l-3 8H2z" />
                 </Tool>
-              </Tools>
-              <Tools label="Reshape">
                 <Tool
-                  title="Move each corner to the middle of a side, so a rectangle becomes a rhombus filling the same box"
+                  title="Diamond: move each corner to the middle of a side, so a rectangle becomes a rhombus filling the same box"
                   disabled={!diamondable}
                   onClick={() => transform((sh) => sh.map((s) => toDiamond(s) ?? s))}
                 >
                   <G d="M8 1.5l6.5 6.5L8 14.5 1.5 8z" />
-                  Diamond
                 </Tool>
               </Tools>
             </div>
-            <div className="sym">
-              <div className="sym-head">
-                <span className="tg-label">Make symmetric</span>
-                <div className="tg-row">
-                  <Tool title="Mirror left and right" on={symAxis === 'x'} onClick={() => setSymAxis('x')}>
-                    <G d="M8 1.5v13" />↔
-                  </Tool>
-                  <Tool title="Mirror top and bottom" on={symAxis === 'y'} onClick={() => setSymAxis('y')}>
-                    <G d="M1.5 8h13" />↕
-                  </Tool>
-                </div>
-              </div>
-              <div className="sym-keep">
-                {(['low', 'high'] as const).map((keep) => {
-                  const from = symAxis === 'x' ? (keep === 'low' ? 'left' : 'right') : keep === 'low' ? 'top' : 'bottom'
-                  const to = symAxis === 'x' ? (keep === 'low' ? 'right' : 'left') : keep === 'low' ? 'bottom' : 'top'
-                  // The kept half solid, the half it replaces dashed.
-                  const kept = symAxis === 'x' ? (keep === 'low' ? 'M2 3h5v10H2z' : 'M9 3h5v10H9z') : keep === 'low' ? 'M3 2h10v5H3z' : 'M3 9h10v5H3z'
-                  const lost = symAxis === 'x' ? (keep === 'low' ? 'M9 3h5v10H9z' : 'M2 3h5v10H2z') : keep === 'low' ? 'M3 9h10v5H3z' : 'M3 2h10v5H3z'
-                  return (
-                    <button key={keep} title={`Keep the ${from} half and mirror it onto the ${to}, across the line below`} onClick={() => makeSymmetric(keep)}>
-                      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                        <path d={kept} fill="currentColor" />
-                        <path d={lost} fill="none" stroke="currentColor" strokeWidth="1" strokeDasharray="1.5 1.5" />
-                      </svg>
-                      Copy {from} → {to}
-                    </button>
-                  )
-                })}
-              </div>
-              <div className="sym-line">
-                <Num
-                  label={`Mirror line at ${symAxis === 'x' ? 'x' : 'y'}`}
-                  value={symLine}
-                  step={step || 0.25}
-                  onBegin={() => {}}
-                  onChange={(v) => setLineTyped({ key: selKey, v })}
-                />
-                <span className="angle-hint">{symLine === size / 2 ? 'canvas middle' : 'shape middle'}</span>
-              </div>
-            </div>
-            {turnedBy !== null && (
-              <div className="angle-row">
-                <Num
-                  label="Angle"
-                  value={turnedBy}
-                  step={1}
-                  onBegin={ed.checkpoint}
-                  onChange={(v) => {
-                    const delta = v - turnedBy
-                    if (!delta) return
-                    ed.editShapes((all) => {
-                      const ids = new Set(sel.shapes)
-                      const mine = all.filter((s) => ids.has(s.id))
-                      const done = new Map(rotateShapes(mine, pivotFor(mine), delta).map((s) => [s.id, s]))
-                      return all.map((s) => done.get(s.id) ?? s)
-                    }, true)
-                  }}
-                />
-                <span className="angle-hint">° · ↑↓ nudge 1°</span>
-              </div>
-            )}
-            {anyTurned && (
-              <div className="turned">
-                <span>{turnedBy !== null ? `Turned ${Math.round(turnedBy * 10) / 10}°` : 'Turned by different amounts'}</span>
-                <button title="Turn back to how it was drawn, around the same point" onClick={straighten}>
-                  Straighten
+            <p className="hint" title="Hold Alt while dragging for single degrees.">Drag the ○ above the selection to turn in 15° steps.</p>
+          </Panel>
+
+          <Panel id="symmetry" title="Symmetry" meta={sym.partOnly ? 'Part' : undefined} onToggle={sym.setOpen}>
+            <div className="sym-head">
+              <div className="seg-mini" role="radiogroup" aria-label="Mirror direction">
+                <button role="radio" aria-checked={symAxis === 'x'} className={symAxis === 'x' ? 'on' : ''} title="Mirror left and right" onClick={() => sym.setAxis('x')}>
+                  <G d="M8 1.5v13" solid="M2 5h4v6H2z" /> Left ↔ right
+                </button>
+                <button role="radio" aria-checked={symAxis === 'y'} className={symAxis === 'y' ? 'on' : ''} title="Mirror top and bottom" onClick={() => sym.setAxis('y')}>
+                  <G d="M1.5 8h13" solid="M5 2h6v4H5z" /> Top ↕ bottom
                 </button>
               </div>
+            </div>
+            <div className="sym-keep">
+              {(['low', 'high'] as const).map((keep) => {
+                const from = symAxis === 'x' ? (keep === 'low' ? 'left' : 'right') : keep === 'low' ? 'top' : 'bottom'
+                const to = symAxis === 'x' ? (keep === 'low' ? 'right' : 'left') : keep === 'low' ? 'bottom' : 'top'
+                // The kept half solid, the half it replaces dashed.
+                const kept = symAxis === 'x' ? (keep === 'low' ? 'M2 3h5v10H2z' : 'M9 3h5v10H9z') : keep === 'low' ? 'M3 2h10v5H3z' : 'M3 9h10v5H3z'
+                const lost = symAxis === 'x' ? (keep === 'low' ? 'M9 3h5v10H9z' : 'M2 3h5v10H2z') : keep === 'low' ? 'M3 9h10v5H3z' : 'M3 2h10v5H3z'
+                return (
+                  <button
+                    key={keep}
+                    title={`Keep the ${from} side and mirror it onto the ${to}, across the line on the canvas${sym.partOnly ? ', only inside the shaded band' : ''}`}
+                    onClick={() => makeSymmetric(keep)}
+                    onPointerEnter={() => sym.setPreview(keep)}
+                    onPointerLeave={() => sym.setPreview(null)}
+                    onFocus={() => sym.setPreview(keep)}
+                    onBlur={() => sym.setPreview(null)}
+                  >
+                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                      <path d={kept} fill="currentColor" />
+                      <path d={lost} fill="none" stroke="currentColor" strokeWidth="1" strokeDasharray="1.5 1.5" />
+                    </svg>
+                    {from} → {to}
+                  </button>
+                )
+              })}
+            </div>
+            <div className="sym-line">
+              <Num
+                label={`Line at ${symAxis}`}
+                value={symLine}
+                step={step || 0.25}
+                onBegin={() => {}}
+                onChange={sym.setAt}
+              />
+              <span className="angle-hint">{sym.guessed ? (symLine === size / 2 ? 'canvas middle' : 'shape middle') : 'set by you'} · drag it on the canvas</span>
+            </div>
+            <label className="check" title={`Mirror only a stretch of the shape, e.g. just its ${symAxis === 'x' ? 'top' : 'left side'}. Drag the band's edges on the canvas.`}>
+              <input type="checkbox" checked={sym.partOnly} onChange={(e) => sym.setPartOnly(e.target.checked)} />
+              <span>Only part of the shape</span>
+            </label>
+            {sym.partOnly && sym.band && (
+              <div className="grid2">
+                <Num label={`From ${symAxis === 'x' ? 'y' : 'x'}`} value={sym.band[0]} step={step || 0.25} onBegin={() => {}} onChange={(v) => sym.setBand([v, sym.band![1]])} />
+                <Num label={`To ${symAxis === 'x' ? 'y' : 'x'}`} value={sym.band[1]} step={step || 0.25} onBegin={() => {}} onChange={(v) => sym.setBand([sym.band![0], v])} />
+              </div>
             )}
-            <p className="hint">Drag the ○ above the selection to turn in 15° steps, or hold Alt for single degrees.</p>
+            <div className="row">
+              <button title="Add a mirrored copy across the line and leave the original as it is. Then Merge, or Cut out with it." onClick={mirrorCopy}>
+                <G d="M8 1.5v13" solid="M2 5h4v6H2z" />
+                Mirrored copy
+              </button>
+            </div>
           </Panel>
 
           <Panel id="combine" title="Combine" meta={live ? 'Live' : undefined}>
@@ -828,11 +942,14 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
               <div className="live-card">
                 <div className="live-head">
                   <svg viewBox="0 0 16 16" width="16" height="16" fillRule="evenodd" aria-hidden="true">
-                    {isDrawnMerge ? DRAWN_GLYPH : (COMBINE_OPS.find((o) => o.op === live.bool!.op)?.glyph ?? BRIDGE_GLYPH)}
+                    {isGapCut ? GAP_GLYPH : isDrawnMerge ? DRAWN_GLYPH : (COMBINE_OPS.find((o) => o.op === live.bool!.op)?.glyph ?? BRIDGE_GLYPH)}
                   </svg>
                   <b>{liveLabel(live.bool!)}</b>
                   <span className="live-chip">live · {live.bool!.children.length} pieces</span>
                 </div>
+                {isGapCut && (
+                  <Num label="Gap" slider value={live.bool!.gap!} min={0.25} max={Math.max(3, size / 8)} step={0.25} onBegin={ed.checkpoint} onChange={setGap} />
+                )}
                 <div className="live-actions">
                   <button className="primary" title="Move or reshape the pieces (or double-click the shape)" onClick={() => onEnterGroup(live.id)}>
                     Edit pieces
@@ -863,7 +980,7 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                 <span className="tg-label">Change this one to</span>
                 <div className="tg-row">
                   {COMBINE_OPS.map(({ op, label, glyph }) => (
-                    <Tool key={op} title={label} on={live.bool!.op === op && !(op === 'subtract' && isLineCut) && !(op === 'unite' && isDrawnMerge)} onClick={() => setOp(op)}>
+                    <Tool key={op} title={label} on={live.bool!.op === op && !(op === 'subtract' && (isLineCut || isGapCut)) && !(op === 'unite' && isDrawnMerge)} onClick={() => setOp(op)}>
                       <svg viewBox="0 0 16 16" width="16" height="16" fillRule="evenodd" aria-hidden="true">{glyph}</svg>
                     </Tool>
                   ))}
@@ -872,6 +989,9 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                   </Tool>
                   <Tool title="Cut line" on={isLineCut} disabled={live.bool!.children.length < 2} onClick={() => setOp('subtract', strokeW)}>
                     <svg viewBox="0 0 16 16" width="16" height="16" fillRule="evenodd" aria-hidden="true">{CUT_LINE_GLYPH}</svg>
+                  </Tool>
+                  <Tool title="Cut with gap" on={isGapCut} disabled={live.bool!.children.length < 2} onClick={() => setOp('subtract', 0, strokeW)}>
+                    <svg viewBox="0 0 16 16" width="16" height="16" fillRule="evenodd" aria-hidden="true">{GAP_GLYPH}</svg>
                   </Tool>
                   <Tool title="Bridge" on={live.bool!.op === 'bridge'} disabled={live.bool!.children.length !== 2} onClick={() => setOp('bridge')}>
                     <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">{BRIDGE_GLYPH}</svg>
@@ -889,12 +1009,12 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                 </button>
               ))}
               <button
-                title="Merge exactly what you see: strokes become solid ink first, so outlines stay outlines and shapes inside them stay visible. The result is filled, with no stroke."
-                disabled={selected.length < 2}
-                onClick={() => runCombine('drawn')}
+                title="Cut the top shape out of the bottom one with a gap of clear space round it, and keep the top shape in the hole: a badge or knockout. The gap starts at one stroke width and can be changed."
+                disabled={!canCombine}
+                onClick={() => runCombine('gap')}
               >
-                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">{DRAWN_GLYPH}</svg>
-                Merge as drawn
+                <svg viewBox="0 0 16 16" width="16" height="16" fillRule="evenodd" aria-hidden="true">{GAP_GLYPH}</svg>
+                Cut with gap
               </button>
               <button
                 title="Cut along the top shapes' outlines, one stroke wide, instead of their whole area: a circle outline cuts a ring, not a hole"
@@ -905,6 +1025,14 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                 Cut line
               </button>
               <button
+                title="Merge exactly what you see: strokes become solid ink first, so outlines stay outlines and shapes inside them stay visible. The result is filled, with no stroke."
+                disabled={selected.length < 2}
+                onClick={() => runCombine('drawn')}
+              >
+                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">{DRAWN_GLYPH}</svg>
+                Merge as drawn
+              </button>
+              <button
                 title="Join two shapes with straight sides, like a neck between a head and shoulders. Then use Edit points and drag a side to curve it."
                 disabled={!canCombine || selected.length !== 2}
                 onClick={() => runCombine('bridge')}
@@ -913,53 +1041,41 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
                 Bridge
               </button>
             </div>
+            <div className="hollow-row">
+              <button title="Hollow each selected shape into a ring this wide that follows its outline (⌘Z undoes it)" disabled={!canHollow} onClick={runHollow}>
+                <svg viewBox="0 0 16 16" width="16" height="16" fillRule="evenodd" aria-hidden="true">{HOLLOW_GLYPH}</svg>
+                Hollow
+              </button>
+              <Num label="Width" value={hollowWidth} min={0.25} step={0.25} onBegin={() => {}} onChange={(v) => setHollowW(Math.max(0.25, v))} />
+            </div>
             <p className="hint">
               {hasOpen
-                ? 'Open lines can only be merged as drawn. For the rest, join their ends with Connect, or turn on Fill.'
+                ? 'Open lines only merge as drawn. Join their ends with Connect, or turn on Fill.'
                 : selected.length < 2
-                  ? 'Shift-click another shape to merge with it or cut with it.'
-                  : 'Hover a button to see what it does. Merge as drawn keeps exactly what you see.'}
+                  ? 'Shift-click another shape to merge or cut with it.'
+                  : 'Hover a button to see what it does.'}
             </p>
             {strokeHidesCuts && (
-              <p className="hint warn">
-                Holes cut fully inside keep their size: a filled shape's stroke only runs round its outside. A notch cut into the edge is part of the outside,
-                so the stroke narrows it by {fmtN(strokeW)}. To cut through the stroke too, use Outline stroke (under Paint) on the shape first, then cut.
+              <p className="hint warn" title={`A notch cut into the edge is part of the outside, so the stroke narrows it by ${fmtN(strokeW)}. To cut through the stroke too, use Outline stroke first.`}>
+                The stroke narrows notches cut into the edge. Use Outline stroke first to cut through it.
               </p>
             )}
           </Panel>
 
-          <Panel id="arrange" title="Arrange">
+          <Panel id="arrange" title="Align">
             <div className="tg-grid">
-              <Tools label={toCanvas ? 'Align to canvas' : 'Align'}>
+              <Tools label={toCanvas ? 'To canvas' : 'To each other'}>
                 {ALIGNS.map((a) => (
                   <Tool key={a.how} title={toCanvas ? `${a.label} on the canvas` : a.label} onClick={() => align(a.how)}>
                     <G d={a.line} solid={a.bars} />
                   </Tool>
                 ))}
               </Tools>
-              <Tools label="Order">
-                <Tool title="Bring forward" onClick={() => reorder(1)}>
-                  <G d="M2 2h8v8H2z" solid="M6 6h8v8H6z" />
-                </Tool>
-                <Tool title="Send backward" onClick={() => reorder(-1)}>
-                  <G solid="M2 2h8v8H2z" d="M6 6h8v8H6z" cover />
-                </Tool>
-              </Tools>
               <Tools label="Path">
                 <Tool title="Join open ends into one path (J)" disabled={!canConnect} onClick={() => connectSelection(ed, sel, setSel)}>
                   <G d="M3 12C3 5 13 5 13 12" solid="M3 12m-1.5 0a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0M13 12m-1.5 0a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0" />
                   Connect
                 </Tool>
-              </Tools>
-              <Tools label="Hide · lock">
-                <Tool title="Hide it from the canvas while you work on something else. It still exports. Show it again from Layers." onClick={hide}>
-                  <EyeGlyph open={false} />
-                </Tool>
-                <Tool title="Lock: it stays visible but can't be clicked, drag-selected or moved. Unlock it from Layers." onClick={lock}>
-                  <LockGlyph open={false} />
-                </Tool>
-              </Tools>
-              <Tools label="Remove">
                 <Tool
                   title="Delete (⌫)"
                   danger
@@ -978,7 +1094,7 @@ export function Inspector({ ed, sel, setSel, step, say, onSelectAll, onEnterGrou
         </>
       ) : (
         <section className="panel empty-sel">
-          <p className="status">Select a shape to set its corners or change its size. Shift-click or drag around several to merge or cut them. In Edit points (A), click a side to select it and ⌫ to remove it.</p>
+          <p className="status">Select a shape to size, turn or mirror it. Drag around several, or Shift-click, to merge or cut them. Alt-drag takes shapes out of the selection.</p>
         </section>
       )}
     </aside>

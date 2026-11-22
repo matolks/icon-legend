@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 
 const KEY = 'icon-legend.panels.v1'
 
@@ -15,7 +15,7 @@ function readClosed(): Record<string, boolean> {
  * remembered in this browser, so the panel stays the way you like it.
  */
 export function Panel({
-  id, title, meta, icon, children, startClosed,
+  id, title, meta, icon, children, startClosed, onToggle,
 }: {
   id: string
   title: ReactNode
@@ -23,8 +23,15 @@ export function Panel({
   icon?: ReactNode
   children: ReactNode
   startClosed?: boolean
+  /** Told whether the panel is open, when it appears, folds or unfolds, and goes. */
+  onToggle?: (open: boolean) => void
 }) {
   const [closed, setClosed] = useState(() => readClosed()[id] ?? !!startClosed)
+  useEffect(() => {
+    onToggle?.(!closed)
+    return () => onToggle?.(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [closed])
   const toggle = () => {
     const next = !closed
     setClosed(next)

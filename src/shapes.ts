@@ -1,4 +1,4 @@
-import { boundsOf, mapPoints, rotatePt, type Box } from './geometry'
+import { boundsOf, mapPoints, paintFor, rotatePt, type Box } from './geometry'
 import { uid, type Contour, type PathNode, type Pt, type Shape, type ShapeGen } from './model'
 
 /**
@@ -204,7 +204,8 @@ export function buildContours(gen: ShapeGen): Contour[] {
 
 export function makeShape(type: string, v: Record<string, number>, frame: Box): Shape {
   const gen: ShapeGen = { type, v: { ...v }, frame: { ...frame }, angle: 0 }
-  return { id: uid(), contours: buildContours(gen), fill: false, stroke: true, gen }
+  const contours = buildContours(gen)
+  return { id: uid(), contours, ...paintFor(contours), gen }
 }
 
 /** Rebuild a shape from new settings, keeping the corner radius it had. */

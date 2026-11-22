@@ -1,15 +1,67 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { databaseReady, listSaved, statusOf, type SavedIcon } from './database'
-import { isBlank } from './export'
-import { sizesOf } from './model'
+import { isBlank, svgsFor } from './export'
+import { sizesOf, type Icon } from './model'
 import { Glyph } from './ProofStrip'
 import type { Editor } from './store'
 
 type Props = { ed: Editor; onOpen: (id: string) => void; onNew: () => void; onDelete: (id: string) => void; dbVersion: number }
 
-/** Every icon in the library at a glance. Clicking one opens it in the editor. */
+/** The bytes the exported SVGs of every size take up together. */
+export function fileBytes(icon: Icon): number {
+  const enc = new TextEncoder()
+  return Object.values(svgsFor(icon)).reduce((n, svg) => n + enc.encode(svg).length, 0)
+}
+
+/** 812 B, 1.4 KB, 2.1 MB. */
+export function fmtBytes(n: number): string {
+  if (n < 1000) return `${n} B`
+  if (n < 1000 * 1000) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} KB`
+  return `${(n / 1024 / 1024).toFixed(1)} MB`
+}
+
+type Sort = 'newest' | 'name' | 'big' | 'small'
+const SORTS: { id: Sort; label: string; title: string }[] = [
+  { id: 'newest', label: 'Newest', title: 'Newest first' },
+  { id: 'name', label: 'A–Z', title: 'By name' },
+  { id: 'big', label: 'Largest', title: 'Biggest file first' },
+  { id: 'small', label: 'Smallest', title: 'Smallest file first' },
+]
+
+/** A row of text buttons, one picked: for settings with only a few values. */
+function TextPick<T extends string>({ label, value, set, options }: { label: string; value: T; set: (v: T) => void; options: { id: T; label: string; title: string }[] }) {
+  return (
+    <span className="textpick" role="radiogroup" aria-label={label}>
+      <span className="textpick-label">{label}</span>
+      {options.map((o) => (
+        <button key={o.id} role="radio" aria-checked={value === o.id} className={value === o.id ? 'on' : ''} title={o.title} onClick={() => set(o.id)}>
+          {o.label}
+        </button>
+      ))}
+    </span>
+  )
+}
+
+function TagGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2 2.5h5.5L14 9l-5 5-6.5-6.5z" />
+      <circle cx="5.25" cy="5.75" r="1" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
+/** Every icon in the library at a glance, filterable by tag and file size. Clicking one opens it. */
 export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
   const [query, setQuery] = useState('')
+  const [tags, setTags] = useState<string[]>([])
+  const [sort, setSort] = useState<Sort>('newest')
+  // Tagging: while a tag is being handed out, clicking a card adds it or takes it off.
+  const [tagging, setTagging] = useState<string | null>(null)
+  const [naming, setNaming] = useState(false)
+  const [draft, setDraft] = useState('')
+  const nameRef = useRef<HTMLInputElement>(null)
+
   // What's in the database, so stored icons can be marked. Re-read after saves and deletes.
   const [saved, setSaved] = useState<Map<string, SavedIcon> | null>(null)
   useEffect(() => {
@@ -22,20 +74,170 @@ export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
       live = false
     }
   }, [dbVersion])
+
+  useEffect(() => {
+    if (naming) nameRef.current?.focus()
+  }, [naming])
+
+  const all = ed.library.icons
+  const bytes = useMemo(() => new Map(all.map((i) => [i.id, fileBytes(i)])), [all])
+  const libraryBytes = useMemo(() => [...bytes.values()].reduce((a, b) => a + b, 0), [bytes])
+  /** Each tag with how many icons have it and how big they are together. */
+  const allTags = useMemo(() => {
+    const count = new Map<string, [number, number]>()
+    for (const i of all)
+      for (const t of i.tags ?? []) {
+        const [n, b] = count.get(t) ?? [0, 0]
+        count.set(t, [n + 1, b + (bytes.get(i.id) ?? 0)])
+      }
+    return [...count].map(([t, [n, b]]) => [t, n, b] as [string, number, number]).sort((a, b) => a[0].localeCompare(b[0]))
+  }, [all, bytes])
+  // A tag that was just made has no icons yet, but should still show while you hand it out.
+  const tagList: [string, number, number][] = tagging && !allTags.some(([t]) => t === tagging) ? [...allTags, [tagging, 0, 0]] : allTags
+  // A filter on a tag that no icon has any more lets go of it.
+  const activeTags = tags.filter((t) => tagList.some(([x]) => x === t))
+
   const q = query.trim().toLowerCase()
-  const icons = ed.library.icons.filter((i) => !q || (i.name || 'untitled').toLowerCase().includes(q))
+  const icons = all
+    .filter((i) => !q || (i.name || 'untitled').toLowerCase().includes(q) || (i.tags ?? []).some((t) => t.toLowerCase().includes(q)))
+    .filter((i) => activeTags.every((t) => i.tags?.includes(t)))
+  if (sort === 'name') icons.sort((a, b) => (a.name || 'Untitled').localeCompare(b.name || 'Untitled', undefined, { numeric: true }))
+  if (sort === 'big') icons.sort((a, b) => (bytes.get(b.id) ?? 0) - (bytes.get(a.id) ?? 0))
+  if (sort === 'small') icons.sort((a, b) => (bytes.get(a.id) ?? 0) - (bytes.get(b.id) ?? 0))
+  const filtered = !!(q || activeTags.length)
+  const totalBytes = icons.reduce((n, i) => n + (bytes.get(i.id) ?? 0), 0)
+
+  const pickTag = (t: string | null, add: boolean) => {
+    if (t === null) return setTags([])
+    if (add) setTags(activeTags.includes(t) ? activeTags.filter((x) => x !== t) : [...activeTags, t])
+    else setTags(activeTags.length === 1 && activeTags[0] === t ? [] : [t])
+  }
+
+  const makeTag = () => {
+    const t = draft.trim()
+    setNaming(false)
+    setDraft('')
+    if (t) setTagging(t)
+  }
+
+  const toggleOn = (id: string, t: string) => ed.setTags([id], (now) => (now.includes(t) ? now.filter((x) => x !== t) : [...now, t]))
 
   return (
-    <main className="home">
+    <main className={tagging ? 'home tagging' : 'home'}>
       <div className="home-head">
         <h1>
-          Icons <span>{ed.library.icons.length}</span>
+          Icons <span>{filtered ? `${icons.length} of ${all.length}` : all.length}</span>
+          <span className="home-size" title="Every icon's exported SVGs, all sizes together">{fmtBytes(libraryBytes)} in all</span>
         </h1>
-        <input className="search" type="search" placeholder="Find an icon" aria-label="Find an icon" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <div className="search-wrap">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+            <circle cx="7" cy="7" r="4.5" />
+            <path d="M10.5 10.5l3 3" />
+          </svg>
+          <input
+            className="search"
+            type="search"
+            placeholder="Search names and tags"
+            aria-label="Search icons by name or tag"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
+          />
+          {query && (
+            <button className="search-x" aria-label="Clear search" onClick={() => setQuery('')}>
+              ×
+            </button>
+          )}
+        </div>
       </div>
 
+      <div className="home-filters">
+        <div className="chips" role="group" aria-label="Filter by tag. Shift-click to combine tags.">
+          <button className={activeTags.length ? 'chip' : 'chip on'} aria-pressed={!activeTags.length} onClick={() => pickTag(null, false)}>
+            All <small>{all.length} · {fmtBytes(libraryBytes)}</small>
+          </button>
+          {tagList.map(([t, n, b]) => (
+            <span key={t} className={['chip-wrap', activeTags.includes(t) && 'on', tagging === t && 'tagging'].filter(Boolean).join(' ')}>
+              <button
+                className={activeTags.includes(t) ? 'chip on' : 'chip'}
+                aria-pressed={activeTags.includes(t)}
+                title="Show icons with this tag. Shift-click to combine tags."
+                onClick={(e) => pickTag(t, e.shiftKey)}
+              >
+                <TagGlyph />
+                {t} <small>{n} · {fmtBytes(b)}</small>
+              </button>
+              <button
+                className="chip-edit"
+                title={`Tag icons with “${t}”: click icons to add or remove it`}
+                aria-label={`Tag icons with ${t}`}
+                onClick={() => setTagging(tagging === t ? null : t)}
+              >
+                <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M10.5 2.5l3 3L6 13H3v-3z" />
+                </svg>
+              </button>
+            </span>
+          ))}
+          {naming ? (
+            <input
+              ref={nameRef}
+              className="chip-input"
+              placeholder="Tag name"
+              aria-label="New tag name"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') makeTag()
+                if (e.key === 'Escape') {
+                  setNaming(false)
+                  setDraft('')
+                }
+              }}
+              onBlur={makeTag}
+            />
+          ) : (
+            <button className="chip add" onClick={() => setNaming(true)} title="Make a tag, then click the icons that belong to it">
+              + New tag
+            </button>
+          )}
+        </div>
+        <div className="home-sel">
+          <TextPick label="Sort" value={sort} set={setSort} options={SORTS} />
+        </div>
+      </div>
+
+      {tagging && (
+        <div className="tag-bar" role="status">
+          <TagGlyph />
+          <span>
+            Click icons to add or remove <b>{tagging}</b>.
+          </span>
+          <button
+            title="Add the tag to every icon shown"
+            disabled={!icons.length}
+            onClick={() => ed.setTags(icons.map((i) => i.id), (now) => [...now, tagging])}
+          >
+            Tag all shown
+          </button>
+          <button
+            title="Take this tag off every icon"
+            onClick={() => {
+              ed.setTags(all.map((i) => i.id), (now) => now.filter((x) => x !== tagging))
+              setTags(activeTags.filter((x) => x !== tagging))
+              setTagging(null)
+            }}
+          >
+            Delete tag
+          </button>
+          <button className="primary" onClick={() => setTagging(null)}>
+            Done
+          </button>
+        </div>
+      )}
+
       <ul className="home-grid">
-        {!q && (
+        {!filtered && !tagging && (
           <li>
             <button className="home-card home-new" onClick={onNew}>
               <span className="home-art" aria-hidden="true">
@@ -51,31 +253,56 @@ export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
           const blank = isBlank(i)
           const stored = saved?.get(i.id)
           const db = stored ? statusOf(i, stored) : null
-          const cls = [i.id === ed.icon.id ? 'current' : '', db === 'saved' ? 'in-db' : db === 'changed' ? 'db-changed' : ''].filter(Boolean).join(' ')
+          const has = !!tagging && !!i.tags?.includes(tagging)
+          const cls = [
+            i.id === ed.icon.id && !tagging ? 'current' : '',
+            db === 'saved' ? 'in-db' : db === 'changed' ? 'db-changed' : '',
+            has ? 'ticked' : '',
+          ]
+            .filter(Boolean)
+            .join(' ')
+          const sizes = sizesOf(i)
           return (
             <li key={i.id} className={cls || undefined}>
-              <button className="home-card" onClick={() => onOpen(i.id)}>
+              <button
+                className="home-card"
+                aria-pressed={tagging ? has : undefined}
+                onClick={() => (tagging ? toggleOn(i.id, tagging) : onOpen(i.id))}
+              >
+                {tagging && <span className={has ? 'tick on' : 'tick'} aria-hidden="true">{has ? '✓' : ''}</span>}
                 <span className="home-art">
                   {blank ? <span className="home-blank">Empty</span> : <Glyph icon={i} size={i.source} display={48} />}
                 </span>
                 <span className="home-name">{i.name || 'Untitled'}</span>
-                <span className="home-meta" title={`${sizesOf(i).join(', ')} px`}>
-                  {sizesOf(i).length} sizes
+                {!!i.tags?.length && (
+                  <span className="home-tags">
+                    {i.tags.slice(0, 3).map((t) => (
+                      <span key={t}>{t}</span>
+                    ))}
+                    {i.tags.length > 3 && <span>+{i.tags.length - 3}</span>}
+                  </span>
+                )}
+                <span className="home-meta">
+                  <span title="Drawn sizes">{sizes.join(' · ')} px</span>
+                  <span className="home-kb" title="The exported SVGs, every size together">{fmtBytes(bytes.get(i.id) ?? 0)}</span>
                   {db && (
                     <span className={`db-tag ${db}`} title={db === 'saved' ? 'Stored in the database, up to date' : 'In the database, but changed since it was saved'}>
-                      {db === 'saved' ? '· in database' : '· changed'}
+                      {db === 'saved' ? '● saved' : '● changed'}
                     </span>
                   )}
                 </span>
               </button>
-              <button className="home-x" aria-label={`Delete ${i.name || 'Untitled'}`} onClick={() => onDelete(i.id)}>
-                ×
-              </button>
+              {!tagging && (
+                <button className="home-x" aria-label={`Delete ${i.name || 'Untitled'}`} onClick={() => onDelete(i.id)}>
+                  ×
+                </button>
+              )}
             </li>
           )
         })}
       </ul>
-      {q && !icons.length && <p className="home-none">No icon is called “{query.trim()}”.</p>}
+      {filtered && !icons.length && <p className="home-none">No icons match. <button className="pv-link" onClick={() => { setQuery(''); setTags([]) }}>Clear filters</button></p>}
+      {icons.length > 0 && <p className="home-total">{icons.length} {icons.length === 1 ? 'icon' : 'icons'} · {fmtBytes(totalBytes)} of SVG</p>}
     </main>
   )
 }

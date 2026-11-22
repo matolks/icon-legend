@@ -195,6 +195,20 @@ export function useEditor() {
     [update],
   )
 
+  /** Change the tags of several icons at once, e.g. add one tag to every ticked icon. Undoable. */
+  const setTags = useCallback(
+    (ids: string[], fn: (tags: string[]) => string[]) =>
+      update((l) => ({
+        icons: l.icons.map((i) => {
+          if (!ids.includes(i.id)) return i
+          const tags = [...new Set(fn(i.tags ?? []).map((t) => t.trim()).filter(Boolean))]
+          const { tags: _old, ...rest } = i
+          return tags.length ? { ...rest, tags } : rest
+        }),
+      })),
+    [update],
+  )
+
   const removeIcon = useCallback(
     (id: string) => {
       update((l) => {
@@ -216,6 +230,9 @@ export function useEditor() {
     checkpoint,
     undo,
     redo,
+    // Read while rendering: every undo, redo and edit commits, so these stay current.
+    canUndo: past.current.length > 0,
+    canRedo: future.current.length > 0,
     editShapes,
     setStroke,
     followSource,
@@ -229,6 +246,7 @@ export function useEditor() {
     duplicateIcon,
     removeIcon,
     replaceIcon,
+    setTags,
   }
 }
 

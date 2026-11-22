@@ -17,7 +17,8 @@ export type ShapeGen = { type: string; v: Record<string, number>; frame: { x: nu
  * worked out again. `op` is a BooleanOp or 'bridge'.
  */
 /** `line` (a cut-out only): cut along the top pieces' outlines, this wide, instead of their whole area. */
-export type ShapeBool = { op: 'unite' | 'subtract' | 'intersect' | 'exclude' | 'bridge'; children: Shape[]; line?: number }
+/** `gap` (a cut-out only): keep the top pieces and leave this much clear space round them. */
+export type ShapeBool = { op: 'unite' | 'subtract' | 'intersect' | 'exclude' | 'bridge'; children: Shape[]; line?: number; gap?: number }
 /**
  * How far a shape has been turned in total, and the point it turns around. The point moves
  * with the shape, so turning it back always lands where it started.
@@ -32,7 +33,8 @@ export type Shape = { id: string; contours: Contour[]; fill: boolean; stroke: bo
 
 /** `shapes: null` means this size follows the source size automatically. */
 export type Variant = { strokeWidth: number; shapes: Shape[] | null }
-export type Icon = { id: string; name: string; source: number; variants: Record<number, Variant> }
+/** `tags` group icons on Home, so the library can be filtered. */
+export type Icon = { id: string; name: string; source: number; variants: Record<number, Variant>; tags?: string[] }
 export type Library = { icons: Icon[] }
 
 /**
@@ -68,7 +70,7 @@ export function scaleShapes(shapes: Shape[], k: number): Shape[] {
   const p = (q?: Pt) => (q ? { x: q.x * k, y: q.y * k } : undefined)
   return shapes.map((s) => ({
     ...s,
-    bool: s.bool && { ...s.bool, children: scaleShapes(s.bool.children, k), ...(s.bool.line ? { line: s.bool.line * k } : {}) },
+    bool: s.bool && { ...s.bool, children: scaleShapes(s.bool.children, k), ...(s.bool.line ? { line: s.bool.line * k } : {}), ...(s.bool.gap ? { gap: s.bool.gap * k } : {}) },
     gen: s.gen && { ...s.gen, frame: { x: s.gen.frame.x * k, y: s.gen.frame.y * k, w: s.gen.frame.w * k, h: s.gen.frame.h * k } },
     contours: s.contours.map((c) => ({
       ...c,

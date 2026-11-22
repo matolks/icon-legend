@@ -7,6 +7,7 @@ import {
   bendSegment,
   boundsOf,
   dist,
+  inPolygon,
   insertNode,
   joinEnds,
   makeEllipse,
@@ -52,7 +53,9 @@ type NodeHit = { shape: string; c: number; n: number; pt: Pt }
 type Drag = { moved: boolean; start: Pt; mirrors?: Map<string, Mirror | null> } & (
   | { kind: 'move'; orig: Shape[]; ids: Set<string>; box: Box | null; clearOnClick: boolean }
   | { kind: 'resize'; orig: Shape[]; ids: Set<string>; box: Box; handle: string; turned?: TurnedFrame }
-  | { kind: 'marquee'; additive: boolean }
+  | { kind: 'marquee'; mode: PickMode; path: Pt[] }
+  | { kind: 'symline' }
+  | { kind: 'symband'; edge: 0 | 1 }
   | { kind: 'nodes'; orig: Shape[]; keys: Set<string>; grabbed: Pt }
   | { kind: 'bez'; orig: Shape[]; key: string; which: 'in' | 'out' }
   | { kind: 'create'; orig: Shape[]; tool: BoxTool | 'line'; id: string }
@@ -60,6 +63,25 @@ type Drag = { moved: boolean; start: Pt; mirrors?: Map<string, Mirror | null> } 
   | { kind: 'penHandle'; shape: string; c: number; n: number }
   | { kind: 'bend'; orig: Shape[]; shape: string; c: number; seg: number; t: number; additive: boolean }
 )
+
+/** How a drag-select changes the selection: Shift adds to it, Alt takes away from it. */
+type PickMode = 'replace' | 'add' | 'remove'
+const pickMode = (e: { shiftKey: boolean; altKey: boolean }): PickMode => (e.altKey ? 'remove' : e.shiftKey ? 'add' : 'replace')
+
+/**
+ * The mirror line for Make symmetric, drawn on the canvas while that panel is open. The
+ * line and the band's edges can be dragged. `preview` shades the side that will be replaced.
+ */
+export type SymGuide = {
+  axis: MirrorAxis
+  at: number
+  band: [number, number] | null
+  preview: 'low' | 'high' | null
+  setAt: (v: number) => void
+  setBand: (b: [number, number]) => void
+}
+
+export type SelectMode = 'rect' | 'lasso'
 
 type Props = {
   ed: Editor
@@ -79,6 +101,8 @@ type Props = {
   keylines: boolean
   /** Copy point edits across the middle of the shape: 'x' left ↔ right, 'y' top ↕ bottom. */
   mirror: MirrorAxis | null
+  sym: SymGuide | null
+  selectMode: SelectMode
   onEnterGroup: (id: string) => void
   onExitGroup: () => void
 }
@@ -89,7 +113,7 @@ const SQUARE_PULL_PX = 6
 
 const isEnd = (nodes: PathNode[], n: number) => n === 0 || n === nodes.length - 1
 
-export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showGaps, preset, ink, inGroup, keylines, mirror, onEnterGroup, onExitGroup }: Props) {
+export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showGaps, preset, ink, inGroup, keylines, mirror, sym, selectMode, onEnterGroup, onExitGroup }: Props) {
   const { size, shapes } = ed
 
   /**
@@ -113,6 +137,7 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
   const drag = useRef<Drag | null>(null)
   const [px, setPx] = useState(600)
   const [marquee, setMarquee] = useState<Box | null>(null)
+  const [lasso, setLasso] = useState<Pt[] | null>(null)
   const [magnet, setMagnet] = useState<Pt | null>(null)
   const [centered, setCentered] = useState({ x: false, y: false })
   const [even, setEven] = useState<{ at: Pt; label: string } | null>(null)
@@ -281,7 +306,12 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
       if (hit && hit.shape === pen.shape && hit.c === pen.c) {
         if (hit.n === cur.nodes.length - 1) return finishPen()
         if (hit.n === 0 && cur.nodes.length > 2) {
-          ed.editShapes((all) => joinEnds(all, { shape: pen.shape, c: pen.c, atStart: false }, { shape: pen.shape, c: pen.c, atStart: true }))
+          // A closed pen path has an inside, so it becomes a filled shape like the others.
+          ed.editShapes((all) =>
+            joinEnds(all, { shape: pen.shape, c: pen.c, atStart: false }, { shape: pen.shape, c: pen.c, atStart: true }).map((x) =>
+              x.id === pen.shape && x.contours.every((c) => c.closed) ? { ...x, fill: true, stroke: false } : x,
+            ),
+          )
           setPen(null)
           setHover(null)
           return
@@ -327,9 +357,22 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
 
   const onDown = (e: RPE<SVGSVGElement>) => {
     if (e.button !== 0) return
+    // The canvas keeps the pointer, so a number box would stay focused and keep showing what
+    // was typed into it for the old selection. Let go of it.
+    const focused = document.activeElement as HTMLElement | null
+    if (focused?.matches('input, select')) focused.blur()
     svgRef.current!.setPointerCapture(e.pointerId)
     const p = toPt(e)
     const data = (e.target as SVGElement).dataset
+
+    if (sym && data.symline) {
+      drag.current = { kind: 'symline', moved: false, start: p }
+      return
+    }
+    if (sym && data.symband) {
+      drag.current = { kind: 'symband', moved: false, start: p, edge: data.symband === '1' ? 1 : 0 }
+      return
+    }
 
     if (tool === 'pen') return penDown(p)
 
@@ -381,8 +424,9 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
         }
         return
       }
-      setSel(EMPTY)
-      drag.current = { kind: 'marquee', moved: false, start: p, additive: false }
+      const mode = pickMode(e)
+      if (mode === 'replace') setSel(EMPTY)
+      drag.current = { kind: 'marquee', moved: false, start: p, mode, path: [p] }
       return
     }
 
@@ -404,8 +448,9 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
       return
     }
 
-    if (!e.shiftKey) setSel(EMPTY)
-    drag.current = { kind: 'marquee', moved: false, start: p, additive: e.shiftKey }
+    const mode = pickMode(e)
+    if (mode === 'replace') setSel(EMPTY)
+    drag.current = { kind: 'marquee', moved: false, start: p, mode, path: [p] }
   }
 
   const onMove = (e: RPE<SVGSVGElement>) => {
@@ -437,6 +482,25 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
       return
     }
 
+    if (d.kind === 'symline' && sym) {
+      d.moved = true
+      sym.setAt(sym.axis === 'x' ? q(p.x) : q(p.y))
+      return
+    }
+    if (d.kind === 'symband' && sym?.band) {
+      d.moved = true
+      const v = sym.axis === 'x' ? q(p.y) : q(p.x)
+      sym.setBand(d.edge === 0 ? [v, sym.band[1]] : [sym.band[0], v])
+      return
+    }
+
+    if (d.kind === 'marquee' && selectMode === 'lasso') {
+      d.moved = true
+      const last = d.path[d.path.length - 1]
+      if (Math.hypot(p.x - last.x, p.y - last.y) > 2 * u) d.path.push(p)
+      setLasso([...d.path])
+      return
+    }
     if (d.kind === 'marquee') {
       d.moved = true
       setMarquee({
@@ -719,33 +783,40 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
       const had = d.additive ? (sel.segs ?? []) : []
       setSel({ shapes: [d.shape], nodes: [], segs: had.includes(key) ? had.filter((k) => k !== key) : [...had, key] })
     }
-    if (d.kind === 'marquee' && d.moved && marquee) {
-      const inside = (b: Box) =>
-        b.x <= marquee.x + marquee.w && b.x + b.w >= marquee.x && b.y <= marquee.y + marquee.h && b.y + b.h >= marquee.y
+    if (d.kind === 'marquee' && d.moved && (marquee || selectMode === 'lasso')) {
+      const poly = selectMode === 'lasso' ? d.path : null
+      const m = marquee
+      // A rectangle picks what it touches; a lasso picks what it goes round.
+      const pointIn = (x: number, y: number) =>
+        poly ? poly.length > 2 && inPolygon({ x, y }, poly) : !!m && x >= m.x && x <= m.x + m.w && y >= m.y && y <= m.y + m.h
+      const boxIn = (b: Box) =>
+        poly
+          ? pointIn(b.x + b.w / 2, b.y + b.h / 2) && [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]].filter(([x, y]) => pointIn(x, y)).length >= 2
+          : !!m && b.x <= m.x + m.w && b.x + b.w >= m.x && b.y <= m.y + m.h && b.y + b.h >= m.y
+      const merge = (had: string[], got: string[]) =>
+        d.mode === 'add' ? [...new Set([...had, ...got])] : d.mode === 'remove' ? had.filter((k) => !got.includes(k)) : got
       if (tool === 'node') {
         const nodes: string[] = []
-        const ids = new Set<string>()
         shapes.filter((s) => !s.locked && !s.hidden).forEach((s) =>
           s.contours.forEach((c, ci) =>
             c.nodes.forEach((n, ni) => {
-              if (inside({ x: n.x, y: n.y, w: 0, h: 0 })) {
-                nodes.push(nodeKey(s.id, ci, ni))
-                ids.add(s.id)
-              }
+              if (pointIn(n.x, n.y)) nodes.push(nodeKey(s.id, ci, ni))
             }),
           ),
         )
-        setSel({ shapes: [...ids], nodes })
+        const picked = merge(sel.nodes, nodes)
+        const ids = new Set(picked.map((k) => parseKey(k).shape))
+        setSel({ shapes: [...new Set([...(d.mode === 'replace' ? [] : sel.shapes), ...ids])], nodes: picked })
       } else {
         const hits = shapes.filter((s) => {
           if (s.locked || s.hidden) return false
           const b = boundsOf([s])
-          return b && inside(b)
+          return b && boxIn(b)
         })
-        const ids = hits.map((s) => s.id)
-        setSel({ shapes: d.additive ? [...new Set([...selectedIds, ...ids])] : ids, nodes: [] })
+        setSel({ shapes: merge([...selectedIds], hits.map((s) => s.id)), nodes: [] })
       }
     }
+    setLasso(null)
     setMarquee(null)
     if (d.kind === 'create' && d.id) {
       setSel({ shapes: [d.id], nodes: [] })
@@ -915,6 +986,31 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
         {selected.map((s) => (
           <path key={s.id} className="outline" d={shapeD(s)} />
         ))}
+        {sym && box && (() => {
+          const pad = Math.max(1, size / 16)
+          const x = sym.axis === 'x'
+          // Along the line: the band if there is one, else the selection plus a little.
+          const [a0, a1] = sym.band ? [Math.min(...sym.band), Math.max(...sym.band)] : x ? [box.y - pad, box.y + box.h + pad] : [box.x - pad, box.x + box.w + pad]
+          const lo = (x ? box.x : box.y) - pad
+          const hi = (x ? box.x + box.w : box.y + box.h) + pad
+          const replaced = sym.preview === 'low' ? [sym.at, Math.max(hi, sym.at)] : sym.preview === 'high' ? [Math.min(lo, sym.at), sym.at] : null
+          const rect = (from: number, to: number, cls: string, key: string) =>
+            x ? <rect key={key} className={cls} x={from} y={a0} width={to - from} height={a1 - a0} /> : <rect key={key} className={cls} x={a0} y={from} width={a1 - a0} height={to - from} />
+          const seg = (at: number, b0: number, b1: number, props: Record<string, string>, cls: string) =>
+            x ? <line className={cls} x1={at} x2={at} y1={b0} y2={b1} {...props} /> : <line className={cls} y1={at} y2={at} x1={b0} x2={b1} {...props} />
+          const edge = (v: number, i: 0 | 1) =>
+            x ? <line key={`e${i}`} className="sym-edge" x1={lo} x2={hi} y1={v} y2={v} data-symband={String(i)} strokeWidth={8 * u} /> : <line key={`e${i}`} className="sym-edge vert" y1={lo} y2={hi} x1={v} x2={v} data-symband={String(i)} strokeWidth={8 * u} />
+          return (
+            <g className="sym-guide">
+              {sym.band && rect(lo, hi, 'sym-band', 'band')}
+              {replaced && rect(replaced[0], replaced[1], 'sym-replaced', 'rep')}
+              {seg(sym.at, a0, a1, {}, 'sym-axis')}
+              {/* A wide invisible line on top, so the thin one is easy to grab. */}
+              {seg(sym.at, a0, a1, { 'data-symline': '1', strokeWidth: String(10 * u) }, x ? 'sym-grab' : 'sym-grab horiz')}
+              {sym.band && [edge(sym.band[0], 0), edge(sym.band[1], 1)]}
+            </g>
+          )
+        })()}
         {mirror &&
           tool === 'node' &&
           selected.map((s) => {
@@ -1061,6 +1157,7 @@ export function Canvas({ ed, tool, setTool, sel, setSel, step, centerSnap, showG
           </text>
         )}
         {marquee && <rect className="marquee" x={marquee.x} y={marquee.y} width={marquee.w} height={marquee.h} />}
+        {lasso && lasso.length > 1 && <polygon className="marquee lasso" points={lasso.map((p) => `${p.x},${p.y}`).join(' ')} />}
       </svg>
       {shapes.length === 0 && (
         <p className="empty">Drag with a shape tool or Line to start the {size} px version.</p>
