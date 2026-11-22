@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { databaseReady, listSaved, statusOf, type SavedIcon } from './database'
 import { isBlank, svgsFor } from './export'
-import { sizesOf, tagColor, TAG_COLORS, type Icon } from './model'
+import { onTagColor, sizesOf, tagColor, TAG_COLORS, type Icon } from './model'
 import { Glyph } from './ProofStrip'
 import type { Editor } from './store'
 
@@ -178,14 +178,17 @@ export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
             All <small>{all.length} · {fmtBytes(libraryBytes)}</small>
           </button>
           {tagList.map(([t, n, b]) => (
-            <span key={t} className={['chip-wrap', activeTags.includes(t) && 'on', tagging === t && 'tagging'].filter(Boolean).join(' ')}>
+            <span
+              key={t}
+              className={['chip-wrap tag', activeTags.includes(t) && 'on', tagging === t && 'tagging'].filter(Boolean).join(' ')}
+              style={{ '--tag': tagColor(t, colors), '--on-tag': onTagColor(tagColor(t, colors)) } as CSSProperties}
+            >
               <button
                 className={activeTags.includes(t) ? 'chip on' : 'chip'}
                 aria-pressed={activeTags.includes(t)}
                 title="Click to add or remove this tag from the filter. Alt-click shows only this tag."
                 onClick={(e) => pickTag(t, e.altKey)}
               >
-                <span className="tag-dot" style={{ background: tagColor(t, colors) }} aria-hidden="true" />
                 {t} <small>{n} · {fmtBytes(b)}</small>
               </button>
               <button

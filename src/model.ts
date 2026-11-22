@@ -41,6 +41,13 @@ export type Library = { icons: Icon[]; tagColors?: Record<string, string> }
 /** Colours a tag can take: distinct from each other and readable as small dots on the pale cards. */
 export const TAG_COLORS = ['#c9006a', '#e0561b', '#d39a00', '#2e7d4f', '#0f8f8a', '#2f6fd1', '#6b4fd3', '#8a5a3c', '#4f5a5f']
 
+/** Text colour that reads on a tag colour filled in solid: white on dark colours, ink on light ones. */
+export function onTagColor(hex: string): string {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+  return lum > 0.3 ? '#14181b' : '#ffffff'
+}
+
 /** A tag's colour: the one picked for it, or one chosen from its name so it stays the same. */
 export function tagColor(tag: string, picked?: Record<string, string>): string {
   if (picked?.[tag]) return picked[tag]
