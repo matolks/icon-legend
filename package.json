@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "mark": "WRITE_MARK=1 vitest run src/core/mark.test.ts",
-    "agent": "vite build -c server/build.config.ts --logLevel warn && node server/dist/main.mjs"
+    "agent": "vite build -c server/build.config.ts --logLevel warn && node server/dist/main.mjs",
+    "mcp:build": "vite build -c server/build.config.ts --logLevel warn"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.0",

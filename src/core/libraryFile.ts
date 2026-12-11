@@ -31,8 +31,11 @@ export function parseLibraryFile(text: string): Library {
   if (!lib || !Array.isArray(lib.icons)) throw new Error('No icons in that file.')
   if (!lib.icons.length) throw new Error('That library is empty.')
   const icons = lib.icons.map(checkIcon)
-  const tagColors = lib.tagColors && typeof lib.tagColors === 'object' ? lib.tagColors : undefined
-  return tagColors ? { icons, tagColors } : { icons }
+  const out: Library = { icons }
+  if (lib.tagColors && typeof lib.tagColors === 'object') out.tagColors = lib.tagColors
+  if (typeof lib.name === 'string' && lib.name.trim()) out.name = lib.name
+  if (lib.style && typeof lib.style === 'object') out.style = lib.style
+  return out
 }
 
 /**
