@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Theme } from './core/theme'
 import { copySize, newIcon, shapesFor, styleSizes, styleStroke, uid, withShapes, withStroke, withStyleSizes, type Icon, type Library, type LibraryStyle, type Shape } from './core/model'
-import { mergeLook, restyleLibrary, type LookField } from './core/look'
+import { mergeLook, restyleIcon, restyleLibrary, type LookField } from './core/look'
 import { syncGen } from './core/shapes'
 import { applyTagPlan as planOnto, type TagPlan } from './core/tags'
 import { mergeLibraries } from './core/libraryFile'
@@ -318,6 +318,23 @@ export function useEditor(libraryId: string) {
     [update],
   )
 
+  /** Bring some icons in line with the library's style for the fields given, as one undo step. */
+  const fixToStyle = useCallback(
+    (fixes: { id: string; fields: LookField[] }[]) =>
+      update((l) => ({
+        ...l,
+        icons: l.icons.map((i) => {
+          const f = fixes.find((x) => x.id === i.id)
+          return f && f.fields.length ? restyleIcon(i, l.style ?? {}, f.fields).icon : i
+        }),
+      })),
+    [update],
+  )
+
+  /** Lock the style once approved, or unlock it, and set the reference icons. Undoable. */
+  const setLocked = useCallback((locked: boolean) => update((l) => ({ ...l, style: { ...l.style, locked: locked || undefined } })), [update])
+  const setReferences = useCallback((references: string[]) => update((l) => ({ ...l, style: { ...l.style, references: references.length ? references : undefined } })), [update])
+
   /** Replace the library's preview themes, as one undo step. */
   const setThemes = useCallback((themes: Theme[]) => update((l) => ({ ...l, style: { ...l.style, themes } })), [update])
 
@@ -364,6 +381,9 @@ export function useEditor(libraryId: string) {
     renameLibrary,
     setStyle,
     restyle,
+    fixToStyle,
+    setLocked,
+    setReferences,
     setThemes,
     setTags,
     renameTag,

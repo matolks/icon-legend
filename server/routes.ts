@@ -55,7 +55,7 @@ async function make(body: MakeBody, deps: Deps): Promise<Reply> {
   if (!name) return fail(400, 'Say what the icon is.')
   if (!isNum(body.size) || !isNum(body.strokeWidth)) return fail(400, 'Send size and strokeWidth.')
   const siblings = Array.isArray(body.siblings)
-    ? body.siblings.filter((s): s is StyleIcon => !!s && typeof s === 'object' && typeof (s as StyleIcon).name === 'string' && isShapes((s as StyleIcon).shapes)).slice(0, 3)
+    ? body.siblings.filter((s): s is StyleIcon => !!s && typeof s === 'object' && typeof (s as StyleIcon).name === 'string' && isShapes((s as StyleIcon).shapes)).slice(0, 4)
     : []
   const made = await makeVersions(
     {

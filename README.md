@@ -69,6 +69,9 @@ A library is a set of icons that belong together, like everything for one app. T
 - **Export…** downloads one, several or all libraries, either as a **library file** (everything, to load back later or on another computer) or as **SVGs** in a ZIP, a folder per library.
 - Inside a library, the menu next to its name renames, duplicates or deletes it, and sets the sizes new icons start with.
 - **Style…** in that menu sets the library's look: stroke at each size, corner radius, line ends and joins, outline or filled, clear space at the edge, and how much detail Claude draws. A grid shows a dozen icons before and after. **Apply to library** brings every icon in line as one undo step and lists any worth a look; **New icons only** leaves them as they are. After **Refine my sketch**, you can take the refined icon's look for the whole library the same way.
+- **Lock style** in the Style panel keeps the look as it is once you're happy with it. While it's locked, changes go only through the Style panel, with its before and after preview, and agents can't change it over MCP.
+- **Style check…** next to **Make from names…** lists the icons that don't fit the library: a different stroke, too close to the edge, other corners, filled in an outline set, off the keyline, or much heavier or lighter than the typical icon. **Fix** corrects what can be fixed automatically; keyline and weight need a redraw. The same check shows for the open icon in the panel on the right, with **Fix to style**.
+- **Reference icons**: mark up to four icons that show the style best, from the Style check or with **★ Reference** on an icon. Claude sees them with every new drawing, refine and redraw, so new icons match them.
 
 ### Drawing an icon
 

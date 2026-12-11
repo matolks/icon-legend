@@ -3,7 +3,7 @@ import { AgentError, askMake, usageText, type Draft, type StyleIcon, type Usage 
 import { styleSizes, styleStroke } from './core/model'
 import { lookHint } from './core/look'
 import { namesToDraw, STARTER_SETS } from './core/starters'
-import { pickSiblings } from './core/siblings'
+import { pickSiblings, referenceSiblings } from './core/siblings'
 import { parseTitles, pool } from './generate'
 import type { Editor } from './store'
 import { Thumb } from './Thumb'
@@ -51,10 +51,13 @@ export function GenerateDialog({ ed, initialNames, onClose }: { ed: Editor; init
 
   const patch = (n: number, p: Partial<Item>) => setItems((now) => now.map((x, i) => (i === n ? { ...x, ...p } : x)))
 
-  /** The style guide for a round: icons you kept here first, then a few from the library. */
+  /** The style guide for a round: the library's reference icons, icons you kept here, then a few others. */
   const guides = (list: Item[]): StyleIcon[] => {
     const mine = list.filter((i) => i.keep && i.state === 'ready' && i.draft).map((i) => ({ name: i.name, shapes: i.draft!.shapes }))
-    return [...mine, ...pickSiblings(ed.library, size)].slice(0, 3)
+    // Reference icons always go; the ones kept here come next, then others from the library.
+    const refs = referenceSiblings(ed.library, size)
+    const lib = pickSiblings(ed.library, size).slice(refs.length)
+    return [...refs, ...mine, ...lib].slice(0, Math.max(3, refs.length))
   }
 
   const draw = async (list: Item[], which: number[]) => {
