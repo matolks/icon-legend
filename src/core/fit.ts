@@ -1,7 +1,7 @@
 import { boundsOf, inkSpread } from './geometry'
 import { classify, keylineSize } from './guideRules'
 import { atSize, type LookField } from './look'
-import { shapesFor, styleSizes, styleStroke, type Icon, type Library } from './model'
+import { newIcon, shapesFor, styleSizes, styleStroke, withShapes, type Icon, type Library, type Shape } from './model'
 import { rasterize } from './render'
 import { referencesOf } from './siblings'
 
@@ -175,3 +175,19 @@ export function outliers(lib: Library, withFine = false): { icon: Icon; issues: 
 
 /** The style fields that would fix these issues automatically. */
 export const fixesFor = (issues: FitIssue[]): LookField[] => [...new Set(issues.flatMap((i) => (i.fix ? [i.fix] : [])))]
+
+/**
+ * Style fit for a drawing that isn't in the library yet, judged as if it were added at this
+ * size. Stroke is left out: a new drawing always takes the library's stroke.
+ */
+export function draftFit(shapes: Shape[], size: number, lib: Library, typical = typicalOf(lib)): FitIssue[] {
+  const fresh = newIcon('Draft', lib.style)
+  const sized = fresh.variants[size] ? fresh : { ...fresh, variants: { ...fresh.variants, [size]: { strokeWidth: styleStroke(lib.style, size), shapes: null } } }
+  return styleFit(withShapes(sized, size, shapes), lib, typical).filter((i) => i.kind !== 'stroke')
+}
+
+/** What to tell the model when its drawing came out off-style, so the next try fixes it. */
+export function redrawHint(issues: FitIssue[]): string {
+  if (!issues.length) return ''
+  return `Your last try didn't match the library: ${issues.map((i) => i.message).join(' ')} Draw it again and fix that.`
+}

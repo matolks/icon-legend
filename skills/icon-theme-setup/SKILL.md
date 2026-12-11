@@ -49,4 +49,5 @@ After the user agrees:
 
 - Colours can be any CSS colour. `render_theme` reads hex, rgb() and hsl(); others show grey in that picture but work in the app.
 - Never write the library file by hand. The tools check every value and keep the file valid.
+- To draw icons in the new style next, follow the icon-design skill (the `draw_icons` prompt).
 - Nothing here needs an API key. The model doing the work is you.

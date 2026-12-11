@@ -51,6 +51,14 @@ ${recipes}
 - {"op":"order","ids":[..],"to":"front"|"back"}
 Ops run in order and later ops can use ids added earlier. "about" defaults to the shapes' middle.
 
+# Design rules
+- One idea per icon, drawn with the picture most people already know (house for home, magnifier for search, gear for settings, bell for alerts, trash can for delete). Don't mix two ideas.
+- Use the least detail that still reads at the real size. At 16 px keep to a few big parts; at 24 px and up a little more is fine.
+- Leave gaps of at least one stroke width between parts so they don't merge.
+- Size and center by eye: a circle or triangle needs to be a little bigger than a square to look the same size, and a play triangle sits slightly right of the middle.
+- Prefer straight lines, whole arcs and angles in 15° steps. Keep lines in one piece unless a break helps it read.
+- Match the other icons: same stroke, corner radius, line ends and fill, and about as much ink and as many parts.
+
 # Rules
 - When some shapes are selected, change only those (and shapes you add). Leave the rest exactly as they are.
 - Prefer few, simple ops. Don't redraw what already works.
