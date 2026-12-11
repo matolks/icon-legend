@@ -164,6 +164,30 @@ function chunk(type: string, data: Uint8Array): Uint8Array {
   return out
 }
 
+function pngOf(w: number, h: number, colorType: 0 | 2, raw: Uint8Array, deflate: (b: Uint8Array) => Uint8Array): Uint8Array {
+  const ihdr = new Uint8Array(13)
+  const dv = new DataView(ihdr.buffer)
+  dv.setUint32(0, w)
+  dv.setUint32(4, h)
+  ihdr.set([8, colorType, 0, 0, 0], 8)
+  const sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
+  const parts = [sig, chunk('IHDR', ihdr), chunk('IDAT', deflate(raw)), chunk('IEND', new Uint8Array())]
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
+  let o = 0
+  for (const p of parts) {
+    out.set(p, o)
+    o += p.length
+  }
+  return out
+}
+
+/** Encode `w`×`h` RGB pixels (three bytes each, row by row) as a colour PNG. */
+export function toRgbPng(w: number, h: number, rgb: Uint8Array, deflate: (b: Uint8Array) => Uint8Array): Uint8Array {
+  const raw = new Uint8Array((w * 3 + 1) * h)
+  for (let y = 0; y < h; y++) raw.set(rgb.subarray(y * w * 3, (y + 1) * w * 3), y * (w * 3 + 1) + 1)
+  return pngOf(w, h, 2, raw, deflate)
+}
+
 /**
  * Encode a coverage map as an 8-bit greyscale PNG. `deflate` is passed in (Node's
  * zlib.deflateSync) so this file stays free of Node imports. `grid` draws the icon's pixel
@@ -179,18 +203,5 @@ export function toPng(r: { w: number; h: number; ink: Uint8Array }, deflate: (b:
       raw[y * (r.w + 1) + 1 + x] = Math.round(paper - (r.ink[y * r.w + x] / 255) * (paper - 20))
     }
   }
-  const ihdr = new Uint8Array(13)
-  const dv = new DataView(ihdr.buffer)
-  dv.setUint32(0, r.w)
-  dv.setUint32(4, r.h)
-  ihdr.set([8, 0, 0, 0, 0], 8)
-  const sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
-  const parts = [sig, chunk('IHDR', ihdr), chunk('IDAT', deflate(raw)), chunk('IEND', new Uint8Array())]
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
-  let o = 0
-  for (const p of parts) {
-    out.set(p, o)
-    o += p.length
-  }
-  return out
+  return pngOf(r.w, r.h, 0, raw, deflate)
 }

@@ -1,9 +1,12 @@
 import { checkShapes } from '../../src/core/checks'
 import { svgFor, slug } from '../../src/core/export'
-import { newIcon, shapesFor, sizesOf, styleSizes, styleStroke, withShapes, type Icon, type Library } from '../../src/core/model'
+import { newIcon, shapesFor, sizesOf, styleSizes, styleStroke, withShapes, withStyleSizes, type Icon, type Library, type LibraryStyle } from '../../src/core/model'
 import { applyOps, describeShapes, OP_NAMES, type Op } from '../../src/core/ops'
 import { rasterize, toPng } from '../../src/core/render'
 import { SPECS } from '../../src/core/shapes'
+import { checkTheme, COLOR_FIELDS, newThemeId, ROLE_USE, SIZE_ROLES, themesOf, type Theme } from '../../src/core/theme'
+import { renderThemePng } from '../../src/core/themeRender'
+import SETUP_SKILL from '../../skills/icon-theme-setup/SKILL.md?raw'
 import { SYSTEM } from '../prompt'
 
 /**
@@ -28,8 +31,19 @@ function base64(bytes: Uint8Array): string {
 const section = (title: string) => SYSTEM.split('\n# ').find((s) => s.startsWith(title))?.slice(title.length).trim() ?? ''
 export const INSTRUCTIONS = `Icon Legend keeps a library of small UI icons as editable vector shapes in a JSON file. Read it with list_icons and get_icon, look at an icon with view_icon, and change it with edit_icon, which takes the same JSON edit ops as the app. Never write SVG by hand; export_svgs produces it.
 
+The library also has an icon style (its drawing sizes and strokes; set_style) and themes for the preview (colours, radius, font and icon size per role; get_theme, set_theme, render_theme). To match a project's own UI, follow the setup_theme prompt: read the project, propose, wait for the user's yes, then save.
+
 Canvas:
 ${section('Canvas')}`
+
+/** MCP prompts: the theme setup skill, for clients that offer server prompts. */
+export const PROMPTS = [
+  {
+    name: 'setup_theme',
+    description: "Read this project's colours, radius, font, icon sizes and current icon set, propose a matching Icon Legend theme and style, and save them once you agree.",
+    text: SETUP_SKILL.replace(/^---[\s\S]*?---\s*/, ''),
+  },
+]
 
 const text = (t: string): ToolResult => ({ content: [{ type: 'text', text: t }] })
 const oops = (t: string): ToolResult => ({ content: [{ type: 'text', text: t }], isError: true })
@@ -47,6 +61,19 @@ function sizeOf(icon: Icon, v: unknown): number {
   const s = num(v) ?? icon.source
   if (!icon.variants[s]) throw new Error(`"${icon.name}" has no ${s} px drawing. It has ${sizesOf(icon).join(', ')}.`)
   return s
+}
+
+function findTheme(lib: Library, key: unknown): Theme {
+  const themes = themesOf(lib.style)
+  if (key === undefined || key === '') return themes[0]
+  const k = String(key)
+  const t = themes.find((x) => x.id === k) ?? themes.find((x) => x.name.toLowerCase() === k.toLowerCase())
+  if (!t) throw new Error(`No theme "${k}". get_theme lists them.`)
+  return t
+}
+
+function styleText(style?: LibraryStyle): string {
+  return `Drawing sizes and strokes: ${styleSizes(style).map((s) => `${s} px stroke ${styleStroke(style, s)}`).join(', ')}.`
 }
 
 function findingsText(icon: Icon, size: number): string {
@@ -178,6 +205,96 @@ export function makeTools(deflate: Deflate): Tool[] {
         const size = num(a.size)
         const files = icons.flatMap((i) => sizesOf(i).filter((s) => size === undefined || s === size).map((s) => `--- ${slug(i.name)}-${s}.svg\n${svgFor(i, s)}`))
         return text(files.join('\n') || 'No icons have that size.')
+      },
+    },
+    {
+      name: 'get_theme',
+      description: "The library's icon style and preview themes. With no id, lists every theme briefly; with an id or name, returns that theme in full as JSON you can edit and pass to set_theme.",
+      inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'A theme id or name.' } } },
+      run: (a, store) => {
+        const lib = store.read()
+        const own = lib.style?.themes ?? []
+        if (a.id !== undefined) return text(JSON.stringify(findTheme(lib, a.id), null, 1))
+        const rows = themesOf(lib.style).map((t) => `- ${t.id}: ${t.name} (accent ${t.light.accent} / ${t.dark.accent}, radius ${t.radius}, sizes ${SIZE_ROLES.map((r) => `${r} ${t.sizes[r]}`).join(' ')})`)
+        const roles = SIZE_ROLES.map((r) => `${r}: ${ROLE_USE[r]}`).join('; ')
+        return text(`${styleText(lib.style)}\n\nThemes${own.length ? '' : ' (only the unsaved starter so far; set_theme adds the first)'}:\n${rows.join('\n')}\n\nColour fields, each with a light and a dark value: ${COLOR_FIELDS.map((f) => f.key).join(', ')}.\nSize roles: ${roles}.`)
+      },
+    },
+    {
+      name: 'set_theme',
+      description: "Add or change a preview theme. Pass only what you're changing; the rest keeps its value (or the starter's, for a new theme). Leave out id to add a theme, or pass an existing id to change it. Colours are any CSS colour.",
+      inputSchema: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: 'An existing theme id to change. Leave out to add a new theme.' },
+          name: { type: 'string' },
+          light: { type: 'object', description: `Colours for light mode: ${COLOR_FIELDS.map((f) => f.key).join(', ')}.`, additionalProperties: { type: 'string' } },
+          dark: { type: 'object', description: 'The same colours for dark mode.', additionalProperties: { type: 'string' } },
+          radius: { type: 'number', description: 'Card corner radius in px, 0 to 48.' },
+          font: { type: 'string', description: 'A CSS font-family list.' },
+          sizes: { type: 'object', description: `Icon size in px for each role: ${SIZE_ROLES.join(', ')}, growing from xs to xl.`, additionalProperties: { type: 'number' } },
+        },
+      },
+      run: (a, store) => {
+        const lib = store.read()
+        const own = lib.style?.themes ?? []
+        const id = str(a.id)
+        const base = id ? own.find((t) => t.id === id) : undefined
+        if (id && !base) return oops(`No saved theme "${id}". Leave out id to add one; get_theme lists the ids.`)
+        const theme = checkTheme({ ...a, id: base?.id ?? newThemeId() }, base, lib.style)
+        const themes = base ? own.map((t) => (t.id === theme.id ? theme : t)) : [...own, theme]
+        store.write({ ...lib, style: { ...lib.style, themes } })
+        return text(`${base ? 'Changed' : 'Added'} ${theme.name} (${theme.id}). Check it with render_theme on an icon or two.`)
+      },
+    },
+    {
+      name: 'set_style',
+      description: "Set the library's drawing sizes and the stroke at each, which every new icon starts with. With update_icons, existing icons get any missing size and these strokes too (their shapes stay as drawn). Themes are kept.",
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sizes: { type: 'array', items: { type: 'number' }, description: 'Whole px, 8 to 256, like [16, 24].' },
+          strokes: { type: 'object', additionalProperties: { type: 'number' }, description: 'Stroke width by size, like {"16": 1.5, "24": 2}. Sizes left out get the default (size / 16, rounded to a quarter).' },
+          update_icons: { type: 'boolean' },
+        },
+        required: ['sizes'],
+      },
+      run: (a, store) => {
+        const lib = store.read()
+        const raw = Array.isArray(a.sizes) ? a.sizes : []
+        const sizes = [...new Set(raw.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 8 && n <= 256))].sort((x, y) => x - y)
+        if (!sizes.length || sizes.length !== raw.length) return oops('sizes must be whole px from 8 to 256, each once.')
+        const strokes: Record<string, number> = {}
+        const given = (a.strokes && typeof a.strokes === 'object' ? a.strokes : {}) as Record<string, unknown>
+        for (const s of sizes) {
+          const v = given[s]
+          if (v === undefined) strokes[s] = styleStroke(undefined, s)
+          else if (typeof v !== 'number' || !(v >= 0.25 && v <= s / 4)) return oops(`The stroke at ${s} must be from 0.25 to ${s / 4}.`)
+          else strokes[s] = Math.round(v * 100) / 100
+        }
+        const style: LibraryStyle = { ...lib.style, sizes, strokes }
+        const icons =
+          a.update_icons === true
+            ? lib.icons.map((i) => {
+                const grown = withStyleSizes(i, style)
+                const variants = { ...grown.variants }
+                for (const s of sizes) variants[s] = { ...variants[s], strokeWidth: strokes[s] }
+                return { ...grown, variants }
+              })
+            : lib.icons
+        store.write({ ...lib, style, icons })
+        return text(`${styleText(style)}${a.update_icons === true ? ` Updated ${icons.length} icons.` : ' Existing icons are unchanged.'}`)
+      },
+    },
+    {
+      name: 'render_theme',
+      description: 'A PNG of one icon in a theme, light and dark: every role size in the text colour, on a card, on an accent button and in the danger colour. Use it to check a theme or an icon before you finish.',
+      inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'The icon id or name.' }, theme: { type: 'string', description: 'A theme id or name; the first theme if left out.' } }, required: ['id'] },
+      run: (a, store) => {
+        const lib = store.read()
+        const icon = find(lib, a.id)
+        const { png, note } = renderThemePng(icon, findTheme(lib, a.theme), deflate)
+        return { content: [{ type: 'image', data: base64(png), mimeType: 'image/png' }, { type: 'text', text: note }] }
       },
     },
     {

@@ -65,3 +65,61 @@ describe('MCP tools', () => {
     expect(textOf(call(store, 'list_recipes', {}))).toMatch(/"op":"grid"/)
   })
 })
+
+describe('MCP themes and style', () => {
+  const rpc = (store: Store, method: string, params: unknown = {}) => handleLine(JSON.stringify({ jsonrpc: '2.0', id: 7, method, params }), tools, store, 't')!
+
+  it('offers the setup skill as a prompt', () => {
+    const store = memory()
+    expect(rpc(store, 'initialize').result).toMatchObject({ capabilities: { prompts: {} } })
+    const list = rpc(store, 'prompts/list').result as { prompts: { name: string }[] }
+    expect(list.prompts.map((p) => p.name)).toEqual(['setup_theme'])
+    const got = rpc(store, 'prompts/get', { name: 'setup_theme' }).result as { messages: { content: { text: string } }[] }
+    const body = got.messages[0].content.text
+    expect(body).toMatch(/^# Set up Icon Legend/)
+    expect(body).toMatch(/set_theme/)
+    expect(rpc(store, 'prompts/get', { name: 'x' }).error?.code).toBe(-32602)
+  })
+
+  it('adds, changes and lists themes, keeping the style', () => {
+    const store = memory({ icons: [], style: { sizes: [16, 24] } })
+    expect(textOf(call(store, 'get_theme', {}))).toMatch(/unsaved starter/)
+    const added = textOf(call(store, 'set_theme', { name: 'Brand', light: { accent: '#7c3aed' }, radius: 10 }))
+    const id = added.match(/\((.+?)\)/)![1]
+    expect(store.lib.style?.sizes).toEqual([16, 24])
+    expect(store.lib.style?.themes?.[0]).toMatchObject({ id, name: 'Brand', radius: 10, sizes: { sm: 16, lg: 24 } })
+    call(store, 'set_theme', { id, dark: { accent: 'hsl(260 90% 70%)' } })
+    expect(store.lib.style?.themes?.[0]).toMatchObject({ light: { accent: '#7c3aed' }, dark: { accent: 'hsl(260 90% 70%)' } })
+    expect(JSON.parse(textOf(call(store, 'get_theme', { id: 'brand' }))).id).toBe(id)
+    const bad = call(store, 'set_theme', { id, light: { accent: 'nope;' }, sizes: { xs: 40 } })
+    expect(bad.isError).toBe(true)
+    expect(textOf(bad)).toMatch(/light.accent.*xs/s)
+    expect(call(store, 'set_theme', { id: 'missing' }).isError).toBe(true)
+  })
+
+  it('sets sizes and strokes, updating icons only when asked', () => {
+    const store = memory({ icons: [], style: { sizes: [16, 24], themes: [] } })
+    call(store, 'create_icon', { name: 'Bell' })
+    const r = call(store, 'set_style', { sizes: [16, 20, 24], strokes: { 16: 1.5, 20: 1.75, 24: 2 } })
+    expect(r.isError).toBeFalsy()
+    expect(store.lib.style).toMatchObject({ sizes: [16, 20, 24], strokes: { 16: 1.5, 20: 1.75, 24: 2 }, themes: [] })
+    expect(Object.keys(store.lib.icons[0].variants)).toEqual(['16', '24'])
+    call(store, 'set_style', { sizes: [16, 20, 24], strokes: { 16: 1.5, 20: 1.75, 24: 2 }, update_icons: true })
+    expect(store.lib.icons[0].variants[20].strokeWidth).toBe(1.75)
+    expect(call(store, 'set_style', { sizes: [16, 7] }).isError).toBe(true)
+    expect(call(store, 'set_style', { sizes: [16], strokes: { 16: 9 } }).isError).toBe(true)
+  })
+
+  it('renders an icon in a theme as a colour PNG', () => {
+    const store = memory({ icons: [], style: { sizes: [16, 24] } })
+    call(store, 'create_icon', { name: 'Dot', size: 24, ops: [{ op: 'add', shape: { kind: 'ellipse', x: 6, y: 6, w: 12, h: 12 } }] })
+    call(store, 'set_theme', { name: 'Odd', light: { accent: 'oklch(0.6 0.2 250)' } })
+    const r = call(store, 'render_theme', { id: 'Dot', theme: 'Odd' })
+    expect(r.isError).toBeFalsy()
+    const png = Uint8Array.from(atob(r.content[0].data!), (c) => c.charCodeAt(0))
+    expect([...png.subarray(1, 4)].map((c) => String.fromCharCode(c)).join('')).toBe('PNG')
+    expect(png[25]).toBe(2) // colour type: RGB
+    expect(textOf(r)).toMatch(/oklch.*grey/)
+    expect(call(store, 'render_theme', { id: 'Dot', theme: 'nope' }).isError).toBe(true)
+  })
+})

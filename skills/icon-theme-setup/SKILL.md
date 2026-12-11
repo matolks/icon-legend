@@ -1,0 +1,42 @@
+---
+name: icon-theme-setup
+description: Set up an Icon Legend library to match this project's UI. Use when the user asks to set up icons, an icon theme or icon sizes from their codebase, or to make Icon Legend match their app.
+---
+
+# Set up Icon Legend from this codebase
+
+You're working in the user's own app repo with the Icon Legend MCP server connected. The goal is a library theme and icon style that match how this app really looks, so every icon is drawn and previewed for it. Read, propose, wait for a yes, then save.
+
+## 1. Read the project
+
+Look, don't guess. Note the file each value came from.
+
+- **Colours:** CSS custom properties (`globals.css`, `app.css`, `:root` and `.dark` blocks), `tailwind.config.*` `theme.extend.colors`, Tailwind v4 `@theme` blocks, design token JSON (Style Dictionary, Tokens Studio), or a theme object in code (MUI, Chakra, styled-components). Find light and dark values for: background, surface (cards), raised (menus, popovers), text, muted text, faint text, accent (the brand or primary colour), text on accent, danger, success, warning.
+- **Radius and font:** the card corner radius (`--radius`, `rounded-xl` on cards) and the body font family.
+- **Icon sizes:** search for how icons are sized today: `size={...}`, `h-4 w-4` / `size-5` classes, `width="20"`, `--icon-size`, an `Icon` component's size prop. Group what you find into roles: xs (badges), sm (inline with body text, list rows), md (buttons, inputs, toolbars), lg (tab bars, headers), xl (tiles, empty states). Tailwind `h-4` is 16 px, `h-5` 20, `h-6` 24.
+- **Current icon set:** lucide, heroicons, phosphor, Material Symbols, SF Symbols names, or local SVGs. Open a few. Note the viewBox, stroke width, line caps and joins, and whether they're outline or filled.
+
+## 2. Propose
+
+Call `get_theme` to see the library as it stands. Then show the user one short proposal:
+
+- the theme name, then light and dark colours as a small table with where each came from
+- radius, font and the five role sizes, with the files that set them
+- the icon style: the drawing sizes for the library (usually the two most used icon sizes, like 16 and 24) and the stroke at each, matched to the current set (lucide is 2 on a 24 grid, so 1.33 at 16)
+
+Say which values you inferred and which you couldn't find. Ask before saving. Don't save on your own.
+
+## 3. Save and check
+
+After the user agrees:
+
+1. `set_style` with the sizes and strokes. Pass `update_icons: true` only if they said to change icons already in the library.
+2. `set_theme` with the theme. Leave out `id` to add a new one; pass an `id` from `get_theme` to change that one.
+3. Pick one or two icons with `list_icons` and call `render_theme` on them. Look at the picture: is the accent button readable, do the small sizes stay crisp, is any colour wrong? Fix with another `set_theme` call if needed.
+4. Tell the user what you saved and that the app's Preview tab now shows the theme.
+
+## Notes
+
+- Colours can be any CSS colour. `render_theme` reads hex, rgb() and hsl(); others show grey in that picture but work in the app.
+- Never write the library file by hand. The tools check every value and keep the file valid.
+- Nothing here needs an API key. The model doing the work is you.

@@ -12,6 +12,20 @@ npm test
 
 Icons live in your browser (localStorage), one library per key. Home's library menu switches, adds, renames and deletes libraries, and sets the sizes and strokes new icons get. "Save library file" and "Load…" move a library between browsers or ports.
 
+## Themes and sizes
+
+The Preview tab shows every icon in place, in a theme of yours. Each library keeps its own themes: light and dark colours, card radius, font, and an icon size for each role:
+
+| Role | Default | For |
+| --- | --- | --- |
+| xs | 12 | badges, inline with small text |
+| sm | 16 | body text, list rows, menus |
+| md | 20 | buttons, inputs, toolbars |
+| lg | 24 | tab bars, headers, navigation |
+| xl | 32 | tiles, empty states |
+
+Places in the preview ask for a role, not a number, so changing a theme's sizes moves every place with it. Each place shows the library drawing nearest its size and flags anything stretched more than 25%. The defaults come from the library's own sizes. "Import" reads a theme from pasted CSS variables (shadcn style `:root` and `.dark` blocks work) or a JSON tokens file, with no AI.
+
 ## Supabase (optional)
 
 Put `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env`, then run these in the Supabase SQL editor, in order: `supabase/icons.sql`, `limits.sql`, `libraries.sql`, and `delete.sql` if the app may delete rows. Never use the service key in the app.
@@ -38,4 +52,13 @@ npm run mcp:build
 claude mcp add icon-legend -- node "$PWD/server/dist/mcp.mjs" --library "$PWD/my-icons.json"
 ```
 
-Tools: `list_icons`, `get_icon`, `view_icon` (PNG), `create_icon`, `edit_icon`, `set_icon_info`, `check_icon`, `export_svgs`, `list_recipes`. Load the same file in the app with "Load…" to see the results.
+Tools: `list_icons`, `get_icon`, `view_icon` (PNG), `create_icon`, `edit_icon`, `set_icon_info`, `check_icon`, `export_svgs`, `list_recipes`, plus `get_theme`, `set_theme`, `set_style` and `render_theme` (PNG of an icon in a theme, light and dark). Load the same file in the app with "Load…" to see the results.
+
+No API key is needed here: the coding agent does the thinking, and the tools are plain code.
+
+### Match your own app
+
+Run this from your app's repo so the agent can read it. The server offers a `setup_theme` prompt, and the same steps ship as a skill in `skills/icon-theme-setup/SKILL.md`. The agent reads your CSS variables, Tailwind config or tokens, how icons are sized in your code and the icon set you use now, proposes a theme and style, waits for your yes, saves them, then checks its work with `render_theme`.
+
+- **Claude Code:** copy the skill into your app with `mkdir -p .claude/skills && cp -r /path/to/icon-legend/skills/icon-theme-setup .claude/skills/`, then ask "set up Icon Legend for this app". Or use the server's prompt from the `/` menu.
+- **Codex and other agents:** point them at the skill file, for example a line in your `AGENTS.md`: "To set up icons, follow /path/to/icon-legend/skills/icon-theme-setup/SKILL.md".
