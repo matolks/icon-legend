@@ -12,6 +12,7 @@ import { THEME_FORMAT, templateText, themeFromCode } from '../../src/core/themeI
 import { contrastIssues } from '../../src/core/palette'
 import { renderThemePng } from '../../src/core/themeRender'
 import SETUP_SKILL from '../../skills/icon-theme-setup/SKILL.md?raw'
+import DESIGN_SKILL from '../../skills/icon-design/SKILL.md?raw'
 import { SYSTEM } from '../prompt'
 import { pickLibrary, type Store } from './store'
 
@@ -38,17 +39,25 @@ function base64(bytes: Uint8Array): string {
 const section = (title: string) => SYSTEM.split('\n# ').find((s) => s.startsWith(title))?.slice(title.length).trim() ?? ''
 export const INSTRUCTIONS = `Icon Legend keeps libraries of small UI icons as editable vector shapes in JSON files. There can be several libraries, each with its own icons, style and themes: list_libraries shows them, and every other tool takes an optional library (id or name). Read icons with list_icons and get_icon, look at an icon with view_icon, and change it with edit_icon, which takes the same JSON edit ops as the app. Never write SVG by hand; export_svgs produces it.
 
-The library also has an icon style (its drawing sizes and strokes, set_style; its corner radius, line ends, outline or filled, clear space and detail, set_look) and themes for the preview (colours, radius, font and icon size per role; get_theme, set_theme, render_theme). To match a project's own UI, follow the setup_theme prompt: read the project, fill theme_template, show the user, and once they agree save it with import_theme. A locked style can only be changed in the app. Once the person is set up, open_app starts the app and gives its address. When you draw, match the reference icons that list_icons names, and fix what check_icon reports under Style fit. Follow the person's notes on the library (About this library, Style notes) that come with the style; only they change them, in the app.
+The library also has an icon style (its drawing sizes and strokes, set_style; its corner radius, line ends, outline or filled, clear space and detail, set_look) and themes for the preview (colours, radius, font and icon size per role; get_theme, set_theme, render_theme). To match a project's own UI, follow the setup_theme prompt: read the project, fill theme_template, show the user, and once they agree save it with import_theme. A locked style can only be changed in the app. Once the person is set up, open_app starts the app and gives its address. When you draw, follow the draw_icons prompt: match the reference icons that list_icons names, keep to the design rules below, check each icon at real size with view_icon, and fix what check_icon reports under Style fit. Follow the person's notes on the library (About this library, Style notes) that come with the style; only they change them, in the app.
 
 Canvas:
-${section('Canvas')}`
+${section('Canvas')}
 
-/** MCP prompts: the theme setup skill, for clients that offer server prompts. */
+Design rules:
+${section('Design rules')}`
+
+/** MCP prompts: the theme setup and drawing skills, for clients that offer server prompts. */
 export const PROMPTS = [
   {
     name: 'setup_theme',
     description: "Read this project's colours, radius, font, icon sizes and current icon set, propose a matching Icon Legend theme and style, and save them once you agree.",
     text: SETUP_SKILL.replace(/^---[\s\S]*?---\s*/, ''),
+  },
+  {
+    name: 'draw_icons',
+    description: 'Draw new icons, or fix old ones, so they match the library: learn its style and references, plan, draw, check at real size, fix.',
+    text: DESIGN_SKILL.replace(/^---[\s\S]*?---\s*/, ''),
   },
 ]
 

@@ -197,13 +197,15 @@ export function useEditor(libraryId: string) {
 
   /** Several new drawn icons at once, as one undo step (generating a set). Opens the first. */
   const addIcons = useCallback(
-    (list: { name: string; size: number; shapes: Shape[]; tags?: string[] }[]) => {
+    (list: { name: string; size: number; shapes: Shape[]; tags?: string[]; more?: Record<number, Shape[]> }[]) => {
       if (!list.length) return
       const style = libRef.current.style
-      const made = list.map(({ name, size, shapes, tags }) => {
+      const made = list.map(({ name, size, shapes, tags, more }) => {
         const fresh = newIcon(name, style)
         const sized = fresh.variants[size] ? fresh : { ...fresh, variants: { ...fresh.variants, [size]: { strokeWidth: styleStroke(style, size), shapes: null } } }
-        const icon = withShapes(sized, size, shapes)
+        let icon = withShapes(sized, size, shapes)
+        // Sizes drawn on their own; the rest copy the main drawing.
+        for (const [s, own] of Object.entries(more ?? {})) if (icon.variants[Number(s)] && own.length) icon = withShapes(icon, Number(s), own)
         return tags?.length ? { ...icon, tags } : icon
       })
       update((l) => ({ ...l, icons: [...made, ...l.icons] }))

@@ -48,6 +48,24 @@ describe('screens', () => {
     expect(html).toContain('Pick some names')
   })
 
+  it('shows what new icons will match before drawing', async () => {
+    const { GenerateDialog } = await import('./GenerateDialog')
+    const { makeRect } = await import('./core/geometry')
+    const { newIcon, withShapes } = await import('./core/model')
+    const icon = withShapes(newIcon('Card', { sizes: [16, 24] }), 16, [{ ...makeRect({ x: 2, y: 2, w: 12, h: 12 }, 1), fill: false, stroke: true }])
+    const style = { sizes: [16, 24], references: [icon.id], about: 'A budgeting app', notes: 'Rounded, airy' }
+    const html = renderToStaticMarkup(<GenerateDialog ed={{ library: { id: 'x', icons: [icon], style } } as never} initialNames={['Wallet']} onClose={() => {}} />)
+    expect(html).toContain('Claude matches')
+    expect(html).toContain('aria-label="Card"')
+    expect(html).toContain('A budgeting app')
+    expect(html).toContain('Rounded, airy')
+    expect(html).toContain('draw it again if it&#x27;s off')
+    expect(html).toContain('Also draw it at 24 px')
+    const bare = renderToStaticMarkup(<GenerateDialog ed={{ library: { id: 'y', icons: [] } } as never} onClose={() => {}} />)
+    expect(bare).toContain('No reference icons yet')
+    expect(bare).toContain('No notes for Claude yet')
+  })
+
   it('shows the style panel with a before and after grid', async () => {
     const { StylePanel } = await import('./StylePanel')
     const { makeRect } = await import('./core/geometry')

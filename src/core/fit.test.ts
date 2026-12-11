@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { makeEllipse, makeRect } from './geometry'
-import { fixesFor, inkWeight, issueKey, markedFine, outliers, styleFit, typicalOf, typicalWeight } from './fit'
+import { draftFit, fixesFor, inkWeight, redrawHint, issueKey, markedFine, outliers, styleFit, typicalOf, typicalWeight } from './fit'
 import { restyleIcon } from './look'
 import { newIcon, withShapes, type Icon, type Library, type Shape } from './model'
 import { pickSiblings, referenceSiblings, toggleReference } from './siblings'
@@ -94,5 +94,14 @@ describe('reference icons', () => {
     expect(pickSiblings(lib, 24, icons[2].id).map((s) => s.name)).toEqual(['D', 'E', 'F'])
     expect(toggleReference(lib, icons[3].id)).toEqual([icons[2].id, icons[4].id, icons[5].id])
     expect(pickSiblings({ icons }, 24).map((s) => s.name)).toEqual(['A', 'B', 'C'])
+  })
+
+  it('checks a new drawing before it joins the library, and says what to fix', () => {
+    const lib: Library = { icons: [ring('Circle')], style: { sizes: [16, 24], strokes: { 16: 1, 24: 1.5 }, padding: 1, paint: 'outline' } }
+    expect(draftFit([line(makeEllipse({ x: 2, y: 2, w: 20, h: 20 }))], 24, lib)).toEqual([])
+    const off = draftFit([{ ...makeRect({ x: 0.5, y: 0.5, w: 23, h: 23 }), fill: true, stroke: false }], 24, lib)
+    expect(off.map((i) => i.kind)).toEqual(['padding', 'paint', 'keyline'])
+    expect(redrawHint(off)).toMatch(/^Your last try didn't match the library: Runs into the clear space.*Draw it again and fix that\.$/)
+    expect(redrawHint([])).toBe('')
   })
 })

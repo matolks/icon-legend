@@ -169,6 +169,8 @@ For a key, copy `server/.env.example` to `server/.env` and fill in `ANTHROPIC_AP
 
 Everyone who downloads Icon Legend uses their own key or their own sign-in. Nothing is shared. The helper only runs the command; it never reads your Claude Code or Codex login. Settings → Agents shows which one is in use.
 
+**Make icons from names** shows what Claude will match before it starts: your reference icons and your notes for the library. Each new icon is checked against the library's style and drawn once more if it comes out off. Tick **Also draw it at 24 px** (or your other sizes) to have each size drawn on its own instead of scaled.
+
 Claude never changes an icon behind your back. New versions show up beside your current drawing, with **Current** picked until you choose one, and land only when you press **Use it**, **Replace** or **Add**, as one undo step.
 
 </details>
@@ -197,6 +199,8 @@ mkdir -p .claude/skills && cp -r /path/to/icon-legend/skills/icon-theme-setup .c
 ```
 
 For Codex, add a line to your `AGENTS.md`: "To set up icons, follow /path/to/icon-legend/skills/icon-theme-setup/SKILL.md".
+
+**Draw icons that fit.** The `icon-design` skill (also the `draw_icons` prompt) tells the agent how to draw for your library: look at the reference icons and notes, use the picture most people know, keep detail low and gaps open, check each icon at real size and fix what `check_icon` finds. Copy it in the same way as the setup skill.
 
 When you're set up, ask the agent to "open Icon Legend": `open_app` starts `npm run dev` in the background and gives you the address.
 
@@ -271,7 +275,7 @@ src/            the app (React)
   core/         shapes, geometry, booleans, checks, export, themes, edit ops
 server/         the local helper and its Claude, Claude Code and Codex backends
   mcp/          the MCP server
-skills/         the theme setup skill for coding agents
+skills/         skills for coding agents: theme setup and drawing icons
 supabase/       schema.sql for the optional database
 scripts/        dev runner and one-off tools
 docs/mark/      the app mark as SVG and as a library file

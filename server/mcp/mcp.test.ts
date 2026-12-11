@@ -4,7 +4,7 @@ import { libraryToFile, parseLibrariesFile } from '../../src/core/libraryFile'
 import { newIcon, type Library } from '../../src/core/model'
 import { fileStore, folderStore, pickLibrary, type Io } from './store'
 import { handleLine } from './protocol'
-import { makeTools, type Store } from './tools'
+import { INSTRUCTIONS, makeTools, type Store } from './tools'
 
 const tools = makeTools(deflateSync)
 /** A store of libraries in memory. lib is the first one, which most tests use alone. */
@@ -88,12 +88,15 @@ describe('MCP themes and style', () => {
     const store = memory()
     expect(rpc(store, 'initialize').result).toMatchObject({ capabilities: { prompts: {} } })
     const list = rpc(store, 'prompts/list').result as { prompts: { name: string }[] }
-    expect(list.prompts.map((p) => p.name)).toEqual(['setup_theme'])
+    expect(list.prompts.map((p) => p.name)).toEqual(['setup_theme', 'draw_icons'])
     const got = rpc(store, 'prompts/get', { name: 'setup_theme' }).result as { messages: { content: { text: string } }[] }
     const body = got.messages[0].content.text
     expect(body).toMatch(/^# Set up Icon Legend/)
     expect(body).toMatch(/set_theme/)
     expect(rpc(store, 'prompts/get', { name: 'x' }).error?.code).toBe(-32602)
+    const draw = rpc(store, 'prompts/get', { name: 'draw_icons' }).result as { messages: { content: { text: string } }[] }
+    expect(draw.messages[0].content.text).toMatch(/^# Draw icons that match the library/)
+    expect(INSTRUCTIONS).toMatch(/Design rules:\n- One idea per icon/)
   })
 
   it('starts the app once and says where it is', () => {
