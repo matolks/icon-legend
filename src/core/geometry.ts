@@ -390,6 +390,44 @@ export function snapShapes(shapes: Shape[], step: number): Shape[] {
   return shapes.map((s) => mapPoints(s, (p) => ({ x: q(p.x), y: q(p.y) })))
 }
 
+/**
+ * How far a shape's ink spreads past its path: half the stroke for an outline, nothing for a
+ * filled shape (the fill's edge is the crisp one). Grid checks and grid snapping share this.
+ */
+export const inkSpread = (s: Shape, strokeWidth: number) => (s.stroke && !s.fill ? strokeWidth / 2 : 0)
+
+/** The ink edges of a shape that miss the grid: left, top, right, bottom. */
+export function offGridEdges(s: Shape, strokeWidth: number, step = 0.5): number[] {
+  const b = boundsOf([s])
+  if (!b) return []
+  const h = inkSpread(s, strokeWidth)
+  const near = (v: number) => Math.abs(v / step - Math.round(v / step)) < 1e-6
+  return [b.x - h, b.y - h, b.x + b.w + h, b.y + b.h + h].filter((v) => !near(v))
+}
+
+/**
+ * Stretch each shape the least it takes for its ink edges to land on the grid, so it draws
+ * crisp. Unlike {@link snapShapes} it keeps curves smooth: the whole shape is moved and
+ * scaled, never its points one by one. A side too small to round is only moved.
+ */
+export function gridShapes(shapes: Shape[], strokeWidth: number, step = 0.5): Shape[] {
+  const q = (v: number) => Math.round(Math.round(v / step) * step * 1000) / 1000
+  return shapes.map((s) => {
+    const b = boundsOf([s])
+    if (!b) return s
+    const h = inkSpread(s, strokeWidth)
+    const axis = (lo: number, len: number) => {
+      const a = q(lo - h) + h
+      const z = q(lo + len + h) - h
+      return z - a > 1e-6 && len > 1e-6 ? { a, k: (z - a) / len } : { a, k: 1 }
+    }
+    const x = axis(b.x, b.w)
+    const y = axis(b.y, b.h)
+    if (x.a === b.x && y.a === b.y && x.k === 1 && y.k === 1) return s
+    return mapPoints(s, (p) => ({ x: x.a + (p.x - b.x) * x.k, y: y.a + (p.y - b.y) * y.k }))
+  })
+}
+
 /** Is `p` inside the polygon `poly`? Even-odd ray casting. */
 export function inPolygon(p: Pt, poly: Pt[]): boolean {
   let inside = false

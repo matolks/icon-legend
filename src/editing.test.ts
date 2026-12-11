@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { hollow, makeLive, mirrorHalf, relive } from './boolean'
-import { axisSym, boundsOf, inPolygon, makeEllipse, makeLine, makeRect, scaleAbout } from './geometry'
+import { hollow, makeLive, mirrorHalf, relive } from './core/boolean'
+import { axisSym, boundsOf, inPolygon, makeEllipse, makeLine, makeRect, scaleAbout } from './core/geometry'
 import { fmtBytes } from './Home'
-import { makeShape } from './shapes'
+import { makeShape } from './core/shapes'
 
 const box = (s: Parameters<typeof boundsOf>[0][number]) => {
   const b = boundsOf([s])!

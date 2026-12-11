@@ -1,0 +1,50 @@
+import type { Finding } from './core/checks'
+import type { Shape } from './core/model'
+import type { TagPlan } from './core/tags'
+
+/**
+ * Calls to the local agent server (npm run agent), through Vite's /api proxy. The browser
+ * never holds the API key; if the server isn't running, every call says how to start it.
+ */
+
+export type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number }
+export type Draft = { shapes: Shape[]; note: string; errors: string[]; findings: Finding[]; rounds: number; usage: Usage }
+export type Health = { ready: boolean; model: string | null; why?: string }
+
+export const START_HINT = 'Start the helper with npm run agent. It reads your API key from server/.env.'
+
+export class AgentError extends Error {}
+
+async function call<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(path, body === undefined ? { signal } : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal })
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e
+    throw new AgentError(START_HINT)
+  }
+  // Vite answers a dead proxy target with a 5xx and an empty or HTML body.
+  const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null
+  if (!data) throw new AgentError(START_HINT)
+  if (!res.ok) throw new AgentError(data.error ?? `The helper said ${res.status}.`)
+  return data
+}
+
+export const health = () => call<Health>('/api/health')
+
+export type EditAsk = { shapes: Shape[]; size: number; strokeWidth: number; selection: string[]; prompt: string }
+export const askEdit = (ask: EditAsk, signal?: AbortSignal) => call<Draft>('/api/edit', ask, signal)
+
+export const usageText = (u: Usage) => {
+  const k = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n))
+  return `${k(u.input + u.cacheRead + u.cacheWrite)} in · ${k(u.output)} out`
+}
+
+export type TagAsk = { icons: { id: string; name: string; tags?: string[] }[]; mode: 'suggest' | 'tidy'; ids?: string[]; hint?: string }
+export type TagAnswer = { plan: TagPlan; note: string; usage: Usage }
+export const askTags = (ask: TagAsk, signal?: AbortSignal) => call<TagAnswer>('/api/tags', ask, signal)
+
+export type StyleIcon = { name: string; shapes: Shape[] }
+export type MakeAsk = { name: string; size: number; strokeWidth: number; ask?: string; current?: Shape[]; siblings?: StyleIcon[]; count?: number }
+export type Made = { versions: Draft[]; failed: string[]; usage: Usage }
+export const askMake = (ask: MakeAsk, signal?: AbortSignal) => call<Made>('/api/make', ask, signal)

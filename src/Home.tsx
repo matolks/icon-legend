@@ -1,11 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { databaseReady, listSaved, statusOf, type SavedIcon } from './database'
-import { isBlank, svgsFor } from './export'
-import { onTagColor, sizesOf, tagColor, TAG_COLORS, type Icon } from './model'
+import { DEFAULT_ID } from './libraries'
+import { databaseReady, listSaved, saveIcons, statusOf, type SavedIcon } from './database'
+import { TagHelp } from './TagHelp'
+import { GenerateDialog } from './GenerateDialog'
+import { isBlank, svgsFor } from './core/export'
+import { save } from './download'
+import { libraryToFile, parseLibraryFile } from './core/libraryFile'
+import { onTagColor, sizesOf, tagColor, TAG_COLORS, type Icon } from './core/model'
+import { LibraryMenu, type LibraryControls } from './LibraryMenu'
 import { Glyph } from './ProofStrip'
 import type { Editor } from './store'
 
-type Props = { ed: Editor; onOpen: (id: string) => void; onNew: () => void; onDelete: (id: string) => void; dbVersion: number }
+type Props = { ed: Editor; libraries: LibraryControls; onOpen: (id: string) => void; onNew: () => void; onDelete: (id: string) => void; dbVersion: number }
 
 /** The bytes the exported SVGs of every size take up together. */
 export function fileBytes(icon: Icon): number {
@@ -43,7 +49,7 @@ function TextPick<T extends string>({ label, value, set, options }: { label: str
 }
 
 /** Every icon in the library at a glance, filterable by tag and file size. Clicking one opens it. */
-export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
+export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Props) {
   const [query, setQuery] = useState('')
   const [tags, setTags] = useState<string[]>([])
   // With several tags picked: show icons that have every one of them, or any of them.
@@ -75,22 +81,38 @@ export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
 
   // What's in the database, so stored icons can be marked. Re-read after saves and deletes.
   const [saved, setSaved] = useState<Map<string, SavedIcon> | null>(null)
+  const [reread, setReread] = useState(0)
+  const [saving, setSaving] = useState(false)
+  const [generating, setGenerating] = useState(false)
   useEffect(() => {
     if (!databaseReady) return
     let live = true
-    listSaved()
+    listSaved(ed.library.id ?? DEFAULT_ID)
       .then((rows) => live && setSaved(new Map(rows.map((r) => [r.id, r]))))
       .catch(() => live && setSaved(null))
     return () => {
       live = false
     }
-  }, [dbVersion])
+  }, [dbVersion, reread])
 
   useEffect(() => {
     if (naming) nameRef.current?.focus()
   }, [naming])
 
   const all = ed.library.icons
+  const changed = saved ? all.filter((i) => saved.has(i.id) && statusOf(i, saved.get(i.id)) === 'changed') : []
+  const saveChanged = async () => {
+    setSaving(true)
+    try {
+      await saveIcons(changed, ed.library)
+      setFileNote(`Saved ${changed.length} to the database.`)
+      setReread((n) => n + 1)
+    } catch (e) {
+      setFileNote(`Couldn’t save: ${(e as Error).message}`)
+    } finally {
+      setSaving(false)
+    }
+  }
   const bytes = useMemo(() => new Map(all.map((i) => [i.id, fileBytes(i)])), [all])
   const libraryBytes = useMemo(() => [...bytes.values()].reduce((a, b) => a + b, 0), [bytes])
   /** Each tag with how many icons have it and how big they are together. */
@@ -141,13 +163,30 @@ export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
     setTagging(to)
   }
 
+  // Moving the library: a file out, a file in. Browsers keep saved work per address, so this is
+  // how it follows the app to a new port or another machine.
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [fileNote, setFileNote] = useState('')
+  const exportLibrary = () => save(`icon-library-${new Date().toISOString().slice(0, 10)}.json`, libraryToFile(ed.library), 'application/json')
+  const importFile = async (f: File | undefined) => {
+    if (!f) return
+    try {
+      const { added, replaced } = ed.importLibrary(parseLibraryFile(await f.text()))
+      setFileNote(`Loaded ${added} new${replaced ? `, updated ${replaced}` : ''}. ⌘Z undoes it.`)
+    } catch (e) {
+      setFileNote((e as Error).message)
+    }
+    if (fileRef.current) fileRef.current.value = ''
+  }
+
   const toggleOn = (id: string, t: string) => ed.setTags([id], (now) => (now.includes(t) ? now.filter((x) => x !== t) : [...now, t]))
 
   return (
     <main className={tagging ? 'home tagging' : 'home'}>
+      {generating && <GenerateDialog ed={ed} onClose={() => setGenerating(false)} />}
       <div className="home-head">
         <h1>
-          Icons <span>{filtered ? `${icons.length} of ${all.length}` : all.length}</span>
+          <LibraryMenu ed={ed} libraries={libraries} /> <span>{filtered ? `${icons.length} of ${all.length}` : all.length}</span>
           <span className="home-size" title="Every icon's exported SVGs, all sizes together">{fmtBytes(libraryBytes)} in all</span>
         </h1>
         <div className="search-wrap">
@@ -169,6 +208,24 @@ export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
               ×
             </button>
           )}
+        </div>
+        <div className="home-file">
+          {fileNote && <span className="home-file-note" role="status">{fileNote}</span>}
+          {changed.length > 0 && (
+            <button className="primary" disabled={saving} title={`Save the ${changed.length} icons changed since they were stored, tags included`} onClick={saveChanged}>
+              {saving ? 'Saving…' : `Save ${changed.length} changed`}
+            </button>
+          )}
+          <button title="Claude draws a set of icons from a list of names, in this library's style. You pick which to keep." onClick={() => setGenerating(true)}>
+            Make from names…
+          </button>
+          <button title="Download every icon and tag colour as one file, to back up or load somewhere else" onClick={exportLibrary}>
+            Save library file
+          </button>
+          <button title="Load icons from a library file. Same icons are updated, new ones are added." onClick={() => fileRef.current?.click()}>
+            Load…
+          </button>
+          <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => importFile(e.target.files?.[0])} />
         </div>
       </div>
 
@@ -241,6 +298,7 @@ export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
           <TextPick label="Sort" value={sort} set={setSort} options={SORTS} />
         </div>
       </div>
+      <TagHelp ed={ed} shown={icons} />
 
       {tagging && (
         <div className="tag-pop" role="dialog" aria-label={`Edit tag ${tagging}`}>

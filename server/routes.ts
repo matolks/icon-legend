@@ -1,0 +1,87 @@
+import type { Shape } from '../src/core/model'
+import { draw, type Draft } from './agent'
+import { ModelError, type Model } from './claude'
+import { makeVersions, type StyleIcon } from './regen'
+import { askTags, type TagIcon } from './tags'
+
+/**
+ * The agent's HTTP routes as plain functions, so tests call them without a socket.
+ * Every route takes and returns JSON.
+ */
+
+export type Deps = { model: Model | null; whyNoModel?: string; deflate: (b: Uint8Array) => Uint8Array }
+
+export type Reply = { status: number; body: unknown }
+
+const ok = (body: unknown): Reply => ({ status: 200, body })
+const fail = (status: number, error: string): Reply => ({ status, body: { error } })
+
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+const isShapes = (v: unknown): v is Shape[] => Array.isArray(v) && v.every((s) => s && typeof s === 'object' && typeof (s as Shape).id === 'string' && Array.isArray((s as Shape).contours))
+
+type EditBody = { shapes: unknown; size: unknown; strokeWidth: unknown; selection?: unknown; prompt: unknown }
+
+async function edit(body: EditBody, deps: Deps): Promise<Reply> {
+  if (!deps.model) return fail(503, deps.whyNoModel ?? 'No model set up.')
+  if (!isShapes(body.shapes) || !isNum(body.size) || !isNum(body.strokeWidth)) return fail(400, 'Send shapes, size and strokeWidth.')
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : ''
+  if (!prompt) return fail(400, 'Say what to change.')
+  if (prompt.length > 2000) return fail(400, 'Keep the ask under 2000 characters.')
+  const selection = Array.isArray(body.selection) ? body.selection.filter((x): x is string => typeof x === 'string') : []
+  const draft: Draft = await draw({ shapes: body.shapes, size: body.size, strokeWidth: body.strokeWidth, only: selection, ask: prompt }, deps.model, deps.deflate)
+  return ok(draft)
+}
+
+type TagBody = { icons?: unknown; mode?: unknown; ids?: unknown; hint?: unknown }
+
+async function tags(body: TagBody, deps: Deps): Promise<Reply> {
+  if (!deps.model) return fail(503, deps.whyNoModel ?? 'No model set up.')
+  const icons = Array.isArray(body.icons)
+    ? body.icons.filter((i): i is TagIcon => !!i && typeof i === 'object' && typeof (i as TagIcon).id === 'string' && typeof (i as TagIcon).name === 'string')
+    : []
+  if (!icons.length) return fail(400, 'Send the icons, with ids and names.')
+  if (icons.length > 1500) return fail(400, 'That is more icons than one ask can take (1500).')
+  const mode = body.mode === 'tidy' ? 'tidy' : 'suggest'
+  const ids = Array.isArray(body.ids) ? body.ids.filter((x): x is string => typeof x === 'string') : undefined
+  const hint = typeof body.hint === 'string' ? body.hint.slice(0, 500) : undefined
+  return ok(await askTags({ icons, mode, ids, hint }, deps.model))
+}
+
+type MakeBody = { name?: unknown; size?: unknown; strokeWidth?: unknown; ask?: unknown; current?: unknown; siblings?: unknown; count?: unknown }
+
+async function make(body: MakeBody, deps: Deps): Promise<Reply> {
+  if (!deps.model) return fail(503, deps.whyNoModel ?? 'No model set up.')
+  const name = typeof body.name === 'string' ? body.name.trim().slice(0, 120) : ''
+  if (!name) return fail(400, 'Say what the icon is.')
+  if (!isNum(body.size) || !isNum(body.strokeWidth)) return fail(400, 'Send size and strokeWidth.')
+  const siblings = Array.isArray(body.siblings)
+    ? body.siblings.filter((s): s is StyleIcon => !!s && typeof s === 'object' && typeof (s as StyleIcon).name === 'string' && isShapes((s as StyleIcon).shapes)).slice(0, 3)
+    : []
+  const made = await makeVersions(
+    {
+      name,
+      size: body.size,
+      strokeWidth: body.strokeWidth,
+      ask: typeof body.ask === 'string' ? body.ask.slice(0, 1000) : undefined,
+      current: isShapes(body.current) ? body.current : undefined,
+      siblings,
+      count: isNum(body.count) ? body.count : 3,
+    },
+    deps.model,
+    deps.deflate,
+  )
+  return ok(made)
+}
+
+export async function route(method: string, path: string, body: unknown, deps: Deps): Promise<Reply> {
+  try {
+    if (method === 'GET' && path === '/api/health') return ok({ ok: true, ready: !!deps.model, model: deps.model?.name ?? null, why: deps.model ? undefined : deps.whyNoModel })
+    if (method === 'POST' && path === '/api/edit') return await edit((body ?? {}) as EditBody, deps)
+    if (method === 'POST' && path === '/api/make') return await make((body ?? {}) as MakeBody, deps)
+    if (method === 'POST' && path === '/api/tags') return await tags((body ?? {}) as TagBody, deps)
+    return fail(404, 'No such route.')
+  } catch (e) {
+    if (e instanceof ModelError) return fail(e.status === 429 ? 429 : 502, e.message)
+    return fail(500, (e as Error).message || 'Something broke.')
+  }
+}

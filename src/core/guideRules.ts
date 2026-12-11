@@ -203,11 +203,20 @@ export const strokeFor = (m: Master) => defaultStroke(m)
 
 /* ---------- Matching shapes while editing ---------- */
 
-/** A keyline's size at any canvas size: the 16 table for 16, the 24 table scaled for the rest. */
+/**
+ * A keyline's size at any canvas size: the tables for 16 and 24, and the 24 table scaled for
+ * the rest, rounded so the shape still centres on the ½ grid (canvas minus width a whole number).
+ */
 export function keylineSize(k: Keyline, size: number): [number, number] {
-  if (size === 16) return k.sizes[16]
+  if (size === 16 || size === 24) return k.sizes[size]
+  const fit = (v: number) => {
+    const raw = (v * size) / 24
+    const whole = Math.round(raw)
+    // Odd canvases centre whole widths on the ½ grid too, since (size − w) / 2 lands on .5.
+    return Math.abs(raw - whole) < 1e-9 ? raw : whole
+  }
   const [w, h] = k.sizes[24]
-  return [(w * size) / 24, (h * size) / 24]
+  return [fit(w), fit(h)]
 }
 
 const byId = (id: string) => KEYLINES.find((k) => k.id === id)!

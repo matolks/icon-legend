@@ -1,14 +1,16 @@
 import { useRef, useState, type ReactNode } from 'react'
+import { AskPanel } from './AskPanel'
+import { VersionsPanel } from './VersionsPanel'
 import { Panel } from './Panel'
-import { mirrorHalf, repeatSlice, flatten, hollow, liveLabel, makeLive, outlineStroke, relive, type BooleanOp, type LiveOp } from './boolean'
+import { mirrorHalf, repeatSlice, flatten, hollow, liveLabel, makeLive, outlineStroke, relive, type BooleanOp, type LiveOp } from './core/boolean'
 import { EMPTY, parseKey, type Selection } from './Canvas'
-import { axisOf, lineAngle, lineFrame, scaleAbout, shapeD, symAt, symCenter, symCopies, symmetrize, type Sym, type SymMode } from './geometry'
+import { axisOf, lineAngle, lineFrame, scaleAbout, shapeD, symAt, symCenter, symCopies, symmetrize, type Sym, type SymMode, gridShapes, offGridEdges } from './core/geometry'
 import { isMainMode, SymPicker } from './SymPicker'
-import { alignShapes, boundsOf, cornerAngles, evenRadii, flipShapes, pivotFor, pivotOf, openAt, removeSides, joinEnds, mapPoints, rotateShapes, skewShapes, toDiamond, type Align, type EndRef } from './geometry'
-import { sizesOf, uid, type Pt, type Shape } from './model'
-import { regenerate, scaleTurned, SPECS, turnedFrame } from './shapes'
+import { alignShapes, boundsOf, cornerAngles, evenRadii, flipShapes, pivotFor, pivotOf, openAt, removeSides, joinEnds, mapPoints, rotateShapes, skewShapes, toDiamond, type Align, type EndRef } from './core/geometry'
+import { sizesOf, uid, type Pt, type Shape } from './core/model'
+import { regenerate, scaleTurned, SPECS, turnedFrame } from './core/shapes'
 import { MatchPanel } from './MatchPanel'
-import { classify } from './guideRules'
+import { classify } from './core/guideRules'
 import { ShapeThumb } from './ShapePicker'
 import type { Editor } from './store'
 
@@ -256,6 +258,9 @@ export type SymControls = {
   setOpen: (open: boolean) => void
   showLine: boolean
   setShowLine: (show: boolean) => void
+  /** Live mirror: moving a point in Edit points moves its match across the line too. */
+  mirrorOn: boolean
+  setMirrorOn: (on: boolean) => void
 }
 
 /** Name the side of a line a direction points to: 'left', 'top', 'top left' and so on. */
@@ -291,6 +296,7 @@ export function Inspector({ ed, sel, setSel, step, say, sym, onEnterGroup }: Pro
   const [keepRatio, setKeepRatio] = useState(false)
   const [scalePct, setScalePct] = useState('')
   const [hollowW, setHollowW] = useState<number | null>(null)
+  const soft = selected.filter((s) => !s.locked && offGridEdges(s, variant.strokeWidth).length > 0)
 
   // Make symmetric. With one shape the line is the one shown on the canvas; with several,
   // each shape mirrors across its own middle unless a line was set.
@@ -570,95 +576,6 @@ export function Inspector({ ed, sel, setSel, step, say, sym, onEnterGroup }: Pro
 
   return (
     <aside className="inspector" aria-label="Properties">
-      <Panel id="size" title={`${size} px`} meta={isSource ? 'Main drawing' : follows ? `Copies ${icon.source} px` : 'Own drawing'}>
-        <Num
-          label="Stroke width"
-          slider
-          value={variant.strokeWidth}
-          min={0.25}
-          max={Math.max(4, size / 8)}
-          step={0.25}
-          onBegin={ed.checkpoint}
-          onChange={(v) => ed.setStroke(v, true)}
-        />
-        {isSource ? (
-          <>
-            <p className="status">The main drawing. Other sizes copy it until you edit them.</p>
-            {sizesOf(icon)
-              .filter((sz) => sz !== icon.source && icon.variants[sz].shapes)
-              .map((sz) => (
-                <div key={sz} className="own">
-                  <span>
-                    <b>{sz} px</b> has its own drawing, so changes here don't reach it.
-                  </span>
-                  <span className="own-actions">
-                    <button title={`Make ${sz} px copy this drawing again`} onClick={() => ed.followSource(sz)}>
-                      Copy this to {sz}
-                    </button>
-                    <button title={`Use the ${sz} px drawing here instead`} onClick={() => ed.copyFrom(sz)}>
-                      Use {sz} here
-                    </button>
-                  </span>
-                </div>
-              ))}
-          </>
-        ) : follows ? (
-          <p className="status">
-            Copies the {icon.source} px drawing, and its stroke in proportion. Editing here gives this size its own drawing; the {icon.source} px won't change.
-          </p>
-        ) : (
-          <div className="own">
-            <span>Own drawing. Changes to the {icon.source} px don't reach it.</span>
-            <span className="own-actions">
-              <button onClick={() => ed.followSource()}>Copy {icon.source} px again</button>
-            </span>
-          </div>
-        )}
-      </Panel>
-
-      {shapes.length > 0 && (
-        <Panel id="layers" title="Layers" meta={[hiddenCount && `${hiddenCount} hidden`, `${shapes.length}`].filter(Boolean).join(' · ')}>
-          <ul className="layers" aria-label="Shapes, front to back">
-            {[...shapes].reverse().map((s) => {
-              const on = sel.shapes.includes(s.id)
-              const touchable = !s.hidden && !s.locked
-              return (
-                <li key={s.id} className={['layer', on && 'on', s.hidden && 'is-hidden', s.locked && 'is-locked'].filter(Boolean).join(' ')}>
-                  <button
-                    className="layer-pick"
-                    disabled={!touchable}
-                    title={touchable ? 'Select (Shift-click to add)' : s.hidden ? 'Hidden: show it to select it' : 'Locked: unlock it to select it'}
-                    onClick={(e) =>
-                      setSel({
-                        shapes: e.shiftKey ? (on ? sel.shapes.filter((id) => id !== s.id) : [...sel.shapes, s.id]) : [s.id],
-                        nodes: [],
-                      })
-                    }
-                  >
-                    <svg viewBox={`0 0 ${size} ${size}`} width="20" height="20" aria-hidden="true">
-                      <path d={shapeD(s)} fill={s.fill ? 'currentColor' : 'none'} stroke={s.stroke ? 'currentColor' : 'none'} strokeWidth={variant.strokeWidth} fillRule="evenodd" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                    <span>{layerName(s)}</span>
-                  </button>
-                  <button className="layer-flag" aria-pressed={!!s.hidden} title={s.hidden ? 'Show' : 'Hide while you work (still exports)'} onClick={() => setFlag('hidden', [s.id], !s.hidden)}>
-                    <EyeGlyph open={!s.hidden} />
-                  </button>
-                  <button className="layer-flag" aria-pressed={!!s.locked} title={s.locked ? 'Unlock' : 'Lock so it can’t be selected or moved'} onClick={() => setFlag('locked', [s.id], !s.locked)}>
-                    <LockGlyph open={!s.locked} />
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-          {hiddenCount > 0 && (
-            <div className="row">
-              <button onClick={() => setFlag('hidden', shapes.filter((s) => s.hidden).map((s) => s.id), false)}>Show all</button>
-              <span className="hint">Hidden shapes still export and show in Preview.</span>
-            </div>
-          )}
-        </Panel>
-      )}
-
       {selected.length > 0 && box ? (
         <>
           {(sel.segs?.length ?? 0) > 0 && (
@@ -786,6 +703,52 @@ export function Inspector({ ed, sel, setSel, step, say, sym, onEnterGroup }: Pro
                 </div>
               </div>
             )}
+            <div className="hollow-row">
+              <button title="Hollow each selected shape into a ring this wide that follows its outline (⌘Z undoes it)" disabled={!canHollow} onClick={runHollow}>
+                <svg viewBox="0 0 16 16" width="16" height="16" fillRule="evenodd" aria-hidden="true">{HOLLOW_GLYPH}</svg>
+                Hollow
+              </button>
+              <Num label="Width" value={hollowWidth} min={0.25} step={0.25} onBegin={() => {}} onChange={(v) => setHollowW(Math.max(0.25, v))} />
+            </div>
+            {(hasOpen || canConnect) && (
+              <div className="row">
+                <button title="Join open ends into one path (J)" disabled={!canConnect} onClick={() => connectSelection(ed, sel, setSel)}>
+                  <G d="M3 12C3 5 13 5 13 12" solid="M3 12m-1.5 0a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0M13 12m-1.5 0a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0" />
+                  Connect ends
+                </button>
+                {!canConnect && <span className="hint">Pick two open ends to join them.</span>}
+              </div>
+            )}
+            {!sel.nodes.length && soft.length > 0 && (
+              <div className="row">
+                <button
+                  title="Move and stretch slightly so the edges land on the ½ grid (⌘Z undoes it)"
+                  onClick={() => {
+                    const done = new Map(gridShapes(soft, variant.strokeWidth).map((s) => [s.id, s]))
+                    ed.editShapes((all) => all.map((s) => done.get(s.id) ?? s))
+                    say(`${soft.length === 1 ? 'Edges' : `${soft.length} shapes’ edges`} now on the ½ grid.`)
+                  }}
+                >
+                  Snap to grid
+                </button>
+                <span className="hint">{soft.length === selected.length ? 'Edges' : 'Some edges'} fall between half pixels and will look soft.</span>
+              </div>
+            )}
+            {selected.length === 1 && !live && !sel.nodes.length && <p className="hint">Shift-click another shape to merge or cut with it.</p>}
+            {!sel.nodes.length && (
+              <div className="row end">
+                <button
+                  className="quiet-danger"
+                  title="Delete (⌫)"
+                  onClick={() => {
+                    ed.editShapes((all) => all.filter((s) => !sel.shapes.includes(s.id)))
+                    setSel(EMPTY)
+                  }}
+                >
+                  Delete {selected.length === 1 ? 'shape' : `${selected.length} shapes`}
+                </button>
+              </div>
+            )}
           </Panel>
 
           {genShape && genSpec && (
@@ -809,7 +772,7 @@ export function Inspector({ ed, sel, setSel, step, say, sym, onEnterGroup }: Pro
 
           <Panel id="transform" title="Transform">
             <Tools label="Rotate">
-              {([-90, -45, -15, 15, 45, 90] as const).map((deg) => (
+              {([-90, -15, 15, 90] as const).map((deg) => (
                 <Tool key={deg} title={`Rotate ${Math.abs(deg)}° ${deg < 0 ? 'left' : 'right'}`} onClick={() => transform((sh) => rotateShapes(sh, pivotFor(sh), deg))}>
                   <G d={deg < 0 ? 'M3.5 8.5a4.5 4.5 0 1 0 1.4-3.3M3.4 2.4v3h3' : 'M12.5 8.5a4.5 4.5 0 1 1-1.4-3.3M12.6 2.4v3h-3'} />
                   <small>{Math.abs(deg)}</small>
@@ -846,7 +809,7 @@ export function Inspector({ ed, sel, setSel, step, say, sym, onEnterGroup }: Pro
             <div className="scale-row">
               <span className="tg-label">Scale</span>
               <div className="tg-row">
-                {[50, 90, 110, 200].map((pct) => (
+                {[50, 200].map((pct) => (
                   <Tool key={pct} title={`Scale to ${pct}%, keeping the shape's proportions, around its centre`} onClick={() => scaleBy(pct / 100)}>
                     <small>{pct}%</small>
                   </Tool>
@@ -976,6 +939,10 @@ export function Inspector({ ed, sel, setSel, step, say, sym, onEnterGroup }: Pro
                 <p className="hint">{symHint === 'set by you' ? 'Set by you.' : symHint === 'each shape’s middle' ? 'Each shape uses its own middle.' : `At the ${symHint}.`} {symMode.kind === 'turn' ? 'Drag the centre on the canvas to move it.' : 'Drag the line on the canvas to move it.'}</p>
               </>
             )}
+            <label className="check" title="Moving a point, a curve handle or a side moves its match across the line (or round the centre) too. Switches to Edit points (A).">
+              <input type="checkbox" checked={sym.mirrorOn} onChange={(e) => sym.setMirrorOn(e.target.checked)} />
+              <span>Mirror point edits as I drag</span>
+            </label>
             <label className="check" title="Show the line or centre on the canvas, where it can be dragged. It also shows while you point at a button above.">
               <input type="checkbox" checked={sym.showLine} onChange={(e) => sym.setShowLine(e.target.checked)} />
               <span>Show {symMode.kind === 'turn' ? 'centre' : 'line'} on canvas</span>
@@ -1001,6 +968,7 @@ export function Inspector({ ed, sel, setSel, step, say, sym, onEnterGroup }: Pro
             </div>
           </Panel>
 
+          {(selected.length >= 2 || live) && (
           <Panel id="combine" title="Combine" meta={live ? 'Live' : undefined}>
             {live && (
               <div className="live-card">
@@ -1105,18 +1073,11 @@ export function Inspector({ ed, sel, setSel, step, say, sym, onEnterGroup }: Pro
                 Bridge
               </button>
             </div>
-            <div className="hollow-row">
-              <button title="Hollow each selected shape into a ring this wide that follows its outline (⌘Z undoes it)" disabled={!canHollow} onClick={runHollow}>
-                <svg viewBox="0 0 16 16" width="16" height="16" fillRule="evenodd" aria-hidden="true">{HOLLOW_GLYPH}</svg>
-                Hollow
-              </button>
-              <Num label="Width" value={hollowWidth} min={0.25} step={0.25} onBegin={() => {}} onChange={(v) => setHollowW(Math.max(0.25, v))} />
-            </div>
             <p className="hint">
               {hasOpen
                 ? 'Open lines only merge as drawn. Join their ends with Connect, or turn on Fill.'
-                : selected.length < 2
-                  ? 'Shift-click another shape to merge or cut with it.'
+                : live && selected.length < 2
+                  ? 'Shift-click another shape to combine it with this result.'
                   : 'Hover a button to see what it does.'}
             </p>
             {strokeHidesCuts && (
@@ -1125,6 +1086,7 @@ export function Inspector({ ed, sel, setSel, step, say, sym, onEnterGroup }: Pro
               </p>
             )}
           </Panel>
+          )}
 
           <Panel id="arrange" title="Align">
             <div className="tg-grid">
@@ -1135,28 +1097,104 @@ export function Inspector({ ed, sel, setSel, step, say, sym, onEnterGroup }: Pro
                   </Tool>
                 ))}
               </Tools>
-              <Tools label="Path">
-                <Tool title="Join open ends into one path (J)" disabled={!canConnect} onClick={() => connectSelection(ed, sel, setSel)}>
-                  <G d="M3 12C3 5 13 5 13 12" solid="M3 12m-1.5 0a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0M13 12m-1.5 0a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0" />
-                  Connect
-                </Tool>
-                <Tool
-                  title="Delete (⌫)"
-                  danger
-                  onClick={() => {
-                    ed.editShapes((all) => all.filter((s) => !sel.shapes.includes(s.id)))
-                    setSel(EMPTY)
-                  }}
-                >
-                  <G d="M2.5 4.5h11M6.5 4.5V2.5h3v2M4 4.5l.7 9.5h6.6l.7-9.5" />
-                </Tool>
-              </Tools>
             </div>
           </Panel>
 
           {!sel.nodes.length && <MatchPanel ed={ed} selected={selected} step={step} setSel={setSel} />}
         </>
       ) : null}
+
+      <AskPanel ed={ed} sel={sel} setSel={setSel} say={say} />
+      {!sel.shapes.length && <VersionsPanel ed={ed} say={say} />}
+
+      <Panel id="size" title={`${size} px`} meta={isSource ? 'Main drawing' : follows ? `Copies ${icon.source} px` : 'Own drawing'}>
+        <Num
+          label="Stroke width"
+          slider
+          value={variant.strokeWidth}
+          min={0.25}
+          max={Math.max(4, size / 8)}
+          step={0.25}
+          onBegin={ed.checkpoint}
+          onChange={(v) => ed.setStroke(v, true)}
+        />
+        {isSource ? (
+          <>
+            <p className="status">The main drawing. Other sizes copy it until you edit them.</p>
+            {sizesOf(icon)
+              .filter((sz) => sz !== icon.source && icon.variants[sz].shapes)
+              .map((sz) => (
+                <div key={sz} className="own">
+                  <span>
+                    <b>{sz} px</b> has its own drawing, so changes here don't reach it.
+                  </span>
+                  <span className="own-actions">
+                    <button title={`Make ${sz} px copy this drawing again`} onClick={() => ed.followSource(sz)}>
+                      Copy this to {sz}
+                    </button>
+                    <button title={`Use the ${sz} px drawing here instead`} onClick={() => ed.copyFrom(sz)}>
+                      Use {sz} here
+                    </button>
+                  </span>
+                </div>
+              ))}
+          </>
+        ) : follows ? (
+          <p className="status">
+            Copies the {icon.source} px drawing, and its stroke in proportion. Editing here gives this size its own drawing; the {icon.source} px won't change.
+          </p>
+        ) : (
+          <div className="own">
+            <span>Own drawing. Changes to the {icon.source} px don't reach it.</span>
+            <span className="own-actions">
+              <button onClick={() => ed.followSource()}>Copy {icon.source} px again</button>
+            </span>
+          </div>
+        )}
+      </Panel>
+
+      {shapes.length > 0 && (
+        <Panel id="layers" title="Layers" meta={[hiddenCount && `${hiddenCount} hidden`, `${shapes.length}`].filter(Boolean).join(' · ')}>
+          <ul className="layers" aria-label="Shapes, front to back">
+            {[...shapes].reverse().map((s) => {
+              const on = sel.shapes.includes(s.id)
+              const touchable = !s.hidden && !s.locked
+              return (
+                <li key={s.id} className={['layer', on && 'on', s.hidden && 'is-hidden', s.locked && 'is-locked'].filter(Boolean).join(' ')}>
+                  <button
+                    className="layer-pick"
+                    disabled={!touchable}
+                    title={touchable ? 'Select (Shift-click to add)' : s.hidden ? 'Hidden: show it to select it' : 'Locked: unlock it to select it'}
+                    onClick={(e) =>
+                      setSel({
+                        shapes: e.shiftKey ? (on ? sel.shapes.filter((id) => id !== s.id) : [...sel.shapes, s.id]) : [s.id],
+                        nodes: [],
+                      })
+                    }
+                  >
+                    <svg viewBox={`0 0 ${size} ${size}`} width="20" height="20" aria-hidden="true">
+                      <path d={shapeD(s)} fill={s.fill ? 'currentColor' : 'none'} stroke={s.stroke ? 'currentColor' : 'none'} strokeWidth={variant.strokeWidth} fillRule="evenodd" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                    <span>{layerName(s)}</span>
+                  </button>
+                  <button className="layer-flag" aria-pressed={!!s.hidden} title={s.hidden ? 'Show' : 'Hide while you work (still exports)'} onClick={() => setFlag('hidden', [s.id], !s.hidden)}>
+                    <EyeGlyph open={!s.hidden} />
+                  </button>
+                  <button className="layer-flag" aria-pressed={!!s.locked} title={s.locked ? 'Unlock' : 'Lock so it can’t be selected or moved'} onClick={() => setFlag('locked', [s.id], !s.locked)}>
+                    <LockGlyph open={!s.locked} />
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+          {hiddenCount > 0 && (
+            <div className="row">
+              <button onClick={() => setFlag('hidden', shapes.filter((s) => s.hidden).map((s) => s.id), false)}>Show all</button>
+              <span className="hint">Hidden shapes still export and show in Preview.</span>
+            </div>
+          )}
+        </Panel>
+      )}
     </aside>
   )
 }

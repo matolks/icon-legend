@@ -1,8 +1,8 @@
 import type { Selection } from './Canvas'
-import { alignShapes, boundsOf, mapPoints, type Box } from './geometry'
+import { alignShapes, boundsOf, mapPoints, type Box } from './core/geometry'
 import { Panel } from './Panel'
-import { classify, onGrid } from './guideRules'
-import type { Shape } from './model'
+import { classify, onGrid } from './core/guideRules'
+import type { Shape } from './core/model'
 import type { Editor } from './store'
 
 const fmt = (n: number) => String(Math.round(n * 1000) / 1000)

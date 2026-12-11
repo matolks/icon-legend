@@ -1,3 +1,4 @@
+import type { Theme } from './theme'
 export type Pt = { x: number; y: number }
 
 /**
@@ -36,7 +37,21 @@ export type Variant = { strokeWidth: number; shapes: Shape[] | null }
 /** `tags` group icons on Home, so the library can be filtered. */
 export type Icon = { id: string; name: string; source: number; variants: Record<number, Variant>; tags?: string[] }
 /** `tagColors` holds the colours picked for tags; a tag without one gets a steady default from {@link tagColor}. */
-export type Library = { icons: Icon[]; tagColors?: Record<string, string> }
+/**
+ * How a library draws: which sizes every icon gets and the stroke at each. Missing values
+ * fall back to DEFAULT_SIZES and defaultStroke.
+ */
+export type LibraryStyle = { sizes?: number[]; strokes?: Record<string, number>; themes?: Theme[] }
+
+export type Library = {
+  icons: Icon[]
+  tagColors?: Record<string, string>
+  /** Set once a library is one of several (see libraries.ts). Older files have none. */
+  id?: string
+  name?: string
+  style?: LibraryStyle
+  updatedAt?: string
+}
 
 /** Colours a tag can take: distinct from each other and readable as small dots on the pale cards. */
 export const TAG_COLORS = ['#c9006a', '#e0561b', '#d39a00', '#2e7d4f', '#0f8f8a', '#2f6fd1', '#6b4fd3', '#8a5a3c', '#4f5a5f']
@@ -66,19 +81,45 @@ export const DEFAULT_SOURCE = 16
 export const uid = () => Math.random().toString(36).slice(2, 10)
 
 /**
- * Larger icons get a heavier stroke, but proportionally lighter so they don't look
- * bold: 16 -> 1 (6.3%), 24 -> 1.5 (6.3%), 32 -> 2, 48 -> 3.
+ * The stroke a size gets unless its library says otherwise: 1/16 of the canvas, rounded to
+ * ¼, so 16 -> 1, 24 -> 1.5, 32 -> 2, 48 -> 3. Every size keeps the same weight to the eye.
  */
 export function defaultStroke(size: number): number {
   const raw = 1 + (size - 16) * 0.0625
   return Math.max(0.25, Math.round(raw * 4) / 4)
 }
 
-export function newIcon(name = 'Untitled'): Icon {
+/** The sizes a library gives every new icon, smallest first. */
+export function styleSizes(style?: LibraryStyle): number[] {
+  const ok = (style?.sizes ?? []).filter((n) => Number.isInteger(n) && n >= 8 && n <= 256)
+  return ok.length ? [...new Set(ok)].sort((a, b) => a - b) : DEFAULT_SIZES
+}
+
+/** The stroke a library draws a size with: its own table first, then the default. */
+export function styleStroke(style: LibraryStyle | undefined, size: number): number {
+  const v = style?.strokes?.[size]
+  return typeof v === 'number' && v > 0 ? v : defaultStroke(size)
+}
+
+export function newIcon(name = 'Untitled', style?: LibraryStyle): Icon {
+  const sizes = styleSizes(style)
   const variants: Record<number, Variant> = {}
-  for (const s of DEFAULT_SIZES) variants[s] = { strokeWidth: defaultStroke(s), shapes: null }
-  variants[DEFAULT_SOURCE].shapes = []
-  return { id: uid(), name, source: DEFAULT_SOURCE, variants }
+  for (const s of sizes) variants[s] = { strokeWidth: styleStroke(style, s), shapes: null }
+  const source = sizes.includes(DEFAULT_SOURCE) ? DEFAULT_SOURCE : sizes[0]
+  variants[source].shapes = []
+  return { id: uid(), name, source, variants }
+}
+
+/**
+ * Give an icon every size its library lists, each a copy of the main drawing. Sizes it already
+ * has, and their drawings and strokes, are left alone; nothing is removed.
+ */
+export function withStyleSizes(icon: Icon, style?: LibraryStyle): Icon {
+  const missing = styleSizes(style).filter((s) => !icon.variants[s])
+  if (!missing.length) return icon
+  const variants = { ...icon.variants }
+  for (const s of missing) variants[s] = { strokeWidth: styleStroke(style, s), shapes: null }
+  return { ...icon, variants }
 }
 
 export function sizesOf(icon: Icon): number[] {

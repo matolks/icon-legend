@@ -30,10 +30,10 @@ import {
   strokeD,
   toggleSmooth,
   type Box,
-} from './geometry'
-import type { PathNode, Pt, Shape } from './model'
-import { edgePadding, keylineGuides } from './guideRules'
-import { makeShape, scaleTurned, turnedFrame, type Preset, type TurnedFrame } from './shapes'
+} from './core/geometry'
+import type { PathNode, Pt, Shape } from './core/model'
+import { edgePadding, keylineGuides } from './core/guideRules'
+import { makeShape, scaleTurned, turnedFrame, type Preset, type TurnedFrame } from './core/shapes'
 import type { Editor } from './store'
 
 export type Tool = 'select' | 'node' | 'rect' | 'ellipse' | 'shape' | 'line' | 'pen'

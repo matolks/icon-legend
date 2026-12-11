@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { combine } from './boolean'
+import { combine } from './core/boolean'
 import { statusOf, toRow } from './database'
-import { exportFiles, isBlank, svgFor, svgsFor } from './export'
-import { holesOf, makeRect, strokeD } from './geometry'
-import { newIcon, type Icon } from './model'
+import { exportFiles, isBlank, svgFor, svgsFor } from './core/export'
+import { holesOf, makeRect, strokeD } from './core/geometry'
+import { newIcon, type Icon } from './core/model'
 
 function drawn(name: string): Icon {
   const icon = newIcon(name)
