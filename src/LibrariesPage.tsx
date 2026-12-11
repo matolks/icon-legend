@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { isBlank } from './core/export'
 import { databaseProblem, databaseReady, listLibraries, loadLibrary, type RemoteLibrary } from './database'
-import { FirstRun } from './FirstRun'
+import { FirstRun } from './FirstRunCard'
 import { NewLibraryDialog } from './NewLibraryDialog'
 import { DEFAULT_ID, findClashes, importLibraries, readIndex, readLibrary, syncState } from './libraries'
 import { parseLibrariesFile } from './core/libraryFile'
