@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
-import type { Icon } from './model'
+import type { Icon } from './core/model'
 import { Glyph } from './ProofStrip'
 import { boostFor, colorOf, drawingFor, type ColorKey, type Drawing, type Theme } from './previewTheme'
 

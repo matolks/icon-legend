@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { copySize, defaultStroke, newIcon, shapesFor, uid, withShapes, withStroke, type Icon, type Library, type Shape } from './model'
-import { syncGen } from './shapes'
-import { mergeLibraries } from './libraryFile'
+import { copySize, defaultStroke, newIcon, shapesFor, uid, withShapes, withStroke, type Icon, type Library, type Shape } from './core/model'
+import { syncGen } from './core/shapes'
+import { mergeLibraries } from './core/libraryFile'
 
 const syncDeep = (s: Shape): Shape => {
   const g = syncGen(s)

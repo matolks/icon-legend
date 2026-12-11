@@ -1,4 +1,4 @@
-import { sizesOf, type Icon } from './model'
+import { sizesOf, type Icon } from './core/model'
 
 /* ---------- Themes, from the app's colour table ---------- */
 

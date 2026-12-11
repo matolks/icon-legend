@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { shapeD, strokeD } from './geometry'
-import { shapesFor, sizesOf, type Icon } from './model'
+import { shapeD, strokeD } from './core/geometry'
+import { shapesFor, sizesOf, type Icon } from './core/model'
 import type { Editor } from './store'
 
 const COMPARE = 64

@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import { svgsFor } from './export'
-import type { Icon } from './model'
+import { svgsFor } from './core/export'
+import type { Icon } from './core/model'
 
 export type SavedIcon = { id: string; name: string; svgs: Record<string, string> }
 export type DbStatus = 'new' | 'saved' | 'changed'

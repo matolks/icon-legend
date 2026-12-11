@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { isAxisLine, lineAngle, type SymMode } from './geometry'
+import { isAxisLine, lineAngle, type SymMode } from './core/geometry'
 
 /** The extra symmetries offered beside left ↔ right and top ↕ bottom. */
 const ANGLES = [45, 135, 30, 60, 120, 150]

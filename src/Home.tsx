@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { databaseReady, listSaved, statusOf, type SavedIcon } from './database'
-import { isBlank, save, svgsFor } from './export'
-import { libraryToFile, parseLibraryFile } from './libraryFile'
-import { onTagColor, sizesOf, tagColor, TAG_COLORS, type Icon } from './model'
+import { isBlank, svgsFor } from './core/export'
+import { save } from './download'
+import { libraryToFile, parseLibraryFile } from './core/libraryFile'
+import { onTagColor, sizesOf, tagColor, TAG_COLORS, type Icon } from './core/model'
 import { Glyph } from './ProofStrip'
 import type { Editor } from './store'
 

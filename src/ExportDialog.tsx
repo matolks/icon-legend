@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { databaseProblem, databaseReady, listSaved, saveIcons, statusOf, type DbStatus, type SavedIcon } from './database'
-import { downloadIcons, isBlank } from './export'
+import { isBlank } from './core/export'
+import { downloadIcons } from './download'
 import { Glyph } from './ProofStrip'
 import type { Editor } from './store'
 

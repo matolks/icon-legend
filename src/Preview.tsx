@@ -1,6 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
-import { isBlank } from './export'
-import type { Icon } from './model'
+import { isBlank } from './core/export'
+import type { Icon } from './core/model'
 import { Glyph } from './ProofStrip'
 import { colorOf, COLOR_LABEL, COLOR_TYPES, LARGE_BOOST, scaling, scalingNote, THEMES, type ColorKey, type Drawing } from './previewTheme'
 import { SECTIONS, type P, type Surface } from './previewSpots'

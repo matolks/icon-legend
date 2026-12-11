@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { databaseReady, deleteIcons, savedIds } from './database'
-import type { Icon } from './model'
+import type { Icon } from './core/model'
 import { Glyph } from './ProofStrip'
 
 type Props = {

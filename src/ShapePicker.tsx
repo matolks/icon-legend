@@ -1,5 +1,5 @@
-import { shapeD } from './geometry'
-import { makeShape, PRESETS, SPECS, type Preset } from './shapes'
+import { shapeD } from './core/geometry'
+import { makeShape, PRESETS, SPECS, type Preset } from './core/shapes'
 
 export function ShapeThumb({ type, v, size = 20 }: { type: string; v: Record<string, number>; size?: number }) {
   const s = makeShape(type, v, { x: 2, y: 2, w: 12, h: 12 })
