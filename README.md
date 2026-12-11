@@ -130,7 +130,23 @@ Tags group icons, like "navigation" or "files". Click a tag, then click icons to
 
 ### Export
 
-**Export** in a library downloads the icons you pick, at every size or just one, as SVG files (one icon) or a ZIP (several). To move a whole library, use Export on the Libraries screen instead.
+**Export** in a library downloads the icons you pick, at every size or just one, as SVG files (one icon) or a ZIP (several). A ZIP also holds `usage.md`, which says which size goes where (see below). To move a whole library, use Export on the Libraries screen instead.
+
+### Where icons go in your app
+
+Each library says how the apps that use it should place its icons. Set it under **Where icons go** in the Style panel. The defaults:
+
+| Place | Size role |
+| --- | --- |
+| Badges and tags | xs |
+| Inline with text, list rows and menus, inputs | sm |
+| Buttons, toolbars | md |
+| Tab bars and navigation, page headers | lg |
+| Empty states and tiles | xl |
+
+The px for each role come from the theme (Preview), so changing the theme moves every place with it. The guide also holds a few rules: icon-only buttons get a tap area of at least 44 × 44 px, 8 px between an icon and its label with the icon centred on the text, colour through `currentColor` with at least 3:1 contrast, a visible label unless the meaning is obvious (and an accessible name when there isn't one), and how a selected tab looks (filled icon in the accent colour by default). You can change the sizes, tap area, gap and selected look, and add your own notes.
+
+It travels with the library: `usage.md` in the SVG ZIP, and `get_usage` over MCP, so a coding agent placing an icon asks for the place ("button") and gets the size and rules instead of guessing.
 
 ### How Claude draws icons
 
@@ -223,9 +239,11 @@ For Codex, add a line to your `AGENTS.md`: "To set up icons, follow /path/to/ico
 
 **Draw icons that fit.** The `icon-design` skill (also the `draw_icons` prompt) tells the agent how to draw for your library: look at the reference icons and notes, use the picture most people know, keep detail low and gaps open, check each icon at real size and fix what `check_icon` finds. Copy it in the same way as the setup skill.
 
+**Use the right size.** When the agent adds an icon to your app's code, it calls `get_usage` with the place (button, tab bar, list row…) and uses that size and its rules. The setup skill also reads how your app sizes icons today and offers to save any differences with `set_usage`.
+
 When you're set up, ask the agent to "open Icon Legend": `open_app` starts `npm run dev` in the background and gives you the address.
 
-Tools it offers: `open_app`, `list_libraries`, `create_library`, `copy_theme`, `list_icons`, `get_icon`, `view_icon`, `create_icon`, `edit_icon`, `set_icon_info`, `check_icon`, `export_svgs`, `list_recipes`, `get_theme`, `set_theme`, `theme_template`, `import_theme`, `set_style`, `set_look` and `render_theme`.
+Tools it offers: `open_app`, `list_libraries`, `create_library`, `copy_theme`, `list_icons`, `get_icon`, `view_icon`, `create_icon`, `edit_icon`, `set_icon_info`, `check_icon`, `export_svgs`, `list_recipes`, `get_theme`, `set_theme`, `theme_template`, `import_theme`, `set_style`, `set_look`, `get_usage`, `set_usage` and `render_theme`.
 
 </details>
 

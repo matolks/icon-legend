@@ -4,6 +4,7 @@ import { atSize, endsVars, lookOfLibrary, mergeLook, restyleLibrary, type LookFi
 import { shapesFor, styleSizes, styleStroke, type Icon, type LibraryStyle } from './core/model'
 import type { Editor } from './store'
 import { Thumb } from './Thumb'
+import { UsageFields } from './UsageFields'
 
 const SAMPLE = 12
 
@@ -120,6 +121,7 @@ export function StylePanel({ ed, start, onClose }: { ed: Editor; start?: { style
                 <NoteField label="Style notes" placeholder="Friendly and rounded. No text inside icons. Keep arrows short." value={lib.style?.notes} onSave={(t) => ed.setNotes('notes', t)} />
                 <p className="style-note">Sent with every drawing, here and through the MCP. Saved when you click away.</p>
               </fieldset>
+              <UsageFields ed={ed} />
               {start?.from && <p className="hint">These come from “{start.from}”. Change any of them, or close to keep the library as it is.</p>}
               <fieldset>
                 <legend>Stroke</legend>

@@ -58,8 +58,8 @@ export function ExportDialog({ ed, onClose }: { ed: Editor; onClose: () => void 
 
   const download = () => {
     const only = sizeMode === 'current' ? ed.size : undefined
-    const count = downloadIcons(picked, only, ed.library.style)
-    if (count) setNote({ text: `Downloaded ${plural(count, 'file')}.` })
+    const count = downloadIcons(picked, only, ed.library.style, ed.library.name)
+    if (count) setNote({ text: count > 1 ? `Downloaded ${plural(count, 'file')}, with usage.md for which size goes where.` : 'Downloaded 1 file.' })
     else setNote({ text: `None of those icons has a ${ed.size} px version.`, error: true })
   }
 

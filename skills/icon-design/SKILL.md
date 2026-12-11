@@ -41,6 +41,10 @@ Use `create_icon` with add ops, at the library's main size. Then:
 
 Tell the user which icons you added or changed and anything you weren't sure of, such as a name that could mean two things. Once they're happy, `export_svgs` gives the files.
 
+## 6. Place icons in code
+
+When you add an icon to the app itself, call `get_usage` with the place (button, nav, list, toolbar, header, empty, inline, input, badge) and use that size. Keep the tap area, label gap and colour rules it gives. Give an icon-only control an accessible name and a tooltip, and mark decorative icons hidden from screen readers.
+
 ## Notes
 
 - Never write SVG by hand. `edit_icon` and `create_icon` keep the drawing editable.

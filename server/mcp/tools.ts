@@ -10,6 +10,7 @@ import { SPECS } from '../../src/core/shapes'
 import { checkTheme, COLOR_FIELDS, newThemeId, ROLE_USE, SIZE_ROLES, themesOf, type Theme } from '../../src/core/theme'
 import { THEME_FORMAT, templateText, themeFromCode } from '../../src/core/themeImport'
 import { contrastIssues } from '../../src/core/palette'
+import { cleanUsage, PLACE_LABEL, PLACES, SELECTED, usageMarkdown, usageOf, usageTheme, type Place } from '../../src/core/usage'
 import { renderThemePng } from '../../src/core/themeRender'
 import SETUP_SKILL from '../../skills/icon-theme-setup/SKILL.md?raw'
 import DESIGN_SKILL from '../../skills/icon-design/SKILL.md?raw'
@@ -40,6 +41,8 @@ const section = (title: string) => SYSTEM.split('\n# ').find((s) => s.startsWith
 export const INSTRUCTIONS = `Icon Legend keeps libraries of small UI icons as editable vector shapes in JSON files. There can be several libraries, each with its own icons, style and themes: list_libraries shows them, and every other tool takes an optional library (id or name). Read icons with list_icons and get_icon, look at an icon with view_icon, and change it with edit_icon, which takes the same JSON edit ops as the app. Never write SVG by hand; export_svgs produces it.
 
 The library also has an icon style (its drawing sizes and strokes, set_style; its corner radius, line ends, outline or filled, clear space and detail, set_look) and themes for the preview (colours, radius, font and icon size per role; get_theme, set_theme, render_theme). To match a project's own UI, follow the setup_theme prompt: read the project, fill theme_template, show the user, and once they agree save it with import_theme. A locked style can only be changed in the app. Once the person is set up, open_app starts the app and gives its address. When you draw, follow the draw_icons prompt: match the reference icons that list_icons names, keep to the design rules below, check each icon at real size with view_icon, and fix what check_icon reports under Style fit. Follow the person's notes on the library (About this library, Style notes) that come with the style; only they change them, in the app.
+
+When you place an icon in an app's code, call get_usage with the place (button, nav, list and so on) and use the size it gives, with its rules on tap area, label gap, colour and accessible names. Never pick a size by eye or scale an icon to an in-between size.
 
 Canvas:
 ${section('Canvas')}
@@ -326,7 +329,61 @@ export function makeTools(deflate: Deflate, launch?: Launch): Tool[] {
         if (a.id !== undefined) return text(JSON.stringify(findTheme(lib, a.id), null, 1))
         const rows = themesOf(lib.style).map((t) => `- ${t.id}: ${t.name} (accent ${t.light.accent} / ${t.dark.accent}, radius ${t.radius}, sizes ${SIZE_ROLES.map((r) => `${r} ${t.sizes[r]}`).join(' ')})`)
         const roles = SIZE_ROLES.map((r) => `${r}: ${ROLE_USE[r]}`).join('; ')
-        return text(`${styleText(lib.style)}\n\nThemes${own.length ? '' : ' (only the unsaved starter so far; set_theme adds the first)'}:\n${rows.join('\n')}\n\nColour fields, each with a light and a dark value: ${COLOR_FIELDS.map((f) => f.key).join(', ')}.\nSize roles: ${roles}.`)
+        return text(`${styleText(lib.style)}\n\nThemes${own.length ? '' : ' (only the unsaved starter so far; set_theme adds the first)'}:\n${rows.join('\n')}\n\nColour fields, each with a light and a dark value: ${COLOR_FIELDS.map((f) => f.key).join(', ')}.\nSize roles: ${roles}. get_usage says which role each place in an app takes.`)
+      },
+    },
+    {
+      name: 'get_usage',
+      description: `Which icon size to use where in an app, and the rules for placing icons (tap area, gap to a label, alignment, colour, accessible names, selected state). With a place, answers that place alone. Sizes come from a theme's size roles: the first theme unless you name one. Places: ${PLACES.map((p) => `${p} (${PLACE_LABEL[p].toLowerCase()})`).join(', ')}.`,
+      inputSchema: {
+        type: 'object',
+        properties: { library: LIB, place: { type: 'string', enum: [...PLACES] }, theme: { type: 'string', description: 'A theme id or name, from get_theme.' } },
+      },
+      run: (a, store) => {
+        const lib = pickLibrary(store, a.library)
+        const theme = usageTheme(lib.style, typeof a.theme === 'string' ? a.theme : undefined)
+        if (a.place === undefined) return text(usageMarkdown(lib.name, lib.style, theme))
+        if (typeof a.place !== 'string' || !(PLACES as readonly string[]).includes(a.place)) return oops(`Unknown place. Places: ${PLACES.join(', ')}.`)
+        const place = a.place as Place
+        const u = usageOf(lib.style)
+        const role = u.places[place]
+        const lines = [
+          `${PLACE_LABEL[place]}: ${role}, ${theme.sizes[role]} px (${theme.name} theme). Export or draw at that size; don't scale.`,
+          `Tap area at least ${u.target} × ${u.target} px for an icon-only control. ${u.gap} px between icon and label, icon centred on the label's line.`,
+          'Colour with currentColor; 3:1 contrast at least. Icon-only controls need aria-label and a tooltip; decorative icons aria-hidden.',
+          ...(u.notes ? [`The person's notes: ${u.notes}`] : []),
+        ]
+        return text(lines.join('\n'))
+      },
+    },
+    {
+      name: 'set_usage',
+      description: `Change where icons go: the size role per place, the smallest tap area (px), the gap to a label (px), how a selected icon looks (${SELECTED.join(', ')}) and notes. Give only what changes; null puts a setting back to its default. Show the person the change and get their yes first. Not allowed on a locked library.`,
+      inputSchema: {
+        type: 'object',
+        properties: {
+          library: LIB,
+          places: { type: 'object', description: 'Role per place, like {"button": "md", "nav": "lg"}.', properties: Object.fromEntries(PLACES.map((p) => [p, { type: ['string', 'null'], enum: [...SIZE_ROLES, null] }])) },
+          target: { type: ['number', 'null'] },
+          gap: { type: ['number', 'null'] },
+          selected: { type: ['string', 'null'], enum: [...SELECTED, null] },
+          notes: { type: ['string', 'null'] },
+        },
+      },
+      run: (a, store) => {
+        const lib = pickLibrary(store, a.library)
+        if (lib.style?.locked) return oops(LOCKED)
+        const { library: _l, ...rest } = a
+        let usage
+        try {
+          usage = cleanUsage(rest, lib.style?.usage)
+        } catch (e) {
+          return oops((e as Error).message)
+        }
+        const style: LibraryStyle = { ...lib.style, usage }
+        if (!usage) delete style.usage
+        store.save({ ...lib, style })
+        return text(usageMarkdown(lib.name, style))
       },
     },
     {

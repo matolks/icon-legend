@@ -209,6 +209,21 @@ describe('MCP themes and style', () => {
     expect(textOf(call(store, 'list_icons', {}))).toMatch(/locked/)
   })
 
+  it('tells an agent which size goes where, and saves changes unless locked', () => {
+    const store = memory({ icons: [], name: 'App', style: { sizes: [16, 24] } })
+    expect(textOf(call(store, 'get_usage', { place: 'button' }))).toMatch(/^Buttons: md, 20 px/)
+    expect(textOf(call(store, 'get_usage', {}))).toContain('| Tab bars and navigation | lg (large) | 24 px |')
+    expect(call(store, 'get_usage', { place: 'sidebar' }).isError).toBe(true)
+    expect(textOf(call(store, 'set_usage', { places: { button: 'lg' }, gap: 6 }))).toContain('| Buttons | lg (large) | 24 px |')
+    expect(store.lib.style!.usage).toEqual({ places: { button: 'lg' }, gap: 6 })
+    expect(call(store, 'set_usage', { target: 2 }).isError).toBe(true)
+    call(store, 'set_usage', { places: { button: null }, gap: null })
+    expect(store.lib.style!.usage).toBeUndefined()
+    const locked = memory({ icons: [], style: { locked: true } })
+    expect(call(locked, 'set_usage', { gap: 4 }).isError).toBe(true)
+    expect(INSTRUCTIONS).toMatch(/get_usage/)
+  })
+
   it('renders an icon in a theme as a colour PNG', () => {
     const store = memory({ icons: [], style: { sizes: [16, 24] } })
     call(store, 'create_icon', { name: 'Dot', size: 24, ops: [{ op: 'add', shape: { kind: 'ellipse', x: 6, y: 6, w: 12, h: 12 } }] })

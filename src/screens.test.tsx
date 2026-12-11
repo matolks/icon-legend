@@ -102,6 +102,8 @@ describe('screens', () => {
     expect(html).toContain('Move a setting to see what changes.')
     expect(html).toContain('Notes for Claude')
     expect(html).toContain('About this library')
+    expect(html).toContain('Where icons go')
+    expect(html).toContain('Medium · 20 px')
     const from = renderToStaticMarkup(<StylePanel ed={ed as never} start={{ style: { corner: 2 }, fields: ['corner'], from: 'Card' }} onClose={() => {}} />)
     expect(from).toContain('These come from “Card”')
     expect(from).toContain('Apply to library')
