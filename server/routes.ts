@@ -47,7 +47,7 @@ async function tags(body: TagBody, deps: Deps): Promise<Reply> {
   return ok(await askTags({ icons, mode, ids, hint }, deps.model))
 }
 
-type MakeBody = { name?: unknown; size?: unknown; strokeWidth?: unknown; ask?: unknown; current?: unknown; siblings?: unknown; count?: unknown }
+type MakeBody = { name?: unknown; size?: unknown; strokeWidth?: unknown; ask?: unknown; current?: unknown; siblings?: unknown; count?: unknown; sketch?: unknown }
 
 async function make(body: MakeBody, deps: Deps): Promise<Reply> {
   if (!deps.model) return fail(503, deps.whyNoModel ?? 'No model set up.')
@@ -66,6 +66,7 @@ async function make(body: MakeBody, deps: Deps): Promise<Reply> {
       current: isShapes(body.current) ? body.current : undefined,
       siblings,
       count: isNum(body.count) ? body.count : 3,
+      sketch: body.sketch === true,
     },
     deps.model,
     deps.deflate,

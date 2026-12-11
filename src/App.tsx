@@ -236,7 +236,6 @@ function Studio({ libraryId, libraries, onLibraries, onSettings }: { libraryId: 
     try {
       await saveIcons([root.icon], root.library)
       setDbVersion((v) => v + 1)
-      say(savedRow ? 'Saved over the copy in the database.' : 'Added to the database.')
     } catch (e) {
       say(`Not saved: ${(e as Error).message}`)
     } finally {
@@ -517,17 +516,17 @@ function Studio({ libraryId, libraries, onLibraries, onSettings }: { libraryId: 
         {view === 'edit' && dbState && !(dbState === 'new' && isBlank(root.icon)) && (
           <span className={`db-pill ${dbState}`} role="status">
             {dbState === 'saved' && (
-              <span className="db-ok" title="The copy in the database matches this one">
-                <HIcon d="M3.5 8.5l3 3 6-7" />
-                In database
+              <span className="db-quiet" title="The copy in the database matches this one">
+                Saved
               </span>
             )}
             {dbState === 'changed' && (
               <>
-                <span className="db-dot" title="Edited since it was last saved to the database">Changed</span>
-                <button className="db-save" disabled={dbBusy} title="Replace the copy in the database with this one" onClick={saveOver}>
-                  {dbBusy ? <i className="spin" aria-hidden="true" /> : <HIcon d="M8 11V4M5 6.5L8 3.5l3 3M3 12.5h10" />}
-                  Save over
+                <span className="db-quiet changed" title="Edited since it was last saved to the database">
+                  Not synced
+                </span>
+                <button className="db-ghost" disabled={dbBusy} title="Replace the copy in the database with this one" onClick={saveOver}>
+                  {dbBusy ? 'Syncing…' : 'Sync'}
                 </button>
                 <button className="db-ghost" disabled={dbBusy} title="Go back to the version in the database (⌘Z undoes it)" onClick={revert}>
                   Revert
@@ -535,13 +534,8 @@ function Studio({ libraryId, libraries, onLibraries, onSettings }: { libraryId: 
               </>
             )}
             {dbState === 'new' && (
-              <button className="db-add" disabled={dbBusy} title="Store this icon in the database" onClick={saveOver}>
-                {dbBusy ? (
-                  <i className="spin" aria-hidden="true" />
-                ) : (
-                  <HIcon d="M4.5 12.5h-.5a3 3 0 0 1-.4-6A4.5 4.5 0 0 1 12.3 6 3.2 3.2 0 0 1 12 12.5h-.5M8 13.5V8M6 10l2-2 2 2" />
-                )}
-                Add to database
+              <button className="db-ghost" disabled={dbBusy} title="Store this icon in the database" onClick={saveOver}>
+                {dbBusy ? 'Adding…' : 'Add to database'}
               </button>
             )}
           </span>

@@ -7,14 +7,17 @@ import type { Editor } from './store'
 import { Thumb } from './Thumb'
 
 /**
- * Three fresh drawings of this icon from Claude, in the style of a few others in the library.
- * Pick one to replace this size's drawing (one undo step) or to keep as a new icon.
+ * New drawings of this icon from Claude, in the style of a few others in the library: three
+ * fresh takes, or cleaned-up versions of a rough sketch drawn here. "Keep current" stays picked
+ * until you choose a version; only then can it replace this size's drawing (one undo step) or
+ * become a new icon.
  */
 export function VersionsPanel({ ed, say }: { ed: Editor; say: (m: string) => void }) {
   const [ask, setAsk] = useState('')
   const [busy, setBusy] = useState(false)
   const [made, setMade] = useState<Made | null>(null)
-  const [pick, setPick] = useState(0)
+  const [pick, setPick] = useState<number | null>(null)
+  const [mode, setMode] = useState<'redraw' | 'refine'>('redraw')
   const [error, setError] = useState('')
   const abort = useRef<AbortController | null>(null)
   const base = useRef<{ iconId: string; size: number; shapes: Shape[] } | null>(null)
@@ -26,7 +29,8 @@ export function VersionsPanel({ ed, say }: { ed: Editor; say: (m: string) => voi
     setBusy(false)
   }, [icon.id, size])
 
-  const run = async () => {
+  const run = async (how: 'redraw' | 'refine' = 'redraw') => {
+    setMode(how)
     setBusy(true)
     setError('')
     setMade(null)
@@ -34,9 +38,9 @@ export function VersionsPanel({ ed, say }: { ed: Editor; say: (m: string) => voi
     abort.current = new AbortController()
     try {
       const siblings = pickSiblings(ed.library, size, icon.id, icon.tags)
-      const m = await askMake({ name: icon.name || 'Untitled', size, strokeWidth: variant.strokeWidth, ask: ask.trim() || undefined, current: shapes, siblings }, abort.current.signal)
+      const m = await askMake({ name: icon.name || 'Untitled', size, strokeWidth: variant.strokeWidth, ask: ask.trim() || undefined, current: shapes, siblings, sketch: how === 'refine' }, abort.current.signal)
       setMade(m)
-      setPick(0)
+      setPick(null)
     } catch (e) {
       if ((e as Error).name !== 'AbortError') setError(e instanceof AgentError ? e.message : 'Something went wrong talking to the helper.')
     } finally {
@@ -44,7 +48,7 @@ export function VersionsPanel({ ed, say }: { ed: Editor; say: (m: string) => voi
     }
   }
 
-  const chosen = made?.versions[pick]
+  const chosen = pick === null ? undefined : made?.versions[pick]
   const stale = () => !base.current || base.current.iconId !== icon.id || base.current.size !== size || base.current.shapes !== shapes
 
   const replace = () => {
@@ -56,7 +60,7 @@ export function VersionsPanel({ ed, say }: { ed: Editor; say: (m: string) => voi
   }
   const keepNew = () => {
     if (!chosen) return
-    ed.addIconWith(`${icon.name || 'Untitled'} ${pick + 1}`, size, chosen.shapes, icon.tags)
+    ed.addIconWith(`${icon.name || 'Untitled'} ${(pick ?? 0) + 1}`, size, chosen.shapes, icon.tags)
     say('Kept as a new icon, opened here.')
     setMade(null)
   }
@@ -68,19 +72,28 @@ export function VersionsPanel({ ed, say }: { ed: Editor; say: (m: string) => voi
         <div className="row end">
           {busy ? (
             <>
-              <span className="hint">Drawing three versions…</span>
+              <span className="hint">{mode === 'refine' ? 'Cleaning up your sketch…' : 'Drawing three versions…'}</span>
               <button onClick={() => abort.current?.abort()}>Stop</button>
             </>
           ) : (
-            <button onClick={run} title="Claude draws this icon three ways from scratch, matching a few others in the library">
-              Draw 3 versions
-            </button>
+            <>
+              <button disabled={!shapes.length} onClick={() => run('refine')} title={shapes.length ? 'Sketch the idea roughly with any tool, then Claude cleans it up three ways in the library’s style' : 'Sketch the idea roughly first, with the pen or any shapes'}>
+                Refine my sketch
+              </button>
+              <button onClick={() => run('redraw')} title="Claude draws this icon three ways from scratch, matching a few others in the library">
+                Draw 3 versions
+              </button>
+            </>
           )}
         </div>
         {error && <p className="hint warn">{error}</p>}
         {made && (
           <div className="ask-draft">
             <div className="versions" role="radiogroup" aria-label="Versions">
+              <button role="radio" aria-checked={pick === null} className={pick === null ? 'version on' : 'version'} onClick={() => setPick(null)} title="Leave the drawing as it is">
+                <Thumb shapes={base.current?.shapes ?? shapes} size={size} strokeWidth={variant.strokeWidth} label="Current drawing" />
+                <span>{mode === 'refine' ? 'My sketch' : 'Current'}</span>
+              </button>
               {made.versions.map((v, n) => {
                 const bad = v.errors.length + v.findings.filter((f) => f.level === 'error').length
                 return (
@@ -96,9 +109,11 @@ export function VersionsPanel({ ed, say }: { ed: Editor; say: (m: string) => voi
             {made.failed.length > 0 && <p className="hint">{made.failed.length} version{made.failed.length > 1 ? 's' : ''} didn’t come back.</p>}
             <div className="row end">
               <span className="hint ask-usage">{usageText(made.usage)}</span>
-              <button onClick={() => setMade(null)}>Discard</button>
-              <button onClick={keepNew}>Keep as new icon</button>
-              <button className="primary" onClick={replace}>Replace</button>
+              <button onClick={() => setMade(null)}>{pick === null ? 'Keep current' : 'Discard'}</button>
+              <button disabled={!chosen} onClick={keepNew}>Keep as new icon</button>
+              <button className="primary" disabled={!chosen} title={chosen ? undefined : 'Pick a version first'} onClick={replace}>
+                Replace
+              </button>
             </div>
           </div>
         )}
