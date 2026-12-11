@@ -9,13 +9,15 @@ import { connectSelection, Inspector, type SymControls } from './Inspector'
 import { liveLabel, relive, unpack } from './core/boolean'
 import { scaleShapes, uid, type Pt, type Shape } from './core/model'
 import { Home } from './Home'
-import { markD } from './core/mark'
 import { ShapePicker } from './ShapePicker'
 import { PRESETS, type Preset } from './core/shapes'
 import { Preview } from './Preview'
 import { isMainMode } from './SymPicker'
 import { Glyph, ProofStrip } from './ProofStrip'
-import { deleteLibrary, readIndex, setOpen } from './libraries'
+import { DEFAULT_ID, deleteLibrary, setOpen } from './libraries'
+import { Libraries } from './Libraries'
+import { BACK_TO_SETTINGS, Settings } from './Settings'
+import { Brand, TopBar } from './TopBar'
 import type { LibraryControls } from './LibraryMenu'
 import { useEditor, type Editor } from './store'
 
@@ -29,13 +31,10 @@ const TOOLS: { id: Tool; key: string; label: string; glyph: ReactNode }[] = [
   { id: 'pen', key: 'P', label: 'Pen', glyph: <><path d="M12 3l5 10-5 8-5-8z" /><path d="M12 3v8" /></> },
 ]
 
-/** The header's mark, drawn from the same shapes as the favicon (see mark.ts). */
-const MARK_D = markD(24)
-
 type View = 'home' | 'edit' | 'preview'
 
 const VIEWS: { id: View; label: string }[] = [
-  { id: 'home', label: 'Home' },
+  { id: 'home', label: 'Icons' },
   { id: 'edit', label: 'Edit' },
   { id: 'preview', label: 'Preview' },
 ]
@@ -67,35 +66,46 @@ function Toggle({ on, set, label, title, icon }: { on: boolean; set: (v: boolean
   )
 }
 
+type Screen = { kind: 'libraries' } | { kind: 'settings' } | { kind: 'library'; id: string }
+
 /**
- * The open library. Switching remounts the whole editor under the new id, so each library
- * keeps its own undo history and nothing from one leaks into the other.
+ * Libraries first; opening one shows its icons. Switching library remounts the whole editor
+ * under the new id, so each keeps its own undo history and nothing leaks between them.
  */
 export function App() {
-  const [libId, setLibId] = useState(() => readIndex(localStorage).open)
+  const [screen, setScreen] = useState<Screen>(() => {
+    const back = sessionStorage.getItem(BACK_TO_SETTINGS)
+    sessionStorage.removeItem(BACK_TO_SETTINGS)
+    return back ? { kind: 'settings' } : { kind: 'libraries' }
+  })
   // Deleting the open library waits until its editor has unmounted and saved for the last time.
   const doomed = useRef<string | null>(null)
   useEffect(() => {
-    if (doomed.current && doomed.current !== libId) deleteLibrary(localStorage, doomed.current)
+    if (doomed.current && !(screen.kind === 'library' && screen.id === doomed.current)) deleteLibrary(localStorage, doomed.current)
     doomed.current = null
-  }, [libId])
+  }, [screen])
+  const openLibrary = (id: string) => setScreen({ kind: 'library', id: setOpen(localStorage, id).open })
   const libraries: LibraryControls = {
-    open: (id) => setLibId(setOpen(localStorage, id).open),
+    open: openLibrary,
     remove: (id) => {
-      const idx = readIndex(localStorage)
-      if (idx.libs.length < 2) return
-      if (id !== libId) {
-        deleteLibrary(localStorage, id)
-        return
-      }
-      doomed.current = id
-      setLibId(setOpen(localStorage, idx.libs.find((l) => l.id !== id)!.id).open)
+      if (id === DEFAULT_ID) return
+      if (screen.kind === 'library' && screen.id === id) {
+        doomed.current = id
+        setScreen({ kind: 'libraries' })
+      } else deleteLibrary(localStorage, id)
     },
   }
-  return <Studio key={libId} libraryId={libId} libraries={libraries} />
+  const go = (s: 'libraries' | 'settings') => setScreen({ kind: s })
+  if (screen.kind === 'library') return <Studio key={screen.id} libraryId={screen.id} libraries={libraries} go={go} />
+  return (
+    <div className="app full">
+      <TopBar on={screen.kind} go={go} />
+      {screen.kind === 'libraries' ? <Libraries onOpen={openLibrary} onSettings={() => go('settings')} /> : <Settings onOpen={openLibrary} />}
+    </div>
+  )
 }
 
-function Studio({ libraryId, libraries }: { libraryId: string; libraries: LibraryControls }) {
+function Studio({ libraryId, libraries, go }: { libraryId: string; libraries: LibraryControls; go: (s: 'libraries' | 'settings') => void }) {
   const root = useEditor(libraryId)
   const [openGroup, setOpenGroup] = useState<string | null>(null)
   const group = openGroup ? root.shapes.find((s) => s.id === openGroup && s.bool) : undefined
@@ -448,18 +458,19 @@ function Studio({ libraryId, libraries }: { libraryId: string; libraries: Librar
   return (
     <div className={view === 'edit' ? 'app' : 'app full'}>
       <header className="top">
-        <span className="brand">
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-            <path d={MARK_D} fill="var(--ink)" fillRule="evenodd" />
-          </svg>
-          Icon Legend
-        </span>
+        <Brand />
         <nav className="views" aria-label="Views">
+          <button className="view back" onClick={() => go('libraries')} title="All libraries">
+            ‹ Libraries
+          </button>
           {VIEWS.map((v) => (
             <button key={v.id} className={view === v.id ? 'view on' : 'view'} aria-current={view === v.id ? 'page' : undefined} onClick={() => setView(v.id)}>
               {v.label}
             </button>
           ))}
+          <button className="view" onClick={() => go('settings')}>
+            Settings
+          </button>
         </nav>
         {view === 'edit' && (
           <label className="name-wrap" title="Rename this icon">

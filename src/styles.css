@@ -949,3 +949,25 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .theme-sizes input { width: 100%; font: 12px/1 var(--data); }
 .theme-sizes small { font-size: 10px; line-height: 1.25; opacity: 0.8; }
 @media (max-width: 560px) { .theme-sizes { grid-template-columns: repeat(2, 1fr); } }
+
+/* Libraries and Settings */
+.view.back { color: var(--graphite); font-weight: 500; }
+.libs-db { margin: 0; font-size: 12px; color: var(--graphite); }
+.lib-art { display: grid; grid-template-columns: repeat(3, 24px); grid-auto-rows: 24px; gap: 8px; place-content: center; }
+.lib-art .home-blank { grid-column: 1 / -1; }
+.lib-badge { margin-left: 6px; padding: 1px 5px; border: 1px solid var(--hairline); border-radius: 2px; }
+.lib-remote { border-style: dashed; }
+.lib-default { font-style: normal; color: var(--graphite); font-size: 11px; }
+.settings { max-width: 720px; }
+.set-card { margin-bottom: 20px; padding: 18px 20px; background: var(--sheet); border: 1px solid var(--hairline); border-radius: 4px; }
+.set-card h2 { margin: 0 0 6px; font: 700 19px/1.1 var(--display); letter-spacing: -0.02em; font-variation-settings: 'wdth' 80; }
+.set-card h3 { margin: 18px 0 8px; font: 600 13px/1 var(--body); }
+.set-state { margin: 0 0 12px; color: var(--graphite); }
+.set-state.ok { color: #2e7d4f; }
+.set-field { display: grid; gap: 4px; margin-bottom: 10px; font-size: 12px; font-weight: 600; }
+.set-field input { font: 400 12px/1 var(--data); padding: 7px 9px; border: 1px solid var(--hairline); border-radius: 3px; background: #fff; color: var(--ink); }
+.set-actions { display: flex; gap: 8px; margin-top: 10px; }
+.set-libs { list-style: none; margin: 0; padding: 0; }
+.set-libs li { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--hairline); }
+.set-lib-name { flex: 1; font-weight: 600; }
+.set-libs small { color: var(--graphite); font-family: var(--data); }

@@ -42,7 +42,16 @@ function put(kv: KV, key: string, value: unknown) {
 /** The index, made (and the old library carried over) on first use. */
 export function readIndex(kv: KV): LibIndex {
   const idx = parse<LibIndex>(kv.getItem(INDEX_KEY))
-  if (idx?.libs?.length) return idx.libs.some((l) => l.id === idx.open) ? idx : { ...idx, open: idx.libs[0].id }
+  if (idx?.libs?.length) {
+    // The default library is always there, so a library always has somewhere to start.
+    if (!idx.libs.some((l) => l.id === DEFAULT_ID)) {
+      const made = fresh(DEFAULT_ID, 'My icons')
+      put(kv, libKey(DEFAULT_ID), made)
+      idx.libs = [entryOf(made), ...idx.libs]
+      put(kv, INDEX_KEY, idx)
+    }
+    return idx.libs.some((l) => l.id === idx.open) ? idx : { ...idx, open: idx.libs[0].id }
+  }
 
   const old = parse<Library>(kv.getItem(V1_KEY))
   const first: Library = old?.icons?.length ? { ...old, id: DEFAULT_ID, name: old.name || 'My icons', updatedAt: now() } : fresh(DEFAULT_ID, 'My icons')
@@ -93,10 +102,10 @@ export function renameLibrary(kv: KV, id: string, name: string) {
   writeLibrary(kv, { ...lib, name: name.trim() || lib.name })
 }
 
-/** Remove a library from this browser. The last one can't go. Returns the library to open next. */
+/** Remove a library from this browser. The default one stays. Returns the library to open next. */
 export function deleteLibrary(kv: KV, id: string): string {
+  if (id === DEFAULT_ID) throw new Error('The default library can’t be deleted.')
   const idx = readIndex(kv)
-  if (idx.libs.length < 2) throw new Error('Keep at least one library.')
   kv.removeItem(libKey(id))
   const libs = idx.libs.filter((l) => l.id !== id)
   const open = idx.open === id ? libs[0].id : idx.open

@@ -2,33 +2,16 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { svgsFor } from './core/export'
 import type { Icon, Library } from './core/model'
 import { DEFAULT_ID } from './libraries'
+import { pickSource, problemWith, readDbSettings } from './dbSettings'
 
 export type SavedIcon = { id: string; name: string; svgs: Record<string, string>; tags?: string[] | null }
 export type DbStatus = 'new' | 'saved' | 'changed'
 
-/** True for keys that must never reach a browser: new-style secret keys and the service_role JWT. */
-function isSecret(key: string): boolean {
-  if (key.startsWith('sb_secret_')) return true
-  try {
-    const payload = JSON.parse(atob(key.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
-    return payload?.role === 'service_role'
-  } catch {
-    return false
-  }
-}
-
-/** Why the database can't be used, in words; null when it can. Never includes the values. */
-function problemWith(url: string, key: string): string | null {
-  if (!url && !key) return 'Neither the project URL nor the key was found.'
-  if (!url) return 'The key was found, but not the project URL (VITE_SUPABASE_URL).'
-  if (!key) return 'The project URL was found, but not the key (VITE_SUPABASE_PUBLISHABLE_KEY, or VITE_SUPABASE_ANON_KEY).'
-  if (!/^https?:\/\//.test(url)) return 'The project URL should start with https://, like https://abcd1234.supabase.co.'
-  if (isSecret(key)) return 'That key is a secret (service_role) key, which must never be used in the app. Use the publishable or anon key instead.'
-  return null
-}
-
-const url = ((import.meta.env.VITE_SUPABASE_URL as string | undefined) ?? '').trim()
-const key = ((import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ?? '').trim()
+const envUrl = ((import.meta.env.VITE_SUPABASE_URL as string | undefined) ?? '').trim()
+const envKey = ((import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ?? (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ?? '').trim()
+/** Where the connection came from: Settings in this browser, .env, or nowhere. */
+export const databaseSource = pickSource(typeof localStorage === 'undefined' ? null : readDbSettings(localStorage), envUrl, envKey)
+const { url, key } = databaseSource
 export const databaseProblem = problemWith(url, key)
 
 function connect(): SupabaseClient | null {
@@ -217,4 +200,23 @@ export async function deleteRemoteLibrary(id: string): Promise<number> {
   if (libError) throw new Error(libError.message)
   if (!lib?.length) throw new Error(blocked)
   return gone?.length ?? 0
+}
+
+/**
+ * Try a URL and key without saving them: can the app read icons, and are libraries set up?
+ * Returns how many icons and libraries it can see, or why not.
+ */
+export async function testConnection(testUrl: string, testKey: string): Promise<{ icons: number; libraries: number | null }> {
+  const problem = problemWith(testUrl.trim(), testKey.trim())
+  if (problem) throw new Error(problem)
+  let db: SupabaseClient
+  try {
+    db = createClient(testUrl.trim(), testKey.trim(), { auth: { persistSession: false, autoRefreshToken: false } })
+  } catch (e) {
+    throw new Error(`That URL doesn’t work: ${(e as Error).message}`)
+  }
+  const icons = await db.from('icons').select('id', { count: 'exact', head: true })
+  if (icons.error) throw new Error(icons.error.message || 'Couldn’t reach the icons table. Check the URL and key, and that schema.sql has run.')
+  const libs = await db.from('libraries').select('id', { count: 'exact', head: true })
+  return { icons: icons.count ?? 0, libraries: libs.error ? null : libs.count ?? 0 }
 }
