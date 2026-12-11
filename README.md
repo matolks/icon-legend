@@ -10,11 +10,11 @@ npm run dev        # http://localhost:5391
 npm test
 ```
 
-Icons live in your browser (localStorage), one library per key. Home's library menu switches, adds, renames and deletes libraries, and sets the sizes and strokes new icons get. "Save library file" and "Load…" move a library between browsers or ports.
+Icons live in your browser (localStorage), one library per key. The app opens on Libraries: open one to see its icons and make new ones. "My icons" is the default library and can't be deleted. Inside a library, the menu by its name switches, adds, renames and deletes libraries, and sets the sizes and strokes new icons get. "Save library file" and "Load…" move a library between browsers or ports.
 
 ## Themes and sizes
 
-The Preview tab shows every icon in place, in a theme of yours. Each library keeps its own themes: light and dark colours, card radius, font, and an icon size for each role:
+The Preview tab opens on Scenes: the open icon in a tab bar, toolbar, list row, buttons and small marks, light and dark side by side. Set check puts 2 to 6 icons in one row at every size, so uneven strokes stand out. Audit is every icon in every place, with "Only problems" (stretched or failing a guide check) and "One column per size". Clicking an icon in any of them opens the drawing that size uses. It all uses a theme of yours. Each library keeps its own themes: light and dark colours, card radius, font, and an icon size for each role:
 
 | Role | Default | For |
 | --- | --- | --- |
@@ -28,7 +28,7 @@ Places in the preview ask for a role, not a number, so changing a theme's sizes 
 
 ## Supabase (optional)
 
-Put `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env`, then run `supabase/schema.sql` in the Supabase SQL editor. It sets up the icons and libraries tables, open access for the publishable key, and rate limits. It's safe to run again, and on a database set up from the older split files it keeps every row and puts existing icons in "My icons". Library settings and your themes live in the `libraries.style` column. Never use the service key in the app.
+Paste the project URL and publishable key in Settings (they're kept in the browser), or put `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env`. Settings wins when both are set, tests the connection, and imports any library from the database. Then run `supabase/schema.sql` in the Supabase SQL editor. It sets up the icons and libraries tables, open access for the publishable key, and rate limits. It's safe to run again, and on a database set up from the older split files it keeps every row and puts existing icons in "My icons". Library settings and your themes live in the `libraries.style` column. Never use the service key in the app.
 
 Deleting a library from the database takes its icons with it, and the app asks first. "My icons" can't be deleted.
 

@@ -117,7 +117,7 @@ export function LibraryMenu({ ed, libraries }: { ed: Editor; libraries: LibraryC
             {list.map((l) => (
               <li key={l.id}>
                 <button role="menuitemradio" aria-checked={l.id === here} className={l.id === here ? 'on' : ''} onClick={() => (l.id === here ? close() : libraries.open(l.id))}>
-                  <span>{l.id === here ? title : l.name}</span>
+                  <span>{l.id === here ? title : l.name}{l.id === DEFAULT_ID && <em className="lib-default"> default</em>}</span>
                   <small>{l.id === here ? ed.library.icons.length : l.count}</small>
                 </button>
               </li>
@@ -161,7 +161,7 @@ export function LibraryMenu({ ed, libraries }: { ed: Editor; libraries: LibraryC
             >
               Sizes and strokes
             </button>
-            {list.length > 1 &&
+            {here !== DEFAULT_ID &&
               (confirm ? (
                 <>
                   <button role="menuitem" className="quiet-danger" onClick={() => libraries.remove(here)}>

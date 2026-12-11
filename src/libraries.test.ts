@@ -47,14 +47,24 @@ describe('libraries', () => {
     setOpen(kv, DEFAULT_ID)
     expect(deleteLibrary(kv, copy)).toBe(DEFAULT_ID)
     expect(kv.data[libKey(copy)]).toBeUndefined()
-    expect(() => deleteLibrary(kv, DEFAULT_ID)).toThrow(/at least one/)
+    expect(() => deleteLibrary(kv, DEFAULT_ID)).toThrow(/default/)
+  })
+
+  it('always keeps a default library', () => {
+    const kv = memory({ [INDEX_KEY]: JSON.stringify({ open: 'x', libs: [{ id: 'x', name: 'X', count: 0, updatedAt: '' }] }) })
+    const idx = readIndex(kv)
+    expect(idx.libs.map((l) => l.id)).toEqual([DEFAULT_ID, 'x'])
+    expect(idx.open).toBe('x')
+    expect(readLibrary(kv, DEFAULT_ID).name).toBe('My icons')
   })
 
   it('recovers from a broken index', () => {
     const kv = memory({ [INDEX_KEY]: '{not json' })
     expect(readIndex(kv).libs).toHaveLength(1)
     const kv2 = memory({ [INDEX_KEY]: JSON.stringify({ open: 'gone', libs: [{ id: 'x', name: 'X', count: 0, updatedAt: '' }] }) })
-    expect(readIndex(kv2).open).toBe('x')
+    // The default library comes back first, and a missing open library falls back to it.
+    expect(readIndex(kv2).libs.map((l) => l.id)).toEqual([DEFAULT_ID, 'x'])
+    expect(readIndex(kv2).open).toBe(DEFAULT_ID)
   })
 
   it('keeps a library from the database under its own id and opens it', () => {

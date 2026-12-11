@@ -1,4 +1,5 @@
 import { sizesOf, type Icon } from './core/model'
+import { checkIcon } from './core/checks'
 import { isStretched, nearestMaster, type Mode, type Theme, type ThemeColors } from './core/theme'
 
 /** A theme in one mode: everything the preview places draw with. */
@@ -69,4 +70,17 @@ export function scalingNote(icons: Icon[], px: number): { text: string; stretche
   const stroke = fmt(lo) === fmt(hi) ? fmt(lo) : `${fmt(lo)}–${fmt(hi)}`
   const masters = [...new Set(all.map((a) => a.master))].sort((a, b) => a - b).join(' or ')
   return { text: `${masters} drawing → ${fmt(px)} px · stroke ${stroke}`, stretched: all.some((a) => a.stretched) }
+}
+
+/* ---------- Problems a size shows ---------- */
+
+/**
+ * What's wrong with an icon at one size, in words: stretched more than 25% from its nearest
+ * drawing, or that drawing fails a guide check. Empty when it's fine.
+ */
+export function problemsAt(icon: Icon, px: number): string[] {
+  const s = scaling(icon, px)
+  const out = s.stretched ? [`the ${s.master} drawing is stretched to ${fmt(px)} px`] : []
+  for (const f of checkIcon(icon, s.master)) if (f.level === 'error') out.push(f.message)
+  return out
 }

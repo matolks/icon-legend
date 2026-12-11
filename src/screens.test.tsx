@@ -1,0 +1,45 @@
+import { beforeAll, describe, expect, it } from 'vitest'
+import { renderToStaticMarkup } from 'react-dom/server'
+
+const memory = () => {
+  const data: Record<string, string> = {}
+  return { data, getItem: (k: string) => data[k] ?? null, setItem: (k: string, v: string) => void (data[k] = v), removeItem: (k: string) => void delete data[k], clear: () => {}, key: () => null, length: 0 }
+}
+
+beforeAll(() => {
+  Object.assign(globalThis, { localStorage: memory(), sessionStorage: memory() })
+})
+
+describe('screens', () => {
+  it('lists libraries with the default one marked', async () => {
+    const { Libraries } = await import('./Libraries')
+    const html = renderToStaticMarkup(<Libraries onOpen={() => {}} onSettings={() => {}} />)
+    expect(html).toContain('My icons')
+    expect(html).toContain('default')
+    expect(html).toContain('New library')
+  })
+
+  it('shows the database and agent settings with no key box for the agent', async () => {
+    const { Settings } = await import('./Settings')
+    const html = renderToStaticMarkup(<Settings onOpen={() => {}} />)
+    expect(html).toContain('Project URL')
+    expect(html).toContain('Publishable key')
+    expect(html).toContain('server/.env')
+    expect(html.match(/<input/g)).toHaveLength(2)
+  })
+
+  it('draws the preview in each view without breaking', async () => {
+    const { Preview } = await import('./Preview')
+    const { newIcon } = await import('./core/model')
+    const { makeEllipse, makeRect } = await import('./core/geometry')
+    const a = newIcon('Box')
+    a.variants[a.source].shapes = [makeRect({ x: 4, y: 4, w: 16, h: 16 })]
+    const b = newIcon('Ring')
+    b.variants[b.source].shapes = [makeEllipse({ x: 4, y: 4, w: 16, h: 16 })]
+    const ed = { library: { id: 'default', name: 'My icons', icons: [a, b] }, icon: a, setThemes: () => {} } as unknown as import('./store').Editor
+    const html = renderToStaticMarkup(<Preview ed={ed} onOpen={() => {}} />)
+    expect(html).toContain('Scenes')
+    expect(html).toContain('Tab bar')
+    expect(html).toContain('Dark · Box')
+  })
+})
