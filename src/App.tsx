@@ -9,6 +9,7 @@ import { connectSelection, Inspector, type SymControls } from './Inspector'
 import { liveLabel, relive, unpack } from './boolean'
 import { scaleShapes, uid, type Pt, type Shape } from './model'
 import { Home } from './Home'
+import { markD } from './mark'
 import { ShapePicker } from './ShapePicker'
 import { PRESETS, type Preset } from './shapes'
 import { Preview } from './Preview'
@@ -25,6 +26,9 @@ const TOOLS: { id: Tool; key: string; label: string; glyph: ReactNode }[] = [
   { id: 'line', key: 'L', label: 'Line', glyph: <path d="M5 19L19 5" /> },
   { id: 'pen', key: 'P', label: 'Pen', glyph: <><path d="M12 3l5 10-5 8-5-8z" /><path d="M12 3v8" /></> },
 ]
+
+/** The header's mark, drawn from the same shapes as the favicon (see mark.ts). */
+const MARK_D = markD(24)
 
 type View = 'home' | 'edit' | 'preview'
 
@@ -415,9 +419,8 @@ export function App() {
     <div className={view === 'edit' ? 'app' : 'app full'}>
       <header className="top">
         <span className="brand">
-          <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true">
-            <rect x="1" y="1" width="14" height="14" rx="4" fill="var(--ink)" />
-            <path d="M5 11V5h3.2a2 2 0 0 1 0 4H5" fill="none" stroke="var(--sheet)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <path d={MARK_D} fill="var(--ink)" fillRule="evenodd" />
           </svg>
           Icon Legend
         </span>
