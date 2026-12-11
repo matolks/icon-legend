@@ -120,6 +120,31 @@ describe('tag help', () => {
 
 const deps0 = (): Deps => ({ model: scriptedModel([]), deflate })
 
+describe('new versions', () => {
+  const rect = (x: number) => `{"note":"v","ops":[{"op":"add","shape":{"kind":"rect","x":${x},"y":3,"w":10,"h":10}}]}`
+  it('draws three versions on an empty canvas, each told to differ, with siblings as the style', async () => {
+    const model = scriptedModel([rect(3), rect(3), rect(3)])
+    const sib = { name: 'Bell', shapes: [{ ...makeRect({ x: 2, y: 2, w: 12, h: 12 }), id: 's' }] }
+    const r = await route('POST', '/api/make', { name: 'Car', size: 16, strokeWidth: 1, siblings: [sib, { name: 'bad' }], current: [] }, { model, deflate })
+    expect(r.status).toBe(200)
+    const body = r.body as { versions: { shapes: unknown[] }[]; failed: string[] }
+    expect(body.versions).toHaveLength(3)
+    expect(body.versions.every((v) => v.shapes.length === 1)).toBe(true)
+    const texts = model.asks.map((a) => JSON.stringify(a.messages[0].content))
+    expect(texts.every((t) => t.includes('Bell') && t.includes('Car'))).toBe(true)
+    expect(new Set(texts.map((t) => t.match(/version (\d) of 3/)?.[1])).size).toBe(3)
+  })
+  it('keeps the versions that worked when one fails', async () => {
+    const model = scriptedModel([rect(3), rect(3)])
+    const r = await route('POST', '/api/make', { name: 'Car', size: 16, strokeWidth: 1 }, { model, deflate })
+    expect((r.body as { versions: unknown[]; failed: string[] }).versions).toHaveLength(2)
+    expect((r.body as { failed: string[] }).failed).toHaveLength(1)
+  })
+  it('needs a name', async () => {
+    expect((await route('POST', '/api/make', { size: 16, strokeWidth: 1 }, deps0())).status).toBe(400)
+  })
+})
+
 describe('claudeModel', () => {
   type Sent = { url: string; headers: Record<string, string>; body: Record<string, unknown> }
   const fake = (status: number, json: unknown, sent: Sent[]) =>

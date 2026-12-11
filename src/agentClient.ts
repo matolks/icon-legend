@@ -43,3 +43,8 @@ export const usageText = (u: Usage) => {
 export type TagAsk = { icons: { id: string; name: string; tags?: string[] }[]; mode: 'suggest' | 'tidy'; ids?: string[]; hint?: string }
 export type TagAnswer = { plan: TagPlan; note: string; usage: Usage }
 export const askTags = (ask: TagAsk, signal?: AbortSignal) => call<TagAnswer>('/api/tags', ask, signal)
+
+export type StyleIcon = { name: string; shapes: Shape[] }
+export type MakeAsk = { name: string; size: number; strokeWidth: number; ask?: string; current?: Shape[]; siblings?: StyleIcon[]; count?: number }
+export type Made = { versions: Draft[]; failed: string[]; usage: Usage }
+export const askMake = (ask: MakeAsk, signal?: AbortSignal) => call<Made>('/api/make', ask, signal)

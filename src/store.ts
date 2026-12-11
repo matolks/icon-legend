@@ -178,6 +178,21 @@ export function useEditor(libraryId: string) {
     [update],
   )
 
+  /** A new icon whose main drawing is `shapes` at `size`, in the library's sizes. Opens it. */
+  const addIconWith = useCallback(
+    (name: string, size: number, shapes: Shape[], tags?: string[]) => {
+      const fresh = newIcon(name, libRef.current.style)
+      const sized = fresh.variants[size] ? fresh : { ...fresh, variants: { ...fresh.variants, [size]: { strokeWidth: styleStroke(libRef.current.style, size), shapes: null } } }
+      const drawn = withShapes(sized, size, shapes)
+      const icon: Icon = tags?.length ? { ...drawn, tags } : drawn
+      update((l) => ({ ...l, icons: [icon, ...l.icons] }))
+      setActiveId(icon.id)
+      setSize(size)
+      return icon.id
+    },
+    [update],
+  )
+
   /** Swap in another version of an icon (say, the one saved in the database). Undoable. */
   const replaceIcon = useCallback(
     (icon: Icon) => update((l) => ({ ...l, icons: l.icons.map((i) => (i.id === icon.id ? icon : i)) })),
@@ -304,6 +319,7 @@ export function useEditor(libraryId: string) {
     rename,
     addIcon,
     duplicateIcon,
+    addIconWith,
     removeIcon,
     replaceIcon,
     importLibrary,

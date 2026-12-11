@@ -893,3 +893,9 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .tag-note { margin: 0; font-size: 13px; }
 .tag-review-foot { display: flex; align-items: center; gap: 6px; }
 .tag-review-foot small { margin-right: auto; font: 10px/1 var(--data); color: var(--graphite); }
+
+/* New versions */
+.versions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.version { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; border: 1px solid var(--hairline); border-radius: 6px; background: var(--sheet); font: 10px/1 var(--data); color: var(--graphite); }
+.version.on { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); color: var(--ink); }
+.version svg { width: 100%; height: auto; }

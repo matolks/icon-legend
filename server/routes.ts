@@ -1,6 +1,7 @@
 import type { Shape } from '../src/core/model'
 import { draw, type Draft } from './agent'
 import { ModelError, type Model } from './claude'
+import { makeVersions, type StyleIcon } from './regen'
 import { askTags, type TagIcon } from './tags'
 
 /**
@@ -46,10 +47,37 @@ async function tags(body: TagBody, deps: Deps): Promise<Reply> {
   return ok(await askTags({ icons, mode, ids, hint }, deps.model))
 }
 
+type MakeBody = { name?: unknown; size?: unknown; strokeWidth?: unknown; ask?: unknown; current?: unknown; siblings?: unknown; count?: unknown }
+
+async function make(body: MakeBody, deps: Deps): Promise<Reply> {
+  if (!deps.model) return fail(503, deps.whyNoModel ?? 'No model set up.')
+  const name = typeof body.name === 'string' ? body.name.trim().slice(0, 120) : ''
+  if (!name) return fail(400, 'Say what the icon is.')
+  if (!isNum(body.size) || !isNum(body.strokeWidth)) return fail(400, 'Send size and strokeWidth.')
+  const siblings = Array.isArray(body.siblings)
+    ? body.siblings.filter((s): s is StyleIcon => !!s && typeof s === 'object' && typeof (s as StyleIcon).name === 'string' && isShapes((s as StyleIcon).shapes)).slice(0, 3)
+    : []
+  const made = await makeVersions(
+    {
+      name,
+      size: body.size,
+      strokeWidth: body.strokeWidth,
+      ask: typeof body.ask === 'string' ? body.ask.slice(0, 1000) : undefined,
+      current: isShapes(body.current) ? body.current : undefined,
+      siblings,
+      count: isNum(body.count) ? body.count : 3,
+    },
+    deps.model,
+    deps.deflate,
+  )
+  return ok(made)
+}
+
 export async function route(method: string, path: string, body: unknown, deps: Deps): Promise<Reply> {
   try {
     if (method === 'GET' && path === '/api/health') return ok({ ok: true, ready: !!deps.model, model: deps.model?.name ?? null, why: deps.model ? undefined : deps.whyNoModel })
     if (method === 'POST' && path === '/api/edit') return await edit((body ?? {}) as EditBody, deps)
+    if (method === 'POST' && path === '/api/make') return await make((body ?? {}) as MakeBody, deps)
     if (method === 'POST' && path === '/api/tags') return await tags((body ?? {}) as TagBody, deps)
     return fail(404, 'No such route.')
   } catch (e) {

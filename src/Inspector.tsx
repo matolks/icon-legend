@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { AskPanel } from './AskPanel'
+import { VersionsPanel } from './VersionsPanel'
 import { Panel } from './Panel'
 import { mirrorHalf, repeatSlice, flatten, hollow, liveLabel, makeLive, outlineStroke, relive, type BooleanOp, type LiveOp } from './core/boolean'
 import { EMPTY, parseKey, type Selection } from './Canvas'
@@ -1104,6 +1105,7 @@ export function Inspector({ ed, sel, setSel, step, say, sym, onEnterGroup }: Pro
       ) : null}
 
       <AskPanel ed={ed} sel={sel} setSel={setSel} say={say} />
+      {!sel.shapes.length && <VersionsPanel ed={ed} say={say} />}
 
       <Panel id="size" title={`${size} px`} meta={isSource ? 'Main drawing' : follows ? `Copies ${icon.source} px` : 'Own drawing'}>
         <Num
