@@ -64,13 +64,13 @@ Then open **http://localhost:5391** in your browser. You'll land on the Librarie
 
 A library is a set of icons that belong together, like everything for one app. The first screen lists them.
 
-- **New library** starts an empty one, or from starter sets: lists of names like Essentials (about 60 everyday icons), Media or Files. **Show names** opens a set so you can see what's in it; untick what you don't need, add your own, and Claude draws them in the new library's style. "My icons" is always there and can't be deleted.
+- **Build library** starts an empty one, or from starter sets: 19 lists of names like Essentials (about 60 everyday icons), Media, Files, Travel, Health or Status, most with 30 to 45 names. Every name has its own tick. A set's box picks all of it or none (a dash means some), **Show all names** opens every set at once, and you can add your own. Claude draws them in the new library's style. "My icons" is always there and can't be deleted.
 - **Starter icons…** does the same for a library you already have, skipping names it has.
 - Tell a new library what it's for ("a budgeting app") and the sets that fit are marked **Suggested** and listed first. **Fill the gaps** lists icons that usually come with ones you have, like Pause when you have Play. Claude draws the first 4 from your reference icons so you can settle the look, then the rest 12 at a time.
 - **Import…** adds libraries from a file. If one is already here, you choose to keep both or replace it.
 - **Export…** downloads one, several or all libraries, either as a **library file** (everything, to load back later or on another computer) or as **SVGs** in a ZIP, a folder per library.
 - Inside a library, the menu next to its name renames, duplicates or deletes it, and sets the sizes new icons start with.
-- **Style…** in that menu sets the library's look: stroke at each size, corner radius, line ends and joins, outline or filled, clear space at the edge, and how much detail Claude draws. **Notes for Claude** holds what the library is for and your own words on the look ("friendly, no text inside icons"); Claude gets them with every drawing, here and over MCP. A grid shows a dozen icons before and after. **Apply to library** brings every icon in line as one undo step and lists any worth a look; **New icons only** leaves them as they are. After **Refine my sketch**, you can take the refined icon's look for the whole library the same way.
+- **Style…** in that menu sets the library's look: stroke at each size, corner radius, line ends and joins, outline or filled, clear space at the edge, and how much detail Claude draws. **Notes for Claude** holds what the library is for and your own words on the look ("friendly, no text inside icons"); Claude gets them with every drawing, here and over MCP. A grid shows a dozen icons before and after. **Apply to library** brings every icon in line as one undo step and lists any worth a look; **New icons only** leaves them as they are. After **Refine** or **Style tips** in Ask Claude, you can take the new icon's look for the whole library the same way.
 - **Lock style** in the Style panel keeps the look as it is once you're happy with it. While it's locked, changes go only through the Style panel, with its before and after preview, and agents can't change it over MCP.
 - **Style check…** next to **Make from names…** lists the icons that don't fit the library, furthest off first: a different stroke, too close to the edge, other corners, filled in an outline set, off the keyline, much heavier or lighter than your reference icons (or the typical icon, before you've marked any), or far busier than the rest. Each fixable one shows how it looks after **Fix**, and **Fix all** does them in one undo step; keyline, weight and detail need a redraw. **Fine as is** takes an icon off the list until something new about it is off. The same check shows for the open icon in the panel on the right, with **Fix to style**.
 - **Reference icons**: mark up to four icons that show the style best, from the Style check or with **★ Reference** on an icon. Claude sees them with every new drawing, refine and redraw, so new icons match them.
@@ -188,11 +188,11 @@ Once connected, each icon can be stored from Export (the library page says how m
 </details>
 
 <details>
-<summary><b>Claude buttons: Ask, Refine, New versions, Make icons from names, Suggest tags</b></summary>
+<summary><b>Claude buttons: Ask Claude, Make icons from names, Suggest tags</b></summary>
 
 <br>
 
-Some buttons ask Claude to help: change the selected shapes ("make it rounder"), turn a rough sketch into clean versions (**Refine my sketch**), draw an icon from its name (**Draw from name**) or three new versions of it, make a set of icons from a list of names, or suggest tags. They go through a small helper that `npm run dev` starts for you. It uses the first of these it finds on your computer:
+Some buttons ask Claude to help. **Ask Claude** on an icon has three: **Refine** cleans up what's there (or just the selected shapes), **Generate new** draws it fresh from its name, and **Style tips** says what's off against the library and can redraw it to fit. A direction ("make it rounder") is optional, under **+ Add a direction**. Other buttons make a set of icons from a list of names, or suggest tags. They go through a small helper that `npm run dev` starts for you. It uses the first of these it finds on your computer, or the one you pick in Settings → Agents:
 
 | Option | What you need | Cost |
 | --- | --- | --- |
@@ -200,13 +200,15 @@ Some buttons ask Claude to help: change the selected shapes ("make it rounder"),
 | Claude Code | [Claude Code](https://claude.com/claude-code) installed and signed in | Your Claude plan |
 | Codex | Codex CLI installed and signed in | Your ChatGPT plan |
 
-For a key, copy `server/.env.example` to `server/.env` and fill in `ANTHROPIC_API_KEY`. To pick one option yourself, add `ICON_AGENT_BACKEND=api`, `claude` or `codex` to that file.
+For a key, copy `server/.env.example` to `server/.env` and fill in `ANTHROPIC_API_KEY`. To pick one yourself, use **Drawing for this app's buttons** in Settings → Agents (Auto, API key, Claude Code or Codex); the pick is saved in `.icon-legend/helper.json`. `ICON_AGENT_BACKEND=api`, `claude` or `codex` in `server/.env` still works and wins over the pick.
+
+Codex here means the `codex` command, not the Codex app on its own. Install it with `npm i -g @openai/codex` and run `codex login`. The helper looks for `claude` and `codex` on your PATH and where their installers usually put them; set `ICON_AGENT_CLAUDE_BIN` or `ICON_AGENT_CODEX_BIN` in `server/.env` if yours is somewhere else.
 
 Everyone who downloads Icon Legend uses their own key or their own sign-in. Nothing is shared. The helper only runs the command; it never reads your Claude Code or Codex login. Settings → Agents shows which one is in use.
 
-**Make icons from names** shows what Claude will match before it starts: your reference icons and your notes for the library. Each new icon is checked against the library's style and drawn once more if it comes out off. Tick **Also draw it at 24 px** (or your other sizes) to have each size drawn on its own instead of scaled.
+**Make icons from names** has three steps: the names (every starter set, each name ticked one by one, plus your own), the look Claude matches (your reference icons start picked; pick up to four, or drop SVGs from another set you like, which guide that batch only), and options. Each new icon is checked against the library's style and drawn once more if it comes out off. Tick **Also draw it at 24 px** (or your other sizes) to have each size drawn on its own instead of scaled.
 
-Claude never changes an icon behind your back. New versions show up beside your current drawing, with **Current** picked until you choose one, and land only when you press **Use it**, **Replace** or **Add**, as one undo step.
+Claude never changes an icon behind your back. Ask Claude always brings three options to step through with the arrow keys beside **Current**. Nothing changes until you press **Use this** (one undo step) or **Keep as new icon**, which leaves the original as it was; **Discard** drops them.
 
 </details>
 
@@ -219,13 +221,13 @@ Icon Legend can also be a tool your coding agent uses directly, working on a lib
 
 ```sh
 npm run mcp:build
-claude mcp add icon-legend -- node "$PWD/server/dist/mcp.mjs" --library "$PWD/my-icons.json"
+claude mcp add --scope user icon-legend -- node "$PWD/server/dist/mcp.mjs" --library "$PWD/my-icons.json"
 codex mcp add icon-legend -- node "$PWD/server/dist/mcp.mjs" --library "$PWD/my-icons.json"
 ```
 
 Run whichever line matches your agent, from the `icon-legend` folder. Then ask it things like "draw a calendar icon at 24 px and check it". Import `my-icons.json` on the Libraries screen to see the results in the app.
 
-**Settings → Agents** lists Claude Code, Codex, Cursor and Claude Desktop, and says which are connected and when each last used Icon Legend's tools. For any that aren't, **How to connect** gives the exact line or config block for this folder, ready to copy. Codex's is the `~/.codex/config.toml` block, and **Check Codex** confirms it can see the tools once you've started a new session. The app only reads those config files; it never changes them.
+**Settings → Agents** shows two separate connections. **Drawing for this app's buttons** is the app asking Claude Code, Codex or your key to draw. **Use Icon Legend from your coding agent** is the other way round: your agent calling Icon Legend's tools. Being signed in to Claude Code covers the first, not the second. The second card lists Claude Code, Codex, Cursor and Claude Desktop, and says which are added and when each last used Icon Legend's tools. **Add to Claude Code** (or Codex) runs that agent's own `mcp add` line for you; **Do it by hand** shows the exact line or config block for this folder, ready to copy. Codex's is the `~/.codex/config.toml` block, and **Check Codex** confirms it can see the tools once you've started a new session. Apart from the **Add to** button, which runs the agent's own command, the app only reads those config files.
 
 **Several libraries.** The file can hold more than one library: use **Export… → Library file** with several ticked, and point `--library` at it. Or use `--libraries /path/to/folder` for a folder with one library file each. The agent lists them with `list_libraries`, and every tool takes the library by id or name.
 
@@ -291,7 +293,7 @@ An older version had two files whose names differed only by capital letters, whi
 - API keys live only in `server/.env` on your computer and are never sent to the browser.
 - The Supabase key stored in the browser is the publishable one, made to be public.
 - Nothing is sent anywhere unless you press a Claude button, and then only to the option you set up.
-- Settings → Agents reads each coding agent's config file on your computer only to look for Icon Legend among its MCP servers. Nothing from those files leaves your computer. Which agents connected is kept in `.icon-legend/` in this folder, which git ignores.
+- Settings → Agents reads each coding agent's config file on your computer only to look for Icon Legend among its MCP servers, and changes one only when you press **Add to …**, through that agent's own `mcp add` command. Nothing from those files leaves your computer. Which agents connected is kept in `.icon-legend/` in this folder, which git ignores.
 
 ## For developers
 

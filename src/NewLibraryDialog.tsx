@@ -51,7 +51,7 @@ export function NewLibraryDialog({ defaultName, onOpen, onClose }: { defaultName
     >
       <div className="ex-body">
         <header className="ex-head">
-          <h2 id="newlib-title">New library</h2>
+          <h2 id="newlib-title">Build a library</h2>
           <button aria-label="Close" className="ex-x" onClick={() => dialog.current?.close()}>×</button>
         </header>
 
@@ -78,7 +78,7 @@ export function NewLibraryDialog({ defaultName, onOpen, onClose }: { defaultName
           <button onClick={() => create(false)}>Create empty</button>
           <span className="ex-gap" />
           <button className="primary" disabled={!names.length} onClick={() => create(true)}>
-            {names.length ? `Create and draw ${names.length}` : 'Pick some names'}
+            {names.length ? `Build with ${names.length} icons` : 'Pick some names'}
           </button>
         </footer>
       </div>

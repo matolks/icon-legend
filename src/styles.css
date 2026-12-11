@@ -1224,7 +1224,7 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .db-mark { position: absolute; top: 8px; left: 8px; width: 7px; height: 7px; border-radius: 50%; background: #e09a2a; opacity: 0.85; }
 .db-mark.error { background: var(--magenta); opacity: 1; }
 
-/* New library: starter sets to tick through. */
+/* Build library: starter sets to tick through. */
 .newlib-dialog { width: min(640px, calc(100vw - 32px)); max-height: min(780px, calc(100dvh - 32px)); }
 .newlib-dialog .ex-body { display: flex; flex-direction: column; gap: 14px; width: 100%; }
 .starter-sets { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1302,3 +1302,48 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .fit-acts { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .fit-list li.is-fine { opacity: 0.6; }
 .fit-pick summary { cursor: pointer; font-size: 12px; color: var(--graphite); margin-bottom: 8px; }
+
+/* Layer rows keep their own hover: the plain button hover painted a white block over them. */
+.layer-pick:hover:not(:disabled), .layer-flag:hover:not(:disabled) { background: transparent; border-color: transparent; }
+/* A line between the way back to Libraries and this library's own tabs. */
+.view.back { position: relative; margin-right: 10px; padding-right: 16px; }
+.view.back::after { content: ''; position: absolute; right: -5px; top: 30%; bottom: 30%; width: 1px; background: var(--line-strong); }
+.set-agents-intro { margin: -2px 0 2px; }
+.set-pill.idle { background: rgb(20 24 27 / 0.06); color: var(--graphite); }
+.set-add { padding: 4px 10px; font-size: 11.5px; }
+.set-pick { cursor: pointer; }
+.set-pick .set-agent-head input { margin: 0; }
+
+/* Ask Claude on one icon: three asks, then options to step through. */
+.ask-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.ask-modes button { padding: 7px 4px; font-size: 12px; white-space: nowrap; }
+.ask-modes button.on { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
+.ask-more { align-self: flex-start; border: 0; background: none; padding: 0; color: var(--graphite); font-size: 12px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.ask-more:hover:not(:disabled) { background: none; color: var(--ink); }
+.ask-gap { flex: 1; }
+.ask-preview { display: grid; place-items: center; padding: 10px; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--sheet); color: var(--ink); }
+.versions.four { grid-template-columns: repeat(4, 1fr); }
+.style-tips { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--sheet); }
+.style-tips .row { flex-wrap: wrap; gap: 6px; }
+
+/* Make from names: three steps, every name in view, icons to match. */
+.gen-dialog { width: min(760px, calc(100vw - 32px)); max-height: min(860px, calc(100dvh - 32px)); }
+.gen-dialog .ex-body { overflow: auto; }
+.gen-lead { margin: -4px 0 0; font-size: 13px; line-height: 1.45; color: var(--graphite); }
+.gen-step { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--hairline); }
+.gen-step h3 { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 13px/1.2 var(--body); color: var(--ink); }
+.gen-num { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 999px; background: var(--ink); color: var(--sheet); font: 600 11px/1 var(--data); }
+.starter-bar { display: flex; align-items: center; gap: 8px; }
+.starter-quick { display: flex; gap: 12px; margin: 6px 0 0 22px; }
+.starter-quick .pv-link:disabled { opacity: 0.4; }
+.gen-pickable { max-height: 132px; overflow: auto; }
+.gen-ref { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 64px; padding: 6px 4px; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--ink); }
+.gen-ref small { max-width: 56px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.gen-ref.on, .gen-ref.on:hover:not(:disabled) { border-color: var(--ink); background: var(--sheet); }
+.gen-ref:hover:not(:disabled) { background: var(--sheet); border-color: var(--hairline); }
+.gen-ref:disabled { opacity: 0.4; }
+.gen-drop { display: grid; justify-items: center; gap: 6px; padding: 14px 12px; border: 1.5px dashed var(--line-strong); border-radius: var(--r-md); background: var(--sheet); text-align: center; transition: border-color var(--fast) var(--ease), background var(--fast) var(--ease); }
+.gen-drop.over, .gen-drop.has { border-color: var(--blue-strong); background: rgb(159 208 236 / 0.12); }
+.gen-drop b { font-size: 13px; color: var(--ink); }
+.gen-drop small.error { color: var(--magenta); }
+.gen-drop .gen-refs small { display: inline-flex; align-items: center; gap: 2px; }

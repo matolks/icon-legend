@@ -29,6 +29,10 @@ export const STARTER_SETS: StarterSet[] = [
       'Arrow up right', 'Arrow down left', 'Chevrons left', 'Chevrons right', 'Expand', 'Collapse',
       'Maximize', 'Minimize', 'Move', 'Rotate left', 'Rotate right', 'Swap', 'Return', 'First page',
       'Last page', 'Back to top', 'Drag handle', 'Sidebar', 'Layout', 'Compass',
+      'Arrow up left', 'Arrow down right', 'Corner up left', 'Corner up right', 'Corner down left',
+      'Corner down right', 'Chevrons up', 'Chevrons down', 'Refresh ccw', 'Zoom in', 'Zoom out',
+      'Fit to screen', 'Panel left', 'Panel right', 'Breadcrumb', 'Signpost', 'Navigation', 'Locate',
+      'Home pin',
     ],
   },
   {
@@ -39,6 +43,9 @@ export const STARTER_SETS: StarterSet[] = [
       'Play', 'Pause', 'Stop', 'Skip forward', 'Skip back', 'Rewind', 'Fast forward', 'Volume',
       'Volume off', 'Microphone', 'Microphone off', 'Video', 'Video off', 'Music', 'Shuffle',
       'Repeat', 'Cast', 'Fullscreen', 'Subtitles', 'Playlist',
+      'Stop circle', 'Play circle', 'Pause circle', 'Headphones', 'Speaker', 'Radio', 'Podcast',
+      'Album', 'Film', 'Clapperboard', 'Picture in picture', 'Airplay', 'Equalizer', 'Volume low',
+      'Volume high', 'Record', 'Live', 'Image gallery', 'Camera off', 'Soundwave',
     ],
   },
   {
@@ -48,6 +55,10 @@ export const STARTER_SETS: StarterSet[] = [
     names: [
       'File text', 'File add', 'Folder open', 'Folder add', 'Archive', 'Clipboard', 'Paperclip',
       'Print', 'Cloud', 'Cloud upload', 'Cloud download', 'Scan', 'Inbox', 'Note', 'Book', 'Trash',
+      'File minus', 'File check', 'File search', 'File code', 'File image', 'File video', 'File audio',
+      'File spreadsheet', 'File PDF', 'File lock', 'Folder minus', 'Folder shared', 'Folder lock',
+      'Files', 'Hard drive', 'Save as', 'Export', 'Import', 'Attachment', 'Sticky note', 'Notebook',
+      'Bookmark add', 'History', 'Version',
     ],
   },
   {
@@ -57,6 +68,9 @@ export const STARTER_SETS: StarterSet[] = [
     names: [
       'Cart', 'Shopping bag', 'Credit card', 'Wallet', 'Receipt', 'Gift', 'Price tag', 'Percent',
       'Truck', 'Store', 'Coin', 'Bank', 'Barcode', 'Package', 'Return',
+      'Cart add', 'Cart remove', 'Basket', 'Coupon', 'Discount', 'Dollar', 'Euro', 'Pound', 'Bitcoin',
+      'Piggy bank', 'Invoice', 'Calculator', 'Cash', 'Card tap', 'QR code', 'Shipping box', 'Delivery',
+      'Pickup', 'Refund', 'Subscription', 'Order', 'Sale tag', 'Scale',
     ],
   },
   {
@@ -66,6 +80,9 @@ export const STARTER_SETS: StarterSet[] = [
     names: [
       'User add', 'User remove', 'User check', 'Team', 'Profile card', 'Thumbs up', 'Thumbs down',
       'Comment', 'At sign', 'Hashtag', 'Badge', 'Crown', 'Handshake', 'Smile',
+      'User minus', 'User x', 'User circle', 'User settings', 'Users group', 'Contact', 'ID card',
+      'Like', 'Love', 'Follow', 'Unfollow', 'Mention', 'Verified', 'Award', 'Trophy', 'Medal', 'Party',
+      'Wave', 'Group chat', 'Share social', 'Invite', 'Leave',
     ],
   },
   {
@@ -75,6 +92,10 @@ export const STARTER_SETS: StarterSet[] = [
     names: [
       'Chat', 'Chats', 'Phone call', 'Phone off', 'Voicemail', 'Reply', 'Forward', 'Bell off',
       'Megaphone', 'Feed', 'Wifi', 'Video call',
+      'Mail open', 'Mail send', 'Mail unread', 'Inbox in', 'Outbox', 'Message circle',
+      'Message square', 'Message plus', 'Typing', 'Quote reply', 'Phone incoming', 'Phone outgoing',
+      'Phone missed', 'Video camera', 'Broadcast', 'Rss', 'Antenna', 'Signal', 'Notification',
+      'Speech bubble', 'Translate', 'Contact book',
     ],
   },
   {
@@ -84,7 +105,10 @@ export const STARTER_SETS: StarterSet[] = [
     names: [
       'Laptop', 'Desktop', 'Mobile', 'Tablet', 'Watch', 'Keyboard', 'Mouse', 'Printer', 'Battery',
       'Battery low', 'Bluetooth', 'Power', 'Plug', 'Chip', 'Server', 'Database', 'Terminal', 'Code',
-      'Bug',
+      'Bug', 'Monitor', 'TV', 'Speaker device', 'Camera device', 'Gamepad', 'Headset', 'Router', 'Usb', 'Cpu',
+      'Memory', 'Hard disk', 'Cloud server', 'Network', 'Git branch', 'Git commit', 'Git merge',
+      'Pull request', 'Webhook', 'API', 'Command', 'Toggle on', 'Toggle off', 'Sliders', 'Wrench',
+      'Tool',
     ],
   },
   {
@@ -95,19 +119,114 @@ export const STARTER_SETS: StarterSet[] = [
       'Bold', 'Italic', 'Underline', 'Strikethrough', 'Align left', 'Align center', 'Align right',
       'Bulleted list', 'Numbered list', 'Quote', 'Text', 'Heading', 'Pen', 'Pencil', 'Eraser', 'Crop',
       'Layers', 'Palette', 'Brush',
+      'Align justify', 'Indent', 'Outdent', 'Line height', 'Font size', 'Text color', 'Highlight',
+      'Link add', 'Link remove', 'Code block', 'Table add', 'Image add', 'Divider', 'Checklist',
+      'Superscript', 'Subscript', 'Clear formatting', 'Pen tool', 'Bezier', 'Shapes', 'Ruler',
+      'Grid layout', 'Frame', 'Pipette', 'Spray', 'Magic wand', 'Scissors', 'Paint bucket',
     ],
   },
   {
     id: 'charts',
     name: 'Charts and data',
     blurb: 'Dashboards and numbers.',
-    names: ['Bar chart', 'Line chart', 'Pie chart', 'Trending up', 'Trending down', 'Activity', 'Gauge', 'Table', 'Dashboard', 'Target'],
+    names: [
+      'Bar chart', 'Line chart', 'Pie chart', 'Trending up', 'Trending down', 'Activity', 'Gauge', 'Table', 'Dashboard', 'Target',
+      'Area chart', 'Scatter chart', 'Donut chart', 'Candlestick', 'Histogram', 'Funnel', 'Heatmap',
+      'Sparkline', 'KPI', 'Leaderboard', 'Percent up', 'Percent down', 'Report', 'Spreadsheet',
+      'Filter list', 'Sort up', 'Sort down', 'Goal', 'Milestone', 'Timeline',
+      'Pulse',
+    ],
   },
   {
     id: 'weather',
     name: 'Weather and nature',
     blurb: 'Forecasts and the outdoors.',
-    names: ['Cloudy', 'Rain', 'Snow', 'Wind', 'Lightning', 'Thermometer', 'Umbrella', 'Leaf', 'Drop', 'Sunrise'],
+    names: [
+      'Cloudy', 'Rain', 'Snow', 'Wind', 'Lightning', 'Thermometer', 'Umbrella', 'Leaf', 'Drop', 'Sunrise',
+      'Partly cloudy', 'Cloud sun', 'Cloud moon', 'Drizzle', 'Storm', 'Hail', 'Fog', 'Tornado',
+      'Hurricane', 'Snowflake', 'Sunset', 'Moonrise', 'Rainbow', 'Stars', 'Mountain', 'Tree', 'Flower',
+      'Sprout', 'Waves', 'Fire', 'Air quality', 'UV index',
+    ],
+  },
+  {
+    id: 'time',
+    name: 'Time and calendar',
+    blurb: 'Dates, schedules, reminders and timers.',
+    names: [
+      'Calendar add', 'Calendar check', 'Calendar remove', 'Calendar days', 'Calendar week', 'Clock alert', 'Alarm', 'Timer',
+      'Stopwatch', 'Hourglass', 'Schedule', 'Event', 'Reminder', 'Snooze', 'Recurring', 'Time zone', 'Deadline', 'Agenda',
+      'Today', 'Countdown',
+    ],
+  },
+  {
+    id: 'travel',
+    name: 'Travel and places',
+    blurb: 'Maps, transport, stays and places.',
+    names: [
+      'Map', 'Map pin add', 'Route', 'Directions', 'Car', 'Bus', 'Train', 'Tram', 'Bike', 'Walk', 'Plane', 'Plane takeoff',
+      'Plane landing', 'Ship', 'Taxi', 'Fuel', 'Parking', 'Charging station', 'Hotel', 'Bed', 'Luggage', 'Passport',
+      'Ticket', 'Tent', 'Building', 'Hospital', 'School', 'Restaurant', 'Cafe', 'Landmark', 'Flag', 'Earth',
+    ],
+  },
+  {
+    id: 'health',
+    name: 'Health and fitness',
+    blurb: 'Activity, care and wellbeing.',
+    names: [
+      'Heart pulse', 'Heart rate', 'Steps', 'Run', 'Dumbbell', 'Yoga', 'Swim', 'Cycling', 'Stretch', 'Calories', 'Water glass',
+      'Sleep', 'Meditation', 'Weight', 'Pill', 'Capsule', 'Syringe', 'Stethoscope', 'First aid', 'Bandage', 'Tooth',
+      'Eye care', 'Brain', 'Lungs', 'Medical cross', 'Temperature', 'Apple fruit', 'Mood',
+    ],
+  },
+  {
+    id: 'food',
+    name: 'Food and drink',
+    blurb: 'Menus, cooking and ordering.',
+    names: [
+      'Utensils', 'Chef hat', 'Cooking pot', 'Pan', 'Oven', 'Recipe', 'Pizza', 'Burger', 'Salad', 'Soup', 'Noodles', 'Sushi',
+      'Bread', 'Croissant', 'Cake', 'Cookie', 'Ice cream', 'Coffee', 'Tea', 'Wine', 'Beer', 'Cocktail', 'Bottle', 'Carrot',
+      'Cheese', 'Egg', 'Fish', 'Vegan', 'Takeaway', 'Food delivery',
+    ],
+  },
+  {
+    id: 'security',
+    name: 'Security and privacy',
+    blurb: 'Accounts, access and protection.',
+    names: [
+      'Shield', 'Shield check', 'Shield alert', 'Shield off', 'Key', 'Key round', 'Fingerprint', 'Face ID', 'Password', 'Two factor',
+      'Lock keyhole', 'Safe', 'Scan face', 'Incognito', 'Privacy', 'Permission', 'Access granted', 'Access denied', 'Login key',
+      'Audit', 'Firewall', 'Virus', 'Spam', 'Block', 'Report flag',
+    ],
+  },
+  {
+    id: 'home',
+    name: 'Home and smart home',
+    blurb: 'Rooms, appliances and controls.',
+    names: [
+      'House', 'Door', 'Door open', 'Window', 'Garage', 'Sofa', 'Lamp', 'Light bulb', 'Light off', 'Fan', 'Air conditioner',
+      'Heater', 'Thermostat', 'Washing machine', 'Fridge', 'Microwave', 'Dishwasher', 'Vacuum', 'Shower', 'Bath', 'Plant',
+      'Doorbell', 'Security camera', 'Smart speaker', 'Socket', 'Solar panel', 'Water tap', 'Key fob',
+    ],
+  },
+  {
+    id: 'work',
+    name: 'Work and learning',
+    blurb: 'Projects, tasks, school and office.',
+    names: [
+      'Briefcase', 'Task', 'Task done', 'To do list', 'Kanban', 'Project', 'Sprint', 'Inbox zero', 'Meeting', 'Presentation',
+      'Whiteboard', 'Graduation cap', 'Book open', 'Library', 'Backpack', 'Certificate', 'Lightbulb idea', 'Puzzle', 'Rocket',
+      'Flag goal', 'Pin', 'Thumbtack', 'Stamp', 'Signature', 'Contract', 'Handshake deal', 'Org chart', 'Workflow',
+    ],
+  },
+  {
+    id: 'status',
+    name: 'Status and feedback',
+    blurb: 'States, alerts, badges and progress.',
+    names: [
+      'Success', 'Check circle', 'X circle', 'Alert circle', 'Alert triangle', 'Info circle', 'Help circle', 'Loading', 'Spinner',
+      'Progress', 'Pending', 'Paused', 'Offline', 'Online', 'Sync', 'Sync off', 'Cloud off', 'Wifi off', 'Battery charging',
+      'New badge', 'Dot', 'Sparkles', 'Fire streak', 'Ban', 'Not allowed', 'Question',
+    ],
   },
 ]
 
@@ -151,6 +270,14 @@ const HINTS: Record<string, string[]> = {
   devices: ['developer', 'developers', 'devops', 'hardware', 'iot', 'server', 'servers', 'terminal', 'code', 'admin', 'smart home'],
   editing: ['editor', 'writing', 'text', 'design', 'drawing', 'blog', 'cms', 'notes', 'docs'],
   charts: ['dashboard', 'dashboards', 'analytics', 'data', 'metrics', 'report', 'reports', 'reporting', 'chart', 'charts', 'crm', 'finance', 'budget', 'budgeting', 'stats', 'fitness'],
+  time: ['calendar', 'schedule', 'scheduling', 'booking', 'bookings', 'appointments', 'reminders', 'planner', 'events', 'time', 'timer'],
+  travel: ['travel', 'trip', 'trips', 'map', 'maps', 'transport', 'transit', 'hotel', 'hotels', 'booking', 'flights', 'rideshare', 'delivery'],
+  health: ['health', 'fitness', 'workout', 'workouts', 'gym', 'medical', 'clinic', 'wellness', 'sleep', 'running', 'nutrition'],
+  food: ['food', 'recipe', 'recipes', 'restaurant', 'restaurants', 'cooking', 'menu', 'delivery', 'grocery', 'groceries', 'cafe'],
+  security: ['security', 'privacy', 'password', 'passwords', 'auth', 'login', 'vpn', 'admin', 'bank', 'banking'],
+  home: ['home', 'smart home', 'iot', 'house', 'rental', 'rentals', 'real estate', 'property'],
+  work: ['work', 'project', 'projects', 'tasks', 'todo', 'productivity', 'school', 'education', 'learning', 'course', 'courses', 'crm', 'office'],
+  status: ['dashboard', 'admin', 'status', 'monitoring'],
   weather: ['weather', 'forecast', 'outdoor', 'outdoors', 'garden', 'gardening', 'nature', 'farm', 'farming', 'hiking'],
 }
 
@@ -202,5 +329,5 @@ export function missingPartners(existing: string[]): { name: string; because: st
   return out
 }
 
-/** Handing names from "New library" to the library it opens. */
+/** Handing names from "Build library" to the library it opens. */
 export const STARTER_KEY = 'icon-legend.starter-names'

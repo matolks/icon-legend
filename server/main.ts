@@ -1,12 +1,12 @@
 import { createServer, type IncomingMessage } from 'node:http'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import { deflateSync } from 'node:zlib'
 import { PORTS } from '../ports'
-import { collectAgents } from './agents'
-import { installed, pickModel, runCommand } from './cli'
+import { addAgent, collectAgents } from './agents'
+import { BACKENDS, cliEnv, findBin, pickModel, runCommand, type Backend, type Choice } from './cli'
 import { loadEnv } from './env'
 import { route, type Deps } from './routes'
 
@@ -17,15 +17,53 @@ import { route, type Deps } from './routes'
 
 const env = loadEnv(join(process.cwd(), 'server', '.env'), process.env)
 
-// An API key in server/.env, else Claude Code, else Codex. ICON_AGENT_BACKEND picks one.
-const { model, backend, why: whyNoModel } = await pickModel(env)
+// Which way the buttons draw: ICON_AGENT_BACKEND in server/.env if set, else the choice saved
+// from Settings (.icon-legend/helper.json), else auto: an API key, then Claude Code, then Codex.
 const NAMES = { api: 'API key', claude: 'Claude Code', codex: 'Codex' }
+const home = homedir()
+const choiceFile = join(process.cwd(), '.icon-legend', 'helper.json')
+const fixed = env.ICON_AGENT_BACKEND ? (env.ICON_AGENT_BACKEND.toLowerCase() as Choice) : null
+const savedChoice = (): Choice => {
+  try {
+    const c = (JSON.parse(readFileSync(choiceFile, 'utf8')) as { backend?: string }).backend
+    return (BACKENDS as readonly string[]).includes(c ?? '') ? (c as Choice) : 'auto'
+  } catch {
+    return 'auto'
+  }
+}
+
+// The CLIs, looked for on the PATH and then in their usual install folders.
+const bins = { claude: null as string | null, codex: null as string | null }
+const findBins = async () => {
+  ;[bins.claude, bins.codex] = await Promise.all([
+    findBin(runCommand, 'claude', home, process.platform, env.ICON_AGENT_CLAUDE_BIN),
+    findBin(runCommand, 'codex', home, process.platform, env.ICON_AGENT_CODEX_BIN),
+  ])
+  return bins
+}
+
+const deps: Deps = { model: null, deflate: (b) => deflateSync(b) }
+let choice: Choice = fixed ?? savedChoice()
+
+async function tryPick(next: Choice) {
+  await findBins()
+  return pickModel({ ...env, ICON_AGENT_BACKEND: next === 'auto' ? '' : next, ICON_AGENT_CLAUDE_BIN: bins.claude ?? 'claude', ICON_AGENT_CODEX_BIN: bins.codex ?? 'codex' })
+}
+async function choose(next: Choice, picked?: Awaited<ReturnType<typeof pickModel>>) {
+  picked ??= await tryPick(next)
+  choice = next
+  deps.model = picked.model
+  deps.backend = picked.backend
+  deps.whyNoModel = picked.why
+  return picked
+}
+await choose(choice)
 
 // Settings > Agents: read-only looks at each agent's MCP config and at who connected.
 const agents = () =>
   collectAgents(
     {
-      home: homedir(),
+      home,
       platform: process.platform,
       env,
       folder: process.cwd(),
@@ -38,12 +76,39 @@ const agents = () =>
         }
       },
       exists: existsSync,
-      installed: (bin) => installed(runCommand, bin),
+      installed: async (name) => !!(await findBins())[name],
     },
-    model ? (backend ?? null) : null,
+    deps.model ? (deps.backend ?? null) : null,
   )
 
-const deps: Deps = { model, backend, whyNoModel, deflate: (b) => deflateSync(b), agents }
+// The one write to another app: on a button press, the agent's own `mcp add` command adds Icon Legend.
+const add = (id: unknown) =>
+  addAgent(id, {
+    folder: process.cwd(),
+    join,
+    exists: existsSync,
+    env: { ...env, ICON_AGENT_CLAUDE_BIN: bins.claude ?? undefined, ICON_AGENT_CODEX_BIN: bins.codex ?? undefined },
+    run: (cmd, args, opts) => runCommand(cmd, args, { ...opts, env: cliEnv(process.env) }),
+  })
+
+// The picker on Settings > Agents: switch how the buttons draw, and remember it.
+async function setBackend(next: unknown) {
+  if (fixed) return { ok: false, message: `ICON_AGENT_BACKEND=${fixed} in server/.env decides this. Remove that line to choose here.` }
+  if (!(BACKENDS as readonly string[]).includes(next as string)) return { ok: false, message: `Pick one of ${BACKENDS.join(', ')}.` }
+  // A pick that can't draw is refused, and the one in use stays.
+  const picked = await tryPick(next as Choice)
+  if (!picked.model) return { ok: false, message: picked.why ?? 'Not ready.' }
+  await choose(next as Choice, picked)
+  try {
+    mkdirSync(join(process.cwd(), '.icon-legend'), { recursive: true })
+    writeFileSync(choiceFile, JSON.stringify({ backend: next }))
+  } catch {
+    /* not remembered, but in use until the helper stops */
+  }
+  return { ok: true, message: `Drawing with ${NAMES[picked.backend as Backend]}.` }
+}
+
+Object.assign(deps, { agents, addAgent: add, setBackend, choice: () => ({ choice, fixed: !!fixed }) })
 const LIMIT = 4 * 1024 * 1024
 
 function readBody(req: IncomingMessage): Promise<string> {
@@ -97,5 +162,6 @@ server.on('error', (e) => {
 })
 
 server.listen(PORTS.agent, '127.0.0.1', () => {
+  const { model, backend, whyNoModel } = deps
   process.stdout.write(`icon-legend agent on http://127.0.0.1:${PORTS.agent} (${model && backend ? (NAMES[backend] === model.name ? model.name : `${NAMES[backend]}, ${model.name}`) : `not ready: ${whyNoModel}`})\n`)
 })

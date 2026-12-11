@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agentFiles, agentReport, clientKind, collectAgents, hasIconLegend, noteClient, readSeen } from './agents'
+import { addAgent, agentFiles, agentReport, clientKind, collectAgents, hasIconLegend, noteClient, readSeen } from './agents'
 
 const CODEX = `model = "gpt-5"
 
@@ -69,5 +69,45 @@ describe('finding icon-legend in agent configs', () => {
     expect(out.helper).toEqual({ using: 'api', key: true, claude: false, codex: true })
     expect(out.agents.find((a) => a.id === 'codex')?.configured).toBe(true)
     expect(JSON.stringify(out)).not.toContain('sk-x')
+  })
+})
+
+describe('adding Icon Legend to an agent', () => {
+  const io = (built: boolean, answer: (cmd: string, args: string[]) => { code: number; stdout?: string; stderr?: string }) => {
+    const calls: { cmd: string; args: string[] }[] = []
+    const files = new Set(built ? ['/app/server/dist/mcp.mjs'] : [])
+    return {
+      calls,
+      io: {
+        folder: '/app',
+        join: (...p: string[]) => p.join('/'),
+        exists: (p: string) => files.has(p),
+        env: {},
+        run: async (cmd: string, args: string[]) => {
+          calls.push({ cmd, args })
+          if (args.includes('mcp:build')) files.add('/app/server/dist/mcp.mjs')
+          return { stdout: '', stderr: '', ...answer(cmd, args) }
+        },
+      },
+    }
+  }
+
+  it('builds the MCP server if needed, then runs Claude Code’s own mcp add for every project', async () => {
+    const t = io(false, () => ({ code: 0 }))
+    const r = await addAgent('claude-code', t.io)
+    expect(r.ok).toBe(true)
+    expect(t.calls[0].args).toContain('mcp:build')
+    expect(t.calls[1]).toEqual({ cmd: 'claude', args: ['mcp', 'add', '--scope', 'user', 'icon-legend', '--', 'node', '/app/server/dist/mcp.mjs', '--library', '/app/my-icons.json'] })
+  })
+
+  it('takes "already exists" as done and says when the CLI is missing', async () => {
+    expect((await addAgent('codex', io(true, () => ({ code: 1, stderr: 'Error: server icon-legend already exists' })).io)).ok).toBe(true)
+    expect(await addAgent('codex', io(true, () => ({ code: 127 })).io)).toEqual({ ok: false, message: "Codex isn't installed here." })
+  })
+
+  it('only adds to Claude Code or Codex', async () => {
+    const t = io(true, () => ({ code: 0 }))
+    expect((await addAgent('cursor', t.io)).ok).toBe(false)
+    expect(t.calls).toHaveLength(0)
   })
 })

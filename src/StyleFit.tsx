@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { fixesFor, issueKey, markedFine, outliers, styleFit, type FitIssue } from './core/fit'
+import { fixesFor, issueKey, markedFine, outliers, redrawHint, styleFit, type FitIssue } from './core/fit'
 import { restyleIcon } from './core/look'
 import { shapesFor, type Icon } from './core/model'
 import { referencesOf, toggleReference } from './core/siblings'
@@ -39,21 +39,23 @@ function RefButton({ ed, icon, say }: { ed: Editor; icon: Icon; say: (m: string)
   )
 }
 
-/** In the editor: how this icon fits the library's style, with a fix where one is automatic. */
-export function StyleFitPanel({ ed, say }: { ed: Editor; say: (m: string) => void }) {
+/**
+ * In Ask Claude's Style tips: how this icon fits the library's style, a fix where one is
+ * automatic, and, with onRedraw, three redrawn versions that fix the rest.
+ */
+export function StyleTips({ ed, say, onRedraw, busy }: { ed: Editor; say: (m: string) => void; onRedraw?: (hint: string) => void; busy?: boolean }) {
   const { icon, library } = ed
   const issues = useMemo(() => styleFit(icon, library), [icon, library])
   const fixes = fixesFor(issues)
   const fine = issues.length > 0 && markedFine(library, icon.id, issues)
   return (
-    <Panel id="style-fit" title="Style fit" meta={!issues.length ? 'Fits' : fine ? 'Marked fine' : `${issues.length} off`}>
+    <div className="style-tips">
       {issues.length ? <Issues issues={issues} /> : <p className="hint">Fits the library’s style.</p>}
       {fine && <p className="hint">You marked this fine as is, so the Style check leaves it out.</p>}
       <div className="row end">
         <RefButton ed={ed} icon={icon} say={say} />
         {fixes.length > 0 && (
           <button
-            className="primary"
             onClick={() => {
               ed.fixToStyle([{ id: icon.id, fields: fixes }])
               say('Fixed to the library’s style. ⌘Z undoes it.')
@@ -62,7 +64,24 @@ export function StyleFitPanel({ ed, say }: { ed: Editor; say: (m: string) => voi
             Fix to style
           </button>
         )}
+        {onRedraw && issues.length > 0 && (
+          <button className="primary" disabled={busy} title="Claude draws it three ways that fix what’s off; you pick one" onClick={() => onRedraw(redrawHint(issues))}>
+            Redraw to fit
+          </button>
+        )}
       </div>
+    </div>
+  )
+}
+
+/** The same tips as a panel of their own. */
+export function StyleFitPanel({ ed, say }: { ed: Editor; say: (m: string) => void }) {
+  const { icon, library } = ed
+  const issues = useMemo(() => styleFit(icon, library), [icon, library])
+  const fine = issues.length > 0 && markedFine(library, icon.id, issues)
+  return (
+    <Panel id="style-fit" title="Style fit" meta={!issues.length ? 'Fits' : fine ? 'Marked fine' : `${issues.length} off`}>
+      <StyleTips ed={ed} say={say} />
     </Panel>
   )
 }

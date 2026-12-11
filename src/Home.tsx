@@ -87,7 +87,7 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
   const [generating, setGenerating] = useState(false)
   const [checking, setChecking] = useState(false)
   const [starter, setStarter] = useState<string[] | undefined>()
-  // Names picked under "New library" arrive here once the new library opens.
+  // Names picked under "Build library" arrive here once the new library opens.
   useEffect(() => {
     const raw = sessionStorage.getItem(STARTER_KEY)
     if (!raw) return
