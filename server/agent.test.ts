@@ -1,0 +1,139 @@
+import { deflateSync } from 'node:zlib'
+import { describe, expect, it } from 'vitest'
+import { makeRect } from '../src/core/geometry'
+import { draw, parseReply } from './agent'
+import { claudeModel, ModelError, scriptedModel } from './claude'
+import { parseEnv } from './env'
+import { route, type Deps } from './routes'
+
+const deflate = (b: Uint8Array) => deflateSync(b)
+const box = (id: string, x: number, y: number, w: number, h: number) => ({ ...makeRect({ x, y, w, h }, 0), id })
+
+describe('parseReply', () => {
+  it('reads JSON wrapped in prose or a fence', () => {
+    const r = parseReply('Sure:\n```json\n{"note":"moved","ops":[{"op":"move","ids":["a"],"dx":1,"dy":0}]}\n```')
+    expect(r.note).toBe('moved')
+    expect(r.ops).toHaveLength(1)
+  })
+  it('names what is wrong', () => {
+    expect(() => parseReply('no json here')).toThrow(/no JSON/)
+    expect(() => parseReply('{"note":"x"}')).toThrow(/ops/)
+    expect(() => parseReply('{"ops":[{"ids":[]}]}')).toThrow(/op 1/)
+  })
+})
+
+describe('draw', () => {
+  it('applies one good reply in one round and sends a picture', async () => {
+    const m = scriptedModel(['{"note":"wider","ops":[{"op":"fit","ids":["a"],"box":{"x":2,"y":4,"w":12,"h":8}}]}'])
+    const d = await draw({ shapes: [box('a', 4, 4, 8, 8)], size: 16, strokeWidth: 1, ask: 'make it wider' }, m, deflate)
+    expect(d.rounds).toBe(1)
+    expect(d.note).toBe('wider')
+    expect(d.errors).toEqual([])
+    expect(m.asks).toHaveLength(1)
+    const content = m.asks[0].messages[0].content as { type: string }[]
+    expect(content.some((b) => b.type === 'image')).toBe(true)
+    expect(m.asks[0].effort).toBe('low')
+  })
+
+  it('only touches the selection', async () => {
+    const m = scriptedModel(['{"ops":[{"op":"delete","ids":["a","b"]}]}', '{"ops":[]}'])
+    const d = await draw({ shapes: [box('a', 2, 2, 4, 4), box('b', 8, 8, 4, 4)], size: 16, strokeWidth: 1, only: ['b'], ask: 'remove it' }, m, deflate)
+    // The whole op is refused, and the model is told why.
+    expect(d.shapes.map((s) => s.id)).toEqual(['a', 'b'])
+    expect(d.errors.join()).toMatch(/a is outside the selection/)
+  })
+
+  it('shows the model its mistakes and takes the fix', async () => {
+    const m = scriptedModel([
+      '{"note":"added","ops":[{"op":"add","shape":{"kind":"rect","id":"r","x":10,"y":2,"w":10,"h":4}}]}',
+      (ask) => {
+        const last = ask.messages[ask.messages.length - 1].content as { type: string; text?: string }[]
+        expect(last.some((b) => b.type === 'image')).toBe(true)
+        expect(last.map((b) => b.text ?? '').join()).toMatch(/off the canvas/)
+        return '{"note":"fixed","ops":[{"op":"move","ids":["r"],"dx":-6,"dy":0}]}'
+      },
+    ])
+    const d = await draw({ shapes: [], size: 16, strokeWidth: 1, ask: 'add a bar' }, m, deflate)
+    expect(d.rounds).toBe(2)
+    expect(d.note).toBe('fixed')
+    expect(d.findings.filter((f) => f.level === 'error')).toEqual([])
+  })
+
+  it('stops after the round limit and reports a bad reply', async () => {
+    const m = scriptedModel(['nonsense', 'still nonsense'])
+    const d = await draw({ shapes: [box('a', 4, 4, 8, 8)], size: 16, strokeWidth: 1, ask: 'x', rounds: 2 }, m, deflate)
+    expect(d.rounds).toBe(2)
+    expect(d.errors[0]).toMatch(/wasn't usable/)
+    expect(d.shapes[0].id).toBe('a')
+  })
+
+  it('runs real booleans from ops', async () => {
+    const m = scriptedModel(['{"ops":[{"op":"add","shape":{"kind":"circle","id":"hole","cx":8,"cy":8,"r":2}},{"op":"combine","ids":["a","hole"],"how":"subtract","id":"ring"}]}'])
+    const d = await draw({ shapes: [box('a', 3, 3, 10, 10)], size: 16, strokeWidth: 1, ask: 'punch a hole' }, m, deflate)
+    expect(d.errors).toEqual([])
+    expect(d.shapes.map((s) => s.id)).toEqual(['ring'])
+  })
+})
+
+describe('routes', () => {
+  const deps = (replies: string[]): Deps => ({ model: scriptedModel(replies), deflate })
+  it('reports health and missing setup', async () => {
+    expect((await route('GET', '/api/health', undefined, deps([]))).body).toMatchObject({ ready: true })
+    const r = await route('POST', '/api/edit', {}, { model: null, whyNoModel: 'No API key.', deflate })
+    expect(r.status).toBe(503)
+  })
+  it('validates the edit body', async () => {
+    expect((await route('POST', '/api/edit', { shapes: [], size: 16, strokeWidth: 1, prompt: ' ' }, deps([]))).status).toBe(400)
+    expect((await route('POST', '/api/edit', { shapes: 'x', size: 16, strokeWidth: 1, prompt: 'go' }, deps([]))).status).toBe(400)
+  })
+  it('turns model failures into a readable error', async () => {
+    const r = await route('POST', '/api/edit', { shapes: [], size: 16, strokeWidth: 1, prompt: 'go' }, deps([]))
+    expect(r.status).toBe(502)
+    expect((r.body as { error: string }).error).toMatch(/ran out/)
+  })
+})
+
+describe('claudeModel', () => {
+  type Sent = { url: string; headers: Record<string, string>; body: Record<string, unknown> }
+  const fake = (status: number, json: unknown, sent: Sent[]) =>
+    (async (url: string, init: { headers: Record<string, string>; body: string }) => {
+      sent.push({ url, headers: init.headers, body: JSON.parse(init.body) })
+      return { ok: status < 300, status, statusText: '', json: async () => json } as Response
+    }) as unknown as typeof fetch
+
+  it('sends the key, version, effort, cached system and fallbacks', async () => {
+    const sent: Sent[] = []
+    const m = claudeModel({ apiKey: 'k', fetch: fake(200, { content: [{ type: 'text', text: 'hi' }], stop_reason: 'end_turn', usage: { input_tokens: 3, output_tokens: 1 } }, sent) })
+    const r = await m.complete({ system: 'S', messages: [{ role: 'user', content: 'x' }], effort: 'medium' })
+    expect(r.text).toBe('hi')
+    expect(sent[0].url).toBe('https://api.anthropic.com/v1/messages')
+    expect(sent[0].headers['x-api-key']).toBe('k')
+    expect(sent[0].headers['anthropic-version']).toBeTruthy()
+    expect(sent[0].headers['anthropic-beta']).toMatch(/server-side-fallback/)
+    expect(sent[0].body).toMatchObject({ model: 'claude-opus-5-5', output_config: { effort: 'medium' }, fallbacks: 'default' })
+    expect(sent[0].body.thinking).toBeUndefined()
+    expect((sent[0].body.system as { cache_control?: unknown }[])[0].cache_control).toEqual({ type: 'ephemeral' })
+  })
+
+  it('can turn fallbacks off', async () => {
+    const sent: Sent[] = []
+    const m = claudeModel({ apiKey: 'k', fallbacks: false, fetch: fake(200, { content: [], stop_reason: 'end_turn' }, sent) })
+    await m.complete({ system: 'S', messages: [] })
+    expect(sent[0].headers['anthropic-beta']).toBeUndefined()
+    expect(sent[0].body.fallbacks).toBeUndefined()
+  })
+
+  it('reports refusals, API errors and a missing key', async () => {
+    const m1 = claudeModel({ apiKey: 'k', fetch: fake(200, { content: [], stop_reason: 'refusal', stop_details: { explanation: 'nope' } }, []) })
+    await expect(m1.complete({ system: '', messages: [] })).rejects.toThrow(/declined.*nope/)
+    const m2 = claudeModel({ apiKey: 'k', fetch: fake(401, { error: { message: 'invalid x-api-key' } }, []) })
+    await expect(m2.complete({ system: '', messages: [] })).rejects.toThrow(/401.*invalid/)
+    expect(() => claudeModel({})).toThrow(ModelError)
+  })
+})
+
+describe('parseEnv', () => {
+  it('reads keys, quotes and comments', () => {
+    expect(parseEnv('# c\nA=1\nexport B="two words"\nC=\'x\'\nbad line\n')).toEqual({ A: '1', B: 'two words', C: 'x' })
+  })
+})

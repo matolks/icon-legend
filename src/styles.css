@@ -815,3 +815,26 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .home-file { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .home-file button { padding: 7px 11px; border-radius: 6px; }
 .home-file-note { max-width: 260px; font-size: 11.5px; color: var(--graphite); }
+
+/* ---------- Ask Claude ---------- */
+.ask { display: flex; flex-direction: column; gap: 8px; }
+.ask-input {
+  width: 100%;
+  resize: vertical;
+  min-height: 44px;
+  padding: 7px 8px;
+  font: 12px/1.4 var(--body);
+  color: var(--ink);
+  background: var(--sheet);
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+}
+.ask-input:focus { outline: 2px solid var(--blue-strong); outline-offset: -1px; border-color: transparent; }
+.ask-input:disabled { opacity: 0.6; }
+.ask-draft { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--vellum-2); }
+.ask-compare { display: flex; gap: 10px; }
+.ask-compare figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.ask-compare .thumb { background: var(--sheet); border: 1px solid var(--vellum-2); border-radius: 6px; padding: 6px; box-sizing: content-box; }
+.ask-compare figcaption { font: 10px/1 var(--data); color: var(--graphite); }
+.ask-note { font-size: 12px; line-height: 1.4; }
+.ask-usage { margin-right: auto !important; font-family: var(--data); font-size: 10px; }

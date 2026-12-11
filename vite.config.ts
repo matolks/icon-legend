@@ -26,7 +26,12 @@ export default defineConfig(({ mode }) => {
     plugins: [react()],
     // A fixed port, and an error instead of a quiet move to the next one if it's taken.
     // Saved work lives in the browser per address, so a moving port looks like a lost library.
-    server: { port: PORTS.app, strictPort: true },
+    server: {
+      port: PORTS.app,
+      strictPort: true,
+      // The agent server (npm run agent) holds the API key; the app only ever calls /api.
+      proxy: { '/api': `http://127.0.0.1:${PORTS.agent}` },
+    },
     preview: { port: PORTS.app, strictPort: true },
     define: {
       'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(first(URL_NAMES)),

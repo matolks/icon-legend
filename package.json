@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "mark": "WRITE_MARK=1 vitest run src/mark.test.ts"
+    "mark": "WRITE_MARK=1 vitest run src/core/mark.test.ts",
+    "agent": "vite build -c server/build.config.ts --logLevel warn && node server/dist/main.mjs"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.0",
