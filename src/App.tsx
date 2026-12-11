@@ -188,6 +188,13 @@ function Studio({ libraryId, libraries, onLibraries, onSettings }: { libraryId: 
   // The stored copy of the icon being edited: undefined while unknown, null when it isn't stored.
   const [savedRow, setSavedRow] = useState<SavedIcon | null | undefined>(undefined)
   const [dbBusy, setDbBusy] = useState(false)
+  // A short "Saved to database" after a save, so the click has an answer.
+  const [justSaved, setJustSaved] = useState(false)
+  useEffect(() => {
+    if (!justSaved) return
+    const t = setTimeout(() => setJustSaved(false), 2600)
+    return () => clearTimeout(t)
+  }, [justSaved])
   const [view, setView] = useState<View>('home')
   const [preset, setPreset] = useState<Preset>(PRESETS[3])
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -237,6 +244,7 @@ function Studio({ libraryId, libraries, onLibraries, onSettings }: { libraryId: 
     try {
       await saveIcons([root.icon], root.library)
       setDbVersion((v) => v + 1)
+      setJustSaved(true)
     } catch (e) {
       say(`Not saved: ${(e as Error).message}`)
     } finally {
@@ -517,8 +525,8 @@ function Studio({ libraryId, libraries, onLibraries, onSettings }: { libraryId: 
         {view === 'edit' && dbState && !(dbState === 'new' && isBlank(root.icon)) && (
           <span className={`db-pill ${dbState}`} role="status">
             {dbState === 'saved' && (
-              <span className="db-quiet" title="The copy in the database matches this one">
-                Saved
+              <span className={justSaved ? 'db-quiet saved just' : 'db-quiet saved'} title="The copy in the database matches this one">
+                {justSaved ? 'Saved to database' : 'In database'}
               </span>
             )}
             {dbState === 'changed' && (
