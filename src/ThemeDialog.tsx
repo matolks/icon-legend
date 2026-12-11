@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { checkTheme, COLOR_FIELDS, isColor, ROLE_LABEL, ROLE_USE, SIZE_ROLES, themeFromText, type Mode, type Theme } from './core/theme'
+import { contrastIssues, paletteFrom } from './core/palette'
+import type { Icon } from './core/model'
+import { SCENES } from './previewScenes'
+import { Surf } from './previewSpots'
+import { lookOf, varsOf } from './previewTheme'
+
+/** The scenes shown beside the form while a theme is edited. */
+const LIVE = SCENES.filter((s) => ['Tab bar', 'Buttons', 'List row'].includes(s.title))
 
 const HEX6 = /^#[0-9a-f]{6}$/i
 /** <input type=color> only takes #rrggbb; expand #rgb and leave anything else to the text box. */
@@ -7,9 +15,10 @@ const pickable = (v: string) => (HEX6.test(v) ? v : /^#[0-9a-f]{3}$/i.test(v) ? 
 
 /**
  * Make or change one preview theme: both palettes, corner radius, font and the icon size for
- * each role. Can start from pasted CSS variables or a tokens file, with no AI involved.
+ * each role. Start from one accent colour, from pasted CSS variables or a tokens file, or by
+ * hand; a live preview beside the form shows the result, and low contrast is flagged.
  */
-export function ThemeDialog({ theme, title, startWithImport, onSave, onClose }: { theme: Theme; title: string; startWithImport?: boolean; onSave: (t: Theme) => void; onClose: () => void }) {
+export function ThemeDialog({ theme, title, icon, startWithImport, onSave, onClose }: { theme: Theme; title: string; icon?: Icon; startWithImport?: boolean; onSave: (t: Theme) => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [draft, setDraft] = useState(theme)
   const [mode, setMode] = useState<Mode>('light')
@@ -17,6 +26,12 @@ export function ThemeDialog({ theme, title, startWithImport, onSave, onClose }: 
   const [pasted, setPasted] = useState('')
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
+  const [accent, setAccent] = useState(() => pickable(theme.light.accent) ?? '#2563eb')
+  const fromAccent = () => {
+    setDraft({ ...draft, light: paletteFrom(accent, 'light'), dark: paletteFrom(accent, 'dark') })
+    setNote('Built both palettes from the accent. Adjust any colour below.')
+  }
+  const issues = contrastIssues(draft[mode])
 
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal()
@@ -63,7 +78,18 @@ export function ThemeDialog({ theme, title, startWithImport, onSave, onClose }: 
             <p className="status">It looks for names like background, card, foreground, muted, primary, destructive, radius and font. Nothing leaves this browser.</p>
           </>
         ) : (
-          <>
+          <div className="theme-layout">
+          <div className="theme-form">
+            <div className="theme-quick">
+              <label className="theme-accent">
+                <input type="color" value={accent} onChange={(e) => setAccent(e.target.value)} aria-label="Accent colour" />
+                <span>
+                  <b>Start from one colour</b>
+                  <small>Pick your brand accent and the rest of both palettes is worked out, readable on light and dark.</small>
+                </span>
+              </label>
+              <button onClick={fromAccent}>Build palette</button>
+            </div>
             <div className="gen-row">
               <label className="gen-field">
                 <span>Name</span>
@@ -100,6 +126,15 @@ export function ThemeDialog({ theme, title, startWithImport, onSave, onClose }: 
                   )
                 })}
               </div>
+              {issues.length > 0 && (
+                <ul className="theme-issues" aria-label="Contrast warnings">
+                  {issues.map((i) => (
+                    <li key={i.what}>
+                      {i.what}: {i.ratio}:1, aim for {i.want}:1
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
 
             <fieldset className="theme-sizes">
@@ -112,7 +147,10 @@ export function ThemeDialog({ theme, title, startWithImport, onSave, onClose }: 
                 </label>
               ))}
             </fieldset>
-          </>
+            <p className="status">Want an agent to do this? In Claude Code or Codex with icon-legend's MCP server, ask it to run the setup_theme prompt. It reads your app's tokens and saves the theme here.</p>
+          </div>
+          {icon && <LivePreview theme={draft} icon={icon} />}
+          </div>
         )}
 
         {note && <p className="status">{note}</p>}
@@ -136,5 +174,29 @@ export function ThemeDialog({ theme, title, startWithImport, onSave, onClose }: 
         </footer>
       </div>
     </dialog>
+  )
+}
+
+/** The theme being edited, on a few scenes in light and dark, so changes show as they're made. */
+function LivePreview({ theme, icon }: { theme: Theme; icon: Icon }) {
+  return (
+    <div className="theme-live" aria-label="Live preview">
+      {(['light', 'dark'] as Mode[]).map((m) => {
+        const look = lookOf(theme, m)
+        return (
+          <div key={m} className={`pv-stage theme-live-stage ${m}`} style={varsOf(look)}>
+            {LIVE.map((sc) => (
+              <div key={sc.title} className="pv-scene-row">
+                {sc.spots.slice(0, 3).map((sp) => (
+                  <Surf key={sp.name} on={sp.on} z={1}>
+                    {sp.render({ icon, look, z: 1, px: theme.sizes[sp.role] })}
+                  </Surf>
+                ))}
+              </div>
+            ))}
+          </div>
+        )
+      })}
+    </div>
   )
 }

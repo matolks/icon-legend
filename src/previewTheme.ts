@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import { sizesOf, type Icon } from './core/model'
 import { checkIcon } from './core/checks'
 import { isStretched, nearestMaster, type Mode, type Theme, type ThemeColors } from './core/theme'
@@ -83,4 +84,22 @@ export function problemsAt(icon: Icon, px: number): string[] {
   const out = s.stretched ? [`the ${s.master} drawing is stretched to ${fmt(px)} px`] : []
   for (const f of checkIcon(icon, s.master)) if (f.level === 'error') out.push(f.message)
   return out
+}
+
+/** The theme's colours as CSS variables, for one stage. */
+export function varsOf(look: Look): CSSProperties {
+  return {
+    '--pv-accent': look.accent,
+    '--pv-on-accent': look.onAccent,
+    '--pv-primary': look.text,
+    '--pv-secondary': look.textMuted,
+    '--pv-quaternary': `color-mix(in srgb, ${look.textFaint} 55%, transparent)`,
+    '--pv-panel': look.surface,
+    '--pv-raised': look.raised,
+    '--pv-sheet': look.background,
+    '--pv-red': look.danger,
+    background: `radial-gradient(70% 55% at 50% 40%, color-mix(in srgb, ${look.accent} 14%, ${look.background}), transparent), ${look.background}`,
+    color: look.text,
+    fontFamily: look.font,
+  } as CSSProperties
 }

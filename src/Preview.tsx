@@ -1,11 +1,11 @@
-import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { isBlank } from './core/export'
 import type { Icon } from './core/model'
 import { Glyph } from './ProofStrip'
 import { newThemeId, ROLE_LABEL, ROLE_USE, SIZE_ROLES, starterTheme, themesOf, type Mode, type SizeRole, type Theme } from './core/theme'
-import { colorOf, COLOR_LABEL, COLOR_TYPES, drawingFor, lookOf, problemsAt, scaling, scalingNote, type ColorKey, type Look } from './previewTheme'
+import { colorOf, COLOR_LABEL, COLOR_TYPES, drawingFor, lookOf, problemsAt, scaling, scalingNote, varsOf, type ColorKey } from './previewTheme'
 import { SCENES } from './previewScenes'
-import { SECTIONS, type P, type Surface } from './previewSpots'
+import { SECTIONS, Surf, type P, type Surface } from './previewSpots'
 import type { Editor } from './store'
 import { ThemeDialog } from './ThemeDialog'
 
@@ -46,33 +46,8 @@ const VIEWS: { id: View; label: string; title: string }[] = [
 ]
 const SET_MAX = 6
 
-/** The theme's colours as CSS variables, for one stage. */
-function varsOf(look: Look): CSSProperties {
-  return {
-    '--pv-accent': look.accent,
-    '--pv-on-accent': look.onAccent,
-    '--pv-primary': look.text,
-    '--pv-secondary': look.textMuted,
-    '--pv-quaternary': `color-mix(in srgb, ${look.textFaint} 55%, transparent)`,
-    '--pv-panel': look.surface,
-    '--pv-raised': look.raised,
-    '--pv-sheet': look.background,
-    '--pv-red': look.danger,
-    background: `radial-gradient(70% 55% at 50% 40%, color-mix(in srgb, ${look.accent} 14%, ${look.background}), transparent), ${look.background}`,
-    color: look.text,
-    fontFamily: look.font,
-  } as CSSProperties
-}
 
-function Surf({ on, z, children }: { on: Surface; z: number; children: ReactNode }) {
-  if (on === 'background') return <>{children}</>
-  const cls = on === 'glassbar' ? 'pv-surf glassbar fill-glass' : `pv-surf ${on}`
-  return (
-    <span className={cls} style={on === 'list' ? { width: 200 * z } : undefined}>
-      {children}
-    </span>
-  )
-}
+
 
 /** `onOpen` opens an icon in the editor, at a drawing size when one is given. */
 export function Preview({ ed, onOpen }: { ed: Editor; onOpen: (id: string, size?: number) => void }) {
@@ -171,7 +146,7 @@ export function Preview({ ed, onOpen }: { ed: Editor; onOpen: (id: string, size?
             )}
             <button className="pv-link" onClick={() => setEditing({ theme, title: `Edit ${theme.name}` })}>Edit</button>
             {own.length > 0 && (
-              <button className="pv-link" onClick={() => setEditing({ theme: { ...theme, id: newThemeId(), name: `${theme.name} copy` }, title: 'Duplicate theme' })}>Duplicate</button>
+              <button className="pv-link" onClick={() => setEditing({ theme: { ...theme, id: newThemeId(), name: `${theme.name} copy` }, title: 'Duplicate and tweak' })}>Duplicate and tweak</button>
             )}
             {own.some((t) => t.id === theme.id) && (
               <button className="pv-link" title="⌘Z brings it back" onClick={() => { ed.setThemes(own.filter((t) => t.id !== theme.id)); setThemeId('') }}>Delete</button>
@@ -472,7 +447,7 @@ export function Preview({ ed, onOpen }: { ed: Editor; onOpen: (id: string, size?
           )}
         </div>
       )}
-      {editing && <ThemeDialog key={editing.theme.id + editing.title} theme={editing.theme} title={editing.title} startWithImport={editing.importing} onSave={saveTheme} onClose={() => setEditing(null)} />}
+      {editing && <ThemeDialog key={editing.theme.id + editing.title} icon={sceneIcon} theme={editing.theme} title={editing.title} startWithImport={editing.importing} onSave={saveTheme} onClose={() => setEditing(null)} />}
     </div>
   )
 }
