@@ -2,6 +2,7 @@ import { strToU8, zipSync } from 'fflate'
 import { exportFiles, isBlank, slug } from './core/export'
 import { librariesToFile, libraryToFile } from './core/libraryFile'
 import type { Icon, Library, LibraryStyle } from './core/model'
+import { usageMarkdown } from './core/usage'
 
 /** Hand a file to the browser as a download. */
 export function save(name: string, data: BlobPart, type: string) {
@@ -13,14 +14,17 @@ export function save(name: string, data: BlobPart, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-/** One file downloads as a plain SVG. Anything more becomes a ZIP. Returns the file count. */
-export function downloadIcons(icons: Icon[], onlySize?: number, style?: LibraryStyle): number {
+/**
+ * One file downloads as a plain SVG. Anything more becomes a ZIP, with usage.md beside the
+ * SVGs saying which size goes where. Returns the SVG count.
+ */
+export function downloadIcons(icons: Icon[], onlySize?: number, style?: LibraryStyle, libraryName?: string): number {
   const files = exportFiles(icons, onlySize, style)
   const paths = Object.keys(files)
   if (paths.length === 1) {
     save(paths[0].split('/')[1], files[paths[0]], 'image/svg+xml')
   } else if (paths.length) {
-    const zipped = zipSync(Object.fromEntries(paths.map((p) => [p, strToU8(files[p])])))
+    const zipped = zipSync({ ...Object.fromEntries(paths.map((p) => [p, strToU8(files[p])])), 'usage.md': strToU8(usageMarkdown(libraryName, style)) })
     const name = icons.length === 1 ? `${slug(icons[0].name)}.zip` : 'icon-library.zip'
     save(name, zipped.slice().buffer as ArrayBuffer, 'application/zip')
   }
@@ -37,8 +41,9 @@ export function downloadLibrarySvgs(libs: Library[]): number {
     used.add(folder)
     const files = exportFiles(lib.icons.filter((i) => !isBlank(i)), undefined, lib.style)
     for (const [p, svg] of Object.entries(files)) all[`${folder}/${p}`] = strToU8(svg)
+    if (Object.keys(files).length) all[`${folder}/usage.md`] = strToU8(usageMarkdown(lib.name, lib.style))
   }
-  const count = Object.keys(all).length
+  const count = Object.keys(all).filter((p) => p.endsWith('.svg')).length
   if (count) {
     const name = libs.length === 1 ? `${slug(libs[0].name || 'library')}-svgs.zip` : 'icon-libraries-svgs.zip'
     save(name, zipSync(all).slice().buffer as ArrayBuffer, 'application/zip')

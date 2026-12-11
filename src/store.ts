@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Theme } from './core/theme'
+import type { Usage } from './core/usage'
 import { copySize, newIcon, shapesFor, styleSizes, styleStroke, uid, withShapes, withStroke, withStyleSizes, type Icon, type Library, type LibraryStyle, type Shape } from './core/model'
 import { mergeLook, restyleIcon, restyleLibrary, type LookField } from './core/look'
 import { syncGen } from './core/shapes'
@@ -337,6 +338,8 @@ export function useEditor(libraryId: string) {
   const setLocked = useCallback((locked: boolean) => update((l) => ({ ...l, style: { ...l.style, locked: locked || undefined } })), [update])
   /** The person's notes on the library, sent to Claude with every drawing. Empty clears it. */
   const setNotes = useCallback((field: 'notes' | 'about', text: string) => update((l) => ({ ...l, style: { ...l.style, [field]: text.trim() || undefined } })), [update])
+  /** How apps should place the icons. Undefined goes back to the defaults. */
+  const setUsage = useCallback((usage: Usage | undefined) => update((l) => ({ ...l, style: { ...l.style, usage } })), [update])
   /** Mark an icon fine as is in the Style check (with the kinds of issue it has now), or clear the mark. */
   const setFine = useCallback(
     (id: string, key: string | null) =>
@@ -398,6 +401,7 @@ export function useEditor(libraryId: string) {
     fixToStyle,
     setLocked,
     setNotes,
+    setUsage,
     setFine,
     setReferences,
     setThemes,

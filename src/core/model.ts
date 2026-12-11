@@ -1,4 +1,5 @@
 import type { Theme } from './theme'
+import type { Usage } from './usage'
 export type Pt = { x: number; y: number }
 
 /**
@@ -66,6 +67,8 @@ export type LibraryStyle = {
   about?: string
   /** Icons the person marked fine as is in the Style check, by id, with the kinds of issue they had then. */
   fine?: Record<string, string>
+  /** How apps should place the icons: size per place, tap area, label gap, selected state. */
+  usage?: Usage
 }
 export type LineEnd = 'round' | 'square' | 'butt'
 export type LineJoin = 'round' | 'miter' | 'bevel'
