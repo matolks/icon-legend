@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { Theme } from './core/theme'
 import { copySize, newIcon, shapesFor, styleSizes, styleStroke, uid, withShapes, withStroke, withStyleSizes, type Icon, type Library, type LibraryStyle, type Shape } from './core/model'
 import { syncGen } from './core/shapes'
 import { applyTagPlan as planOnto, type TagPlan } from './core/tags'
@@ -302,6 +303,9 @@ export function useEditor(libraryId: string) {
     [update],
   )
 
+  /** Replace the library's preview themes, as one undo step. */
+  const setThemes = useCallback((themes: Theme[]) => update((l) => ({ ...l, style: { ...l.style, themes } })), [update])
+
   const removeIcon = useCallback(
     (id: string) => {
       update((l) => {
@@ -344,6 +348,7 @@ export function useEditor(libraryId: string) {
     importLibrary,
     renameLibrary,
     setStyle,
+    setThemes,
     setTags,
     renameTag,
     setTagColor,

@@ -1,3 +1,4 @@
+import type { Theme } from './theme'
 export type Pt = { x: number; y: number }
 
 /**
@@ -40,7 +41,7 @@ export type Icon = { id: string; name: string; source: number; variants: Record<
  * How a library draws: which sizes every icon gets and the stroke at each. Missing values
  * fall back to DEFAULT_SIZES and defaultStroke.
  */
-export type LibraryStyle = { sizes?: number[]; strokes?: Record<string, number> }
+export type LibraryStyle = { sizes?: number[]; strokes?: Record<string, number>; themes?: Theme[] }
 
 export type Library = {
   icons: Icon[]

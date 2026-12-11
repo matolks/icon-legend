@@ -2,9 +2,11 @@ import { useState, type CSSProperties, type ReactNode } from 'react'
 import { isBlank } from './core/export'
 import type { Icon } from './core/model'
 import { Glyph } from './ProofStrip'
-import { colorOf, COLOR_LABEL, COLOR_TYPES, LARGE_BOOST, scaling, scalingNote, THEMES, type ColorKey, type Drawing } from './previewTheme'
+import { newThemeId, ROLE_LABEL, ROLE_USE, starterTheme, themesOf, type Mode, type SizeRole, type Theme } from './core/theme'
+import { colorOf, COLOR_LABEL, COLOR_TYPES, lookOf, scaling, scalingNote, type ColorKey } from './previewTheme'
 import { SECTIONS, type P, type Surface } from './previewSpots'
 import type { Editor } from './store'
+import { ThemeDialog } from './ThemeDialog'
 
 /* ---------- The page: one row per icon, one column per place in the rules ---------- */
 
@@ -18,22 +20,22 @@ type Col = {
   name: string
   spec: string
   c: ColorKey
-  pt: number
-  drawing: Drawing
+  role: SizeRole
   on: Surface
   render: (p: P) => ReactNode
   /** First column of a section, so it gets a divider. */
   divider?: boolean
 }
 
-/** The size a place shows its icon at: the 24 drawing is enlarged 1.15×. */
-const shownPt = (c: { pt: number; drawing: Drawing }) => c.pt * (c.drawing === 24 ? LARGE_BOOST : 1)
+const ALL_COLS: Col[] = SECTIONS.flatMap((s) => s.spots.map((x) => ({ ...x, key: `${s.title}/${x.rule}/${x.name}`, group: s.title })))
 
 /** Biggest icon on the left, smallest on the right; places the same size keep the rules' order. */
-const ALL_COLS: Col[] = SECTIONS.flatMap((s) => s.spots.map((x) => ({ ...x, key: `${s.title}/${x.rule}/${x.name}`, group: s.title })))
-  .map((c, i) => ({ c, i }))
-  .sort((a, b) => shownPt(b.c) - shownPt(a.c) || a.i - b.i)
-  .map(({ c }) => c)
+const colsFor = (t: Theme) =>
+  ALL_COLS.map((c, i) => ({ c, i }))
+    .sort((a, b) => t.sizes[b.c.role] - t.sizes[a.c.role] || a.i - b.i)
+    .map(({ c }) => c)
+
+type Editing = { theme: Theme; title: string; importing?: boolean }
 
 function Surf({ on, z, children }: { on: Surface; z: number; children: ReactNode }) {
   if (on === 'background') return <>{children}</>
@@ -46,7 +48,9 @@ function Surf({ on, z, children }: { on: Surface; z: number; children: ReactNode
 }
 
 export function Preview({ ed, onOpen }: { ed: Editor; onOpen: (id: string) => void }) {
-  const [themeName, setThemeName] = useState('Jade')
+  const [themeId, setThemeId] = useState('')
+  const [mode, setMode] = useState<Mode>('light')
+  const [editing, setEditing] = useState<Editing | null>(null)
   const [hidden, setHidden] = useState<Set<string>>(new Set())
   const [hiddenSections, setHiddenSections] = useState<Set<string>>(() => new Set())
   const [which, setWhich] = useState<'all' | 'current'>('all')
@@ -54,7 +58,18 @@ export function Preview({ ed, onOpen }: { ed: Editor; onOpen: (id: string) => vo
   const [zoom, setZoom] = useState(1)
   const [frames, setFrames] = useState(false)
 
-  const theme = THEMES.find((t) => t.name === themeName)!
+  const style = ed.library.style
+  const own = style?.themes ?? []
+  const themes = themesOf(style)
+  const theme = themes.find((t) => t.id === themeId) ?? themes[0]
+  const look = lookOf(theme, mode)
+  const saveTheme = (t: Theme) => {
+    // The starter isn't stored until it's changed; saving it makes it the library's own.
+    const saved = t.id === 'starter' ? { ...t, id: newThemeId() } : t
+    ed.setThemes(own.some((x) => x.id === saved.id) ? own.map((x) => (x.id === saved.id ? saved : x)) : [...own, saved])
+    setThemeId(saved.id)
+  }
+  const fresh = (name: string) => starterTheme(style, name)
   const shownKeys = new Set(COLOR_TYPES.filter((c) => !hidden.has(c.id)).flatMap((c) => c.keys))
 
   const q = query.trim().toLowerCase()
@@ -62,7 +77,7 @@ export function Preview({ ed, onOpen }: { ed: Editor; onOpen: (id: string) => vo
     (i) => !isBlank(i) && (!q || (i.name || 'untitled').toLowerCase().includes(q)),
   )
 
-  const cols = ALL_COLS.filter((c) => !hiddenSections.has(c.group) && shownKeys.has(c.c))
+  const cols = colsFor(theme).filter((c) => !hiddenSections.has(c.group) && shownKeys.has(c.c))
 
   const flip = (set: Set<string>, id: string) => {
     const next = new Set(set)
@@ -74,30 +89,53 @@ export function Preview({ ed, onOpen }: { ed: Editor; onOpen: (id: string) => vo
     setHidden(solo ? new Set(COLOR_TYPES.map((c) => c.id).filter((x) => x !== id)) : flip(hidden, id))
 
   const vars = {
-    '--pv-accent': theme.accent,
-    '--pv-on-accent': theme.onAccent,
-    '--pv-primary': theme.primary,
-    '--pv-secondary': theme.secondary,
-    '--pv-quaternary': theme.quaternary,
-    '--pv-panel': theme.panel,
-    '--pv-raised': theme.raised,
-    '--pv-sheet': theme.sheet,
-    '--pv-red': theme.dark ? '#FF453A' : '#FF3B30',
-    background: `radial-gradient(70% 55% at 50% 40%, ${theme.mesh.centre}, transparent), linear-gradient(160deg, ${theme.mesh.from}, ${theme.mesh.to})`,
-    color: theme.primary,
+    '--pv-accent': look.accent,
+    '--pv-on-accent': look.onAccent,
+    '--pv-primary': look.text,
+    '--pv-secondary': look.textMuted,
+    '--pv-quaternary': `color-mix(in srgb, ${look.textFaint} 55%, transparent)`,
+    '--pv-panel': look.surface,
+    '--pv-raised': look.raised,
+    '--pv-sheet': look.background,
+    '--pv-red': look.danger,
+    background: `radial-gradient(70% 55% at 50% 40%, color-mix(in srgb, ${look.accent} 14%, ${look.background}), transparent), ${look.background}`,
+    color: look.text,
+    fontFamily: look.font,
   } as CSSProperties
 
-  const stageClass = ['pv-stage', theme.dark ? 'dark' : 'light', frames && 'show-frames'].filter(Boolean).join(' ')
+  const stageClass = ['pv-stage', look.dark ? 'dark' : 'light', frames && 'show-frames'].filter(Boolean).join(' ')
 
   return (
     <div className="preview">
       <div className="pv-controls" role="toolbar" aria-label="Preview options">
         <div className="pv-bar">
-          <div className="seg" role="radiogroup" aria-label="Theme">
-            {THEMES.map((t) => (
-              <button key={t.name} role="radio" aria-checked={t.name === themeName} className={t.name === themeName ? 'on' : ''} onClick={() => setThemeName(t.name)}>
-                <i className="dot" style={{ background: t.accent }} />
-                {t.name}
+          <div className="pv-theme" role="group" aria-label="Theme">
+            <i className="dot" style={{ background: look.accent }} />
+            {themes.length > 1 ? (
+              <select value={theme.id} onChange={(e) => setThemeId(e.target.value)} aria-label="Theme">
+                {themes.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="pv-theme-name">{theme.name}</span>
+            )}
+            <button className="pv-link" onClick={() => setEditing({ theme, title: `Edit ${theme.name}` })}>Edit</button>
+            {own.length > 0 && (
+              <button className="pv-link" onClick={() => setEditing({ theme: { ...theme, id: newThemeId(), name: `${theme.name} copy` }, title: 'Duplicate theme' })}>Duplicate</button>
+            )}
+            {own.some((t) => t.id === theme.id) && (
+              <button className="pv-link" title="⌘Z brings it back" onClick={() => { ed.setThemes(own.filter((t) => t.id !== theme.id)); setThemeId('') }}>Delete</button>
+            )}
+            <button className="pv-link" onClick={() => setEditing({ theme: fresh(`Theme ${own.length + 1}`), title: 'New theme' })}>New</button>
+            <button className="pv-link" onClick={() => setEditing({ theme: fresh('Imported'), title: 'Import a theme', importing: true })}>Import</button>
+          </div>
+          <div className="seg" role="radiogroup" aria-label="Light or dark">
+            {(['light', 'dark'] as Mode[]).map((m) => (
+              <button key={m} role="radio" aria-checked={mode === m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>
+                {m === 'light' ? 'Light' : 'Dark'}
               </button>
             ))}
           </div>
@@ -135,7 +173,7 @@ export function Preview({ ed, onOpen }: { ed: Editor; onOpen: (id: string) => vo
                 title="Alt-click to show only this colour"
                 onClick={(e) => toggleColor(c.id, e.altKey)}
               >
-                <i className="dot" style={{ background: colorOf(c.swatch, theme), boxShadow: 'inset 0 0 0 1px rgb(0 0 0 / 0.25)' }} />
+                <i className="dot" style={{ background: colorOf(c.swatch, look), boxShadow: 'inset 0 0 0 1px rgb(0 0 0 / 0.25)' }} />
                 {c.label}
               </button>
             ))}
@@ -159,6 +197,13 @@ export function Preview({ ed, onOpen }: { ed: Editor; onOpen: (id: string) => vo
         </div>
       </div>
 
+      {!own.length && (
+        <p className="pv-starter">
+          This is a plain starter theme. Make one in your own colours, sizes and font, or import your CSS variables, to see the icons in your UI.
+          <button className="primary" onClick={() => setEditing({ theme: fresh('My theme'), title: 'New theme' })}>Create theme</button>
+        </p>
+      )}
+
       <div className={stageClass} style={vars}>
         {!icons.length ? (
           <p className="pv-empty">
@@ -174,24 +219,25 @@ export function Preview({ ed, onOpen }: { ed: Editor; onOpen: (id: string) => vo
                   {icons.length} {icons.length === 1 ? 'icon' : 'icons'}
                 </th>
                 {cols.map((c, i) => {
-                  const note = scalingNote(icons, c.pt, c.drawing)
+                  const px = theme.sizes[c.role]
+                  const note = scalingNote(icons, px)
                   const tipSide = i > cols.length - 4 ? 'pv-tip end' : 'pv-tip'
                   return (
                     <th key={c.key} scope="col" className={c.divider ? 'pv-colhead first' : 'pv-colhead'} tabIndex={0} aria-label={`${c.name}, ${c.spec}`}>
                       <span className="pv-rule">
                         {c.rule}
-                        <em className={c.drawing === 24 ? 'pv-dw big' : 'pv-dw'}>{c.drawing}</em>
+                        <em className={c.role === 'lg' || c.role === 'xl' ? 'pv-dw big' : 'pv-dw'}>{c.role}</em>
                       </span>
-                      <span className="pv-pt" title={c.drawing === 24 ? `${c.pt} pt × ${LARGE_BOOST}` : undefined}>
-                        {Math.round(shownPt(c) * 10) / 10}
+                      <span className="pv-pt" title={`${ROLE_LABEL[c.role]}: ${ROLE_USE[c.role]}`}>
+                        {px}
                         {note.stretched && <i className="pv-warn" aria-hidden="true">▲</i>}
                       </span>
                       <span className="pv-short">
-                        <i className="dot" style={{ background: colorOf(c.c, theme) }} />
+                        <i className="dot" style={{ background: colorOf(c.c, look) }} />
                         {c.short}
                       </span>
                       <span className={tipSide} role="tooltip">
-                        <small>Rule {c.rule} · {c.group}</small>
+                        <small>Rule {c.rule} · {c.group} · {ROLE_LABEL[c.role].toLowerCase()} icon</small>
                         <b>{c.name}</b>
                         <span>{c.spec}</span>
                         <span>Icon colour: {COLOR_LABEL[c.c]}</span>
@@ -215,9 +261,9 @@ export function Preview({ ed, onOpen }: { ed: Editor; onOpen: (id: string) => vo
                     </button>
                   </th>
                   {cols.map((c) => (
-                    <td key={c.key} className={c.divider ? 'first' : undefined} title={cellTitle(icon, c.pt, c.drawing)}>
+                    <td key={c.key} className={c.divider ? 'first' : undefined} title={cellTitle(icon, theme.sizes[c.role])}>
                       <Surf on={c.on} z={zoom}>
-                        {c.render({ icon, theme, z: zoom, d: c.drawing })}
+                        {c.render({ icon, look, z: zoom, px: theme.sizes[c.role] })}
                       </Surf>
                     </td>
                   ))}
@@ -227,13 +273,13 @@ export function Preview({ ed, onOpen }: { ed: Editor; onOpen: (id: string) => vo
           </table>
         )}
       </div>
+      {editing && <ThemeDialog key={editing.theme.id + editing.title} theme={editing.theme} title={editing.title} startWithImport={editing.importing} onSave={saveTheme} onClose={() => setEditing(null)} />}
     </div>
   )
 }
 
-function cellTitle(icon: Icon, pt: number, drawing: Drawing): string {
-  const s = scaling(icon, pt, drawing)
+function cellTitle(icon: Icon, px: number): string {
+  const s = scaling(icon, px)
   const r = (n: number) => Math.round(n * 100) / 100
-  const boost = drawing === 24 ? ` (× ${r(s.shown / pt)} for the 24 drawing)` : ''
-  return `${icon.name || 'Untitled'} at ${pt} pt${boost}: the ${s.master} drawing shown at ${r(s.shown)}, stroke ${r(s.stroke)}${s.stretched ? ' (stretched)' : ''}`
+  return `${icon.name || 'Untitled'} at ${px} px: the ${s.master} drawing, stroke ${r(s.stroke)}${s.stretched ? ' (stretched more than 25%)' : ''}`
 }

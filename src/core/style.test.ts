@@ -78,12 +78,13 @@ describe('snapping to the grid', () => {
 })
 
 describe('preview drawing choice', () => {
-  it('keeps the place’s drawing unless an extra size is nearer', () => {
+  it('uses the nearest drawing, the larger on a tie', () => {
     const i = newIcon('Bell')
-    expect(drawingFor(i, 24, 18.4)).toBe(24)
-    expect(drawingFor(i, 16, 13)).toBe(16)
+    expect(drawingFor(i, 18.4)).toBe(16)
+    expect(drawingFor(i, 20)).toBe(24)
+    expect(drawingFor(i, 13)).toBe(16)
     const more = withStyleSizes(i, { sizes: [16, 20, 24] })
-    expect(drawingFor(more, 24, 19.4)).toBe(20)
-    expect(drawingFor(more, 24, 27.6)).toBe(24)
+    expect(drawingFor(more, 19.4)).toBe(20)
+    expect(drawingFor(more, 32)).toBe(24)
   })
 })

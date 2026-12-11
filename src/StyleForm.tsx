@@ -18,7 +18,7 @@ export function StyleForm({ ed, onDone }: { ed: Editor; onDone: () => void }) {
     setAdding('')
   }
   const save = () => {
-    const next: LibraryStyle = { sizes: rows.map((r) => r.size), strokes: Object.fromEntries(rows.map((r) => [r.size, r.stroke])) }
+    const next: LibraryStyle = { ...style, sizes: rows.map((r) => r.size), strokes: Object.fromEntries(rows.map((r) => [r.size, r.stroke])) }
     ed.setStyle(next, everyIcon)
     onDone()
   }
