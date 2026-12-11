@@ -105,7 +105,7 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
     setSaving(true)
     try {
       await saveIcons(changed, ed.library)
-      setFileNote(`Saved ${changed.length} to the database.`)
+      setFileNote('')
       setReread((n) => n + 1)
     } catch (e) {
       setFileNote(`Couldn’t save: ${(e as Error).message}`)
@@ -212,9 +212,12 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
         <div className="home-file">
           {fileNote && <span className="home-file-note" role="status">{fileNote}</span>}
           {changed.length > 0 && (
-            <button className="primary" disabled={saving} title={`Save the ${changed.length} icons changed since they were stored, tags included`} onClick={saveChanged}>
-              {saving ? 'Saving…' : `Save ${changed.length} changed`}
-            </button>
+            <span className="db-quiet changed" role="status">
+              {changed.length} not synced
+              <button className="db-ghost" disabled={saving} title={`Save the ${changed.length} icons changed since they were stored, tags included`} onClick={saveChanged}>
+                {saving ? 'Syncing…' : 'Sync'}
+              </button>
+            </span>
           )}
           <button title="Claude draws a set of icons from a list of names, in this library's style. You pick which to keep." onClick={() => setGenerating(true)}>
             Make from names…
@@ -379,7 +382,6 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
           const has = !!tagging && !!i.tags?.includes(tagging)
           const cls = [
             i.id === ed.icon.id && !tagging ? 'current' : '',
-            db === 'saved' ? 'in-db' : db === 'changed' ? 'db-changed' : '',
             has ? 'ticked' : '',
           ]
             .filter(Boolean)
@@ -408,11 +410,7 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
                 <span className="home-meta">
                   <span title="Drawn sizes">{sizes.join(' · ')} px</span>
                   <span className="home-kb" title="The exported SVGs, every size together">{fmtBytes(bytes.get(i.id) ?? 0)}</span>
-                  {db && (
-                    <span className={`db-tag ${db}`} title={db === 'saved' ? 'Stored in the database, up to date' : 'In the database, but changed since it was saved'}>
-                      {db === 'saved' ? '● saved' : '● changed'}
-                    </span>
-                  )}
+                  {db === 'changed' && <span className="db-mark" title="Changed since it was saved to the database" aria-label="Not synced" />}
                 </span>
               </button>
               {!tagging && (

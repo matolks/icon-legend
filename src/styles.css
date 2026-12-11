@@ -1174,3 +1174,10 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 /* Copy a theme to another library, in the preview's theme bar. */
 .pv-copy { max-width: 120px; }
 .pv-copied { color: var(--graphite); font-size: 12px; }
+
+/* Database state, kept quiet: a word and a small dot, louder only for errors. */
+.db-quiet { display: inline-flex; align-items: center; gap: 6px; font: 400 11.5px/1 var(--body); color: var(--graphite); white-space: nowrap; }
+.db-quiet::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.5; }
+.db-quiet.changed::before { background: #e09a2a; opacity: 1; }
+.db-pill .db-ghost, .db-quiet .db-ghost { height: 24px; padding: 0 8px; font: 500 11.5px/1 var(--body); }
+.db-mark { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #e09a2a; vertical-align: middle; }
