@@ -9,7 +9,7 @@
  * Optional: --local my-icons.json   a library file saved from the app (Home > Save library
  *           file), to compare with what's in the database. Nothing is changed because of it.
  *
- * Before: run supabase/libraries.sql in the Supabase SQL editor.
+ * Before: run supabase/schema.sql in the Supabase SQL editor.
  * Reads the project URL and publishable/anon key from .env, the same ones the app uses.
  *
  * What it does:
@@ -65,7 +65,7 @@ for (let from = 0; ; from += 500) {
   if (data.length < 500) break
 }
 if (!rows.length) die('The icons table is empty. Nothing to move.')
-if (!('library_id' in rows[0])) die('The icons table has no library_id column yet. Run supabase/libraries.sql in the Supabase SQL editor first.')
+if (!('library_id' in rows[0])) die('The icons table has no library_id column yet. Run supabase/schema.sql in the Supabase SQL editor first.')
 const all = rows
 
 // 2. Back up before anything else.

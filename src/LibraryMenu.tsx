@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { databaseReady, listLibraries, loadLibrary, type RemoteLibrary } from './database'
-import { addLibrary, createLibrary, readIndex, type LibEntry } from './libraries'
+import { databaseReady, deleteRemoteLibrary, listLibraries, loadLibrary, type RemoteLibrary } from './database'
+import { addLibrary, createLibrary, DEFAULT_ID, readIndex, type LibEntry } from './libraries'
 import type { Editor } from './store'
 import { StyleForm } from './StyleForm'
 
@@ -8,7 +8,8 @@ export type LibraryControls = { open: (id: string) => void; remove: (id: string)
 
 /**
  * The library's name at the top of Home, and its menu: switch to another library, start a
- * new one, rename, duplicate or delete this one. Delete asks first and leaves the database alone.
+ * new one, rename, duplicate or delete this one. Delete asks first, and only touches the database
+ * when that's the button pressed.
  */
 export function LibraryMenu({ ed, libraries }: { ed: Editor; libraries: LibraryControls }) {
   const [open, setOpen] = useState(false)
@@ -18,6 +19,7 @@ export function LibraryMenu({ ed, libraries }: { ed: Editor; libraries: LibraryC
   const [confirm, setConfirm] = useState(false)
   const [styling, setStyling] = useState(false)
   const [remote, setRemote] = useState<RemoteLibrary[]>([])
+  const [stored, setStored] = useState<RemoteLibrary | null>(null)
   const [remoteNote, setRemoteNote] = useState('')
   const box = useRef<HTMLDivElement>(null)
   const here = ed.library.id!
@@ -30,7 +32,10 @@ export function LibraryMenu({ ed, libraries }: { ed: Editor; libraries: LibraryC
     setRemoteNote('')
     if (databaseReady)
       listLibraries().then(
-        (libs) => setRemote(libs.filter((r) => !local.some((l) => l.id === r.id))),
+        (libs) => {
+          setRemote(libs.filter((r) => !local.some((l) => l.id === r.id)))
+          setStored(libs.find((r) => r.id === here) ?? null)
+        },
         (e: Error) => setRemoteNote(`Couldn’t list the database’s libraries: ${e.message}`),
       )
     const onDown = (e: MouseEvent) => !box.current?.contains(e.target as Node) && close()
@@ -60,6 +65,16 @@ export function LibraryMenu({ ed, libraries }: { ed: Editor; libraries: LibraryC
       setRemoteNote((e as Error).message)
     }
   }
+  const removeEverywhere = async () => {
+    setRemoteNote(`Deleting “${title}” from the database…`)
+    try {
+      await deleteRemoteLibrary(here)
+      libraries.remove(here)
+    } catch (e) {
+      setRemoteNote(`Couldn’t delete it from the database: ${(e as Error).message} Nothing was removed from this browser.`)
+    }
+  }
+  const dbDelete = stored && here !== DEFAULT_ID
   const duplicate = () => libraries.open(createLibrary(localStorage, `${title} copy`, ed.library))
 
   if (renaming) {
@@ -148,16 +163,29 @@ export function LibraryMenu({ ed, libraries }: { ed: Editor; libraries: LibraryC
             </button>
             {list.length > 1 &&
               (confirm ? (
-                <button role="menuitem" className="quiet-danger" onClick={() => libraries.remove(here)}>
-                  Delete “{title}” from this browser
-                </button>
+                <>
+                  <button role="menuitem" className="quiet-danger" onClick={() => libraries.remove(here)}>
+                    Delete “{title}” from this browser
+                  </button>
+                  {dbDelete && (
+                    <button role="menuitem" className="quiet-danger" onClick={removeEverywhere}>
+                      Delete it from the database too, with its {stored.count} {stored.count === 1 ? 'icon' : 'icons'}
+                    </button>
+                  )}
+                </>
               ) : (
                 <button role="menuitem" className="quiet-danger" onClick={() => setConfirm(true)}>
                   Delete…
                 </button>
               ))}
           </div>
-          {confirm && <p className="hint">Its icons go from this browser. Anything saved in the database stays there. Save a library file first if you want a copy.</p>}
+          {confirm && (
+            <p className="hint">
+              {dbDelete
+                ? 'The first button leaves the database alone. The second deletes the library and its saved icons for good. Save a library file first if you want a copy.'
+                : 'Its icons go from this browser. Anything saved in the database stays there. Save a library file first if you want a copy.'}
+            </p>
+          )}
         </div>
       )}
     </div>

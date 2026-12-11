@@ -74,7 +74,7 @@ export function statusOf(icon: Icon, saved: SavedIcon | undefined): DbStatus {
 }
 
 /**
- * Whether the database has run supabase/libraries.sql. Without it there is one shared table,
+ * Whether the database has run supabase/schema.sql. Without it there is one shared table,
  * which belongs to the default library ("My icons"), and other libraries can't be saved.
  */
 let libraryColumn: Promise<boolean> | null = null
@@ -89,7 +89,7 @@ function hasLibraries(): Promise<boolean> {
   return libraryColumn
 }
 
-export const NEEDS_LIBRARIES_SQL = 'To save more than one library, run supabase/libraries.sql in the Supabase SQL editor first.'
+export const NEEDS_LIBRARIES_SQL = 'To save more than one library, run supabase/schema.sql in the Supabase SQL editor first.'
 
 /** The open library's icons in the database. */
 export async function listSaved(libraryId: string): Promise<SavedIcon[]> {
@@ -142,7 +142,7 @@ export async function deleteIcons(ids: string[]): Promise<void> {
   const { data, error } = await client.from('icons').delete().in('id', ids).select('id')
   if (error) throw new Error(error.message)
   if ((data?.length ?? 0) < ids.length) {
-    throw new Error('the database didn’t allow it. Run supabase/delete.sql in the Supabase SQL editor to let the app delete icons.')
+    throw new Error('the database didn’t allow it. Run supabase/schema.sql in the Supabase SQL editor to let the app delete icons.')
   }
 }
 
@@ -172,7 +172,7 @@ export async function loadSaved(id: string): Promise<Icon | null> {
 
 export type RemoteLibrary = { id: string; name: string; count: number }
 
-/** The libraries in the database, with how many icons each holds. Empty before libraries.sql. */
+/** The libraries in the database, with how many icons each holds. Empty before schema.sql. */
 export async function listLibraries(): Promise<RemoteLibrary[]> {
   if (!client || !(await hasLibraries())) return []
   const [{ data: libs, error }, { data: rows, error: rowError }] = await Promise.all([
@@ -197,4 +197,24 @@ export async function loadLibrary(id: string): Promise<Library> {
   const icons = (rows ?? []).map((r) => r.data as Icon).filter((i) => i?.id && i.variants)
   if (!icons.length) throw new Error(`“${lib.name}” has no icons in the database yet.`)
   return { id: lib.id, name: lib.name, style: lib.style ?? undefined, tagColors: lib.tag_colors ?? undefined, icons }
+}
+
+/**
+ * Delete a library from the database with all its icons. Icons go first, because the database
+ * won't drop a library that still holds any. Each step checks the rows it got back, since a
+ * blocked delete comes back empty rather than as an error. "My icons" can't be deleted.
+ */
+export async function deleteRemoteLibrary(id: string): Promise<number> {
+  if (!client) throw new Error('The database is not connected.')
+  if (id === DEFAULT_ID) throw new Error('“My icons” stays in the database. Delete its icons instead.')
+  const blocked = 'the database didn’t allow it. Run supabase/schema.sql in the Supabase SQL editor to let the app delete libraries.'
+  const { count, error: countError } = await client.from('icons').select('id', { count: 'exact', head: true }).eq('library_id', id)
+  if (countError) throw new Error(countError.message)
+  const { data: gone, error } = await client.from('icons').delete().eq('library_id', id).select('id')
+  if (error) throw new Error(error.message)
+  if ((gone?.length ?? 0) < (count ?? 0)) throw new Error(blocked)
+  const { data: lib, error: libError } = await client.from('libraries').delete().eq('id', id).select('id')
+  if (libError) throw new Error(libError.message)
+  if (!lib?.length) throw new Error(blocked)
+  return gone?.length ?? 0
 }

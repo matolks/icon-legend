@@ -28,7 +28,9 @@ Places in the preview ask for a role, not a number, so changing a theme's sizes 
 
 ## Supabase (optional)
 
-Put `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env`, then run these in the Supabase SQL editor, in order: `supabase/icons.sql`, `limits.sql`, `libraries.sql`, and `delete.sql` if the app may delete rows. Never use the service key in the app.
+Put `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env`, then run `supabase/schema.sql` in the Supabase SQL editor. It sets up the icons and libraries tables, open access for the publishable key, and rate limits. It's safe to run again, and on a database set up from the older split files it keeps every row and puts existing icons in "My icons". Library settings and your themes live in the `libraries.style` column. Never use the service key in the app.
+
+Deleting a library from the database takes its icons with it, and the app asks first. "My icons" can't be deleted.
 
 `scripts/one-off/move-supabase-icons.mjs` moves icons saved before libraries existed into a library of their own. It's a dry run unless you pass `--apply`, and backs everything up first. Delete it once you've used it.
 
