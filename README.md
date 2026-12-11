@@ -66,6 +66,7 @@ A library is a set of icons that belong together, like everything for one app. T
 
 - **New library** starts an empty one, or from starter sets: lists of names like Essentials (about 60 everyday icons), Media or Files. **Show names** opens a set so you can see what's in it; untick what you don't need, add your own, and Claude draws them in the new library's style. "My icons" is always there and can't be deleted.
 - **Starter icons…** does the same for a library you already have, skipping names it has.
+- Tell a new library what it's for ("a budgeting app") and the sets that fit are marked **Suggested** and listed first. **Fill the gaps** lists icons that usually come with ones you have, like Pause when you have Play. Claude draws the first 4 from your reference icons so you can settle the look, then the rest 12 at a time.
 - **Import…** adds libraries from a file. If one is already here, you choose to keep both or replace it.
 - **Export…** downloads one, several or all libraries, either as a **library file** (everything, to load back later or on another computer) or as **SVGs** in a ZIP, a folder per library.
 - Inside a library, the menu next to its name renames, duplicates or deletes it, and sets the sizes new icons start with.
@@ -130,6 +131,24 @@ Tags group icons, like "navigation" or "files". Click a tag, then click icons to
 ### Export
 
 **Export** in a library downloads the icons you pick, at every size or just one, as SVG files (one icon) or a ZIP (several). To move a whole library, use Export on the Libraries screen instead.
+
+### How Claude draws icons
+
+Claude draws the same way whether you use the buttons in the app or a coding agent over MCP.
+
+1. **It looks at your library first:** your reference icons (mark up to four with **Use as reference** in Style check), your notes for Claude in the Style panel (what the library is for and how it should look), and the library's stroke, corners, line ends, outline or filled, and clear space.
+2. **It follows a few design rules**, gathered from icon design guides:
+   - One idea per icon, using the picture most people already know: a house for home, a magnifier for search, a gear for settings.
+   - As little detail as still reads. At 16 px, a few big parts.
+   - A gap of at least one stroke between parts, so they don't blur together.
+   - Size and center by eye. A circle needs to be a little bigger than a square to look the same size, and a play triangle sits slightly right of the middle.
+   - Straight lines, whole arcs and angles in 15° steps.
+   - The same stroke, corners, line ends and fill as the rest of the set.
+3. **Each new drawing is checked** against the library's style: weight, clear space, corners, outline or filled, keyline and how busy it is. If it's off, Claude draws it once more with what was off, and the better one is kept. Anything still off shows on the icon.
+4. **Other sizes are scaled** from the main drawing, unless you tick **Also draw it at … px** in Make icons from names, which draws each size on its own.
+5. **Nothing joins the library** until you keep it.
+
+Coding agents get the same steps in the `icon-design` skill (the `draw_icons` prompt), plus checking each icon at real size with `view_icon` and fixing what `check_icon` finds. The rules live in `server/prompt.ts` if you want to change them.
 
 ## Optional extras
 

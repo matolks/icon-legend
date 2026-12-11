@@ -11,14 +11,9 @@ import { useStarterPick } from './StarterPicker'
 export function AddStartersDialog({ entries, start, onOpen, onClose }: { entries: LibEntry[]; start?: string; onOpen: (id: string) => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [id, setId] = useState(start ?? entries[0]?.id ?? '')
-  const existing = useMemo(
-    () =>
-      readLibrary(localStorage, id)
-        .icons.filter((i) => !isBlank(i))
-        .map((i) => i.name),
-    [id],
-  )
-  const starters = useStarterPick(existing)
+  const lib = useMemo(() => readLibrary(localStorage, id), [id])
+  const existing = useMemo(() => lib.icons.filter((i) => !isBlank(i)).map((i) => i.name), [lib])
+  const starters = useStarterPick(existing, [lib.style?.about, lib.style?.notes].filter(Boolean).join(' '))
   const names = starters.names
 
   useEffect(() => {

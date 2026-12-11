@@ -32,6 +32,7 @@ describe('screens', () => {
     expect(html).toContain('Essentials')
     expect(html).toContain('Create empty')
     expect(html).toContain('Pick some names')
+    expect(html).toContain('What&#x27;s it for?')
   })
 
   it('adds starter icons to a library, skipping names it has', async () => {
@@ -40,12 +41,18 @@ describe('screens', () => {
     const { newIcon, withShapes } = await import('./core/model')
     const { makeRect } = await import('./core/geometry')
     const home = withShapes(newIcon('Home', { sizes: [24] }), 24, [{ ...makeRect({ x: 4, y: 4, w: 16, h: 16 }, 2), fill: false, stroke: true }])
-    writeLibrary(localStorage, { id: 'mine', name: 'Mine', icons: [home] })
+    const play = withShapes(newIcon('Play', { sizes: [24] }), 24, [{ ...makeRect({ x: 4, y: 4, w: 16, h: 16 }, 2), fill: false, stroke: true }])
+    writeLibrary(localStorage, { id: 'mine', name: 'Mine', icons: [home, play], style: { about: 'A podcast app' } })
     const html = renderToStaticMarkup(<AddStartersDialog entries={[{ id: 'mine', name: 'Mine', count: 1, updatedAt: '' }]} start="mine" onOpen={() => {}} onClose={() => {}} />)
     expect(html).toContain('Add starter icons')
     expect(html).toContain('Show names')
     expect(html).toMatch(/\d+ of \d+ new/)
     expect(html).toContain('Pick some names')
+    // Gaps come first, then the sets its description points to.
+    expect(html).toContain('like Pause with Play')
+    expect(html.indexOf('Fill the gaps')).toBeLessThan(html.indexOf('Essentials'))
+    expect(html.indexOf('>Media<')).toBeLessThan(html.indexOf('Arrows and navigation'))
+    expect(html).toContain('Suggested')
   })
 
   it('shows what new icons will match before drawing', async () => {
