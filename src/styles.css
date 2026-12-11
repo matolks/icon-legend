@@ -1218,6 +1218,17 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .starter.on { background: var(--ink); border-color: var(--ink); color: var(--sheet); }
 .starter.on small { color: var(--vellum); }
 .starter.on:hover:not(:disabled) { background: var(--ink); }
+.newlib-dialog .ex-body { overflow: auto; }
+.starter-total { margin-left: 6px; font: 500 11.5px/1 var(--body); color: var(--graphite); }
+.starter-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--sheet); }
+.starter-set { padding: 8px 10px; }
+.starter-set + .starter-set { border-top: 1px solid var(--hairline); }
+.starter-head { display: flex; align-items: center; gap: 10px; }
+.starter-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.starter-pick small { font: 500 11px/1 var(--data); color: var(--graphite); }
+.starter-blurb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--graphite); }
+.starter-set .starter-names { margin-top: 8px; max-height: none; border: 0; padding: 0 0 0 22px; background: none; }
+.starter-names li.have label { color: var(--graphite); text-decoration: line-through; cursor: default; }
 .starter-names { list-style: none; margin: 0; padding: 8px 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 2px 10px; max-height: 240px; overflow: auto; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--sheet); }
 .starter-names label { display: flex; align-items: center; gap: 6px; padding: 3px 0; font-size: 13px; color: var(--ink); cursor: pointer; }
 

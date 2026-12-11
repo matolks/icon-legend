@@ -34,6 +34,20 @@ describe('screens', () => {
     expect(html).toContain('Pick some names')
   })
 
+  it('adds starter icons to a library, skipping names it has', async () => {
+    const { AddStartersDialog } = await import('./AddStartersDialog')
+    const { writeLibrary } = await import('./libraries')
+    const { newIcon, withShapes } = await import('./core/model')
+    const { makeRect } = await import('./core/geometry')
+    const home = withShapes(newIcon('Home', { sizes: [24] }), 24, [{ ...makeRect({ x: 4, y: 4, w: 16, h: 16 }, 2), fill: false, stroke: true }])
+    writeLibrary(localStorage, { id: 'mine', name: 'Mine', icons: [home] })
+    const html = renderToStaticMarkup(<AddStartersDialog entries={[{ id: 'mine', name: 'Mine', count: 1, updatedAt: '' }]} start="mine" onOpen={() => {}} onClose={() => {}} />)
+    expect(html).toContain('Add starter icons')
+    expect(html).toContain('Show names')
+    expect(html).toMatch(/\d+ of \d+ new/)
+    expect(html).toContain('Pick some names')
+  })
+
   it('shows the style panel with a before and after grid', async () => {
     const { StylePanel } = await import('./StylePanel')
     const { makeRect } = await import('./core/geometry')
