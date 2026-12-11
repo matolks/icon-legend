@@ -132,6 +132,24 @@ Tags group icons, like "navigation" or "files". Click a tag, then click icons to
 
 **Export** in a library downloads the icons you pick, at every size or just one, as SVG files (one icon) or a ZIP (several). To move a whole library, use Export on the Libraries screen instead.
 
+### How Claude draws icons
+
+Claude draws the same way whether you use the buttons in the app or a coding agent over MCP.
+
+1. **It looks at your library first:** your reference icons (mark up to four with **Use as reference** in Style check), your notes for Claude in the Style panel (what the library is for and how it should look), and the library's stroke, corners, line ends, outline or filled, and clear space.
+2. **It follows a few design rules**, gathered from icon design guides:
+   - One idea per icon, using the picture most people already know: a house for home, a magnifier for search, a gear for settings.
+   - As little detail as still reads. At 16 px, a few big parts.
+   - A gap of at least one stroke between parts, so they don't blur together.
+   - Size and center by eye. A circle needs to be a little bigger than a square to look the same size, and a play triangle sits slightly right of the middle.
+   - Straight lines, whole arcs and angles in 15° steps.
+   - The same stroke, corners, line ends and fill as the rest of the set.
+3. **Each new drawing is checked** against the library's style: weight, clear space, corners, outline or filled, keyline and how busy it is. If it's off, Claude draws it once more with what was off, and the better one is kept. Anything still off shows on the icon.
+4. **Other sizes are scaled** from the main drawing, unless you tick **Also draw it at … px** in Make icons from names, which draws each size on its own.
+5. **Nothing joins the library** until you keep it.
+
+Coding agents get the same steps in the `icon-design` skill (the `draw_icons` prompt), plus checking each icon at real size with `view_icon` and fixing what `check_icon` finds. The rules live in `server/prompt.ts` if you want to change them.
+
 ## Optional extras
 
 None of these are needed to draw, preview and export. The **Getting started** card on the Libraries screen walks through them, and the gear (Settings) opens each one.
