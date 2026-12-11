@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { makeEllipse, makeRect } from './geometry'
-import { fixesFor, inkWeight, outliers, styleFit, typicalWeight } from './fit'
+import { fixesFor, inkWeight, issueKey, markedFine, outliers, styleFit, typicalOf, typicalWeight } from './fit'
 import { restyleIcon } from './look'
 import { newIcon, withShapes, type Icon, type Library, type Shape } from './model'
 import { pickSiblings, referenceSiblings, toggleReference } from './siblings'
@@ -39,6 +39,47 @@ describe('style fit', () => {
     expect(inkWeight(blob)).toBeGreaterThan(inkWeight(rings[0]) * 2)
     expect(styleFit(blob, lib).map((i) => i.kind)).toContain('weight')
     expect(outliers(lib).map((o) => o.icon.name)).toEqual(['Blob'])
+  })
+})
+
+describe('style check order and marks', () => {
+  it('puts the furthest off first, not the one with the most issues', () => {
+    const near = at24([line(makeEllipse({ x: 2, y: 2, w: 20, h: 20 }))], 'Near', 1.6)
+    const far = at24([line(makeEllipse({ x: 2, y: 2, w: 20, h: 20 }))], 'Far', 3)
+    const lib: Library = { icons: [near, far], style: { sizes: [24], strokes: { 24: 1.5 } } }
+    expect(outliers(lib).map((o) => o.icon.name)).toEqual(['Far', 'Near'])
+    expect(outliers(lib)[0].score).toBeGreaterThan(outliers(lib)[1].score)
+  })
+
+  it('leaves out icons marked fine until something new is off', () => {
+    const icon = at24([line(makeEllipse({ x: 2, y: 2, w: 20, h: 20 }))], 'Thick', 2)
+    let lib: Library = { icons: [icon], style: { sizes: [24], strokes: { 24: 1.5 } } }
+    const key = issueKey(styleFit(icon, lib))
+    lib = { ...lib, style: { ...lib.style, fine: { [icon.id]: key } } }
+    expect(outliers(lib)).toEqual([])
+    expect(outliers(lib, true)[0].fine).toBe(true)
+    // A new kind of issue brings it back.
+    lib = { ...lib, style: { ...lib.style, padding: 4 } }
+    expect(markedFine(lib, icon.id, styleFit(icon, lib))).toBe(false)
+    expect(outliers(lib).map((o) => o.icon.name)).toEqual(['Thick'])
+  })
+
+  it('weighs against the reference icons once two are marked', () => {
+    const rings = ['A', 'B', 'C', 'D', 'E'].map(ring)
+    const blobs = ['X', 'Y'].map((n) => at24([makeEllipse({ x: 2, y: 2, w: 20, h: 20 })], n))
+    const lib: Library = { icons: [...rings, ...blobs], style: { references: blobs.map((b) => b.id) } }
+    expect(typicalOf(lib)?.from).toBe('references')
+    const ringIssue = styleFit(rings[0], lib).find((i) => i.kind === 'weight')
+    expect(ringIssue?.message).toMatch(/Lighter than your references/)
+  })
+
+  it('flags an icon with far more parts than the rest', () => {
+    const rings = ['A', 'B', 'C', 'D', 'E'].map(ring)
+    const dots = Array.from({ length: 12 }, (_, n) => line(makeEllipse({ x: 3 + (n % 4) * 5, y: 3 + Math.floor(n / 4) * 6, w: 3, h: 3 })))
+    const busy = at24(dots, 'Busy')
+    const lib: Library = { icons: [...rings, busy] }
+    expect(styleFit(busy, lib).map((i) => i.kind)).toContain('detail')
+    expect(styleFit(rings[0], lib).map((i) => i.kind)).not.toContain('detail')
   })
 })
 

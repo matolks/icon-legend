@@ -335,6 +335,16 @@ export function useEditor(libraryId: string) {
   const setLocked = useCallback((locked: boolean) => update((l) => ({ ...l, style: { ...l.style, locked: locked || undefined } })), [update])
   /** The person's notes on the library, sent to Claude with every drawing. Empty clears it. */
   const setNotes = useCallback((field: 'notes' | 'about', text: string) => update((l) => ({ ...l, style: { ...l.style, [field]: text.trim() || undefined } })), [update])
+  /** Mark an icon fine as is in the Style check (with the kinds of issue it has now), or clear the mark. */
+  const setFine = useCallback(
+    (id: string, key: string | null) =>
+      update((l) => {
+        const { [id]: _was, ...rest } = l.style?.fine ?? {}
+        const fine = key === null ? rest : { ...rest, [id]: key }
+        return { ...l, style: { ...l.style, fine: Object.keys(fine).length ? fine : undefined } }
+      }),
+    [update],
+  )
   const setReferences = useCallback((references: string[]) => update((l) => ({ ...l, style: { ...l.style, references: references.length ? references : undefined } })), [update])
 
   /** Replace the library's preview themes, as one undo step. */
@@ -386,6 +396,7 @@ export function useEditor(libraryId: string) {
     fixToStyle,
     setLocked,
     setNotes,
+    setFine,
     setReferences,
     setThemes,
     setTags,

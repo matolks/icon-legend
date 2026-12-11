@@ -1,7 +1,7 @@
 import { checkShapes } from '../../src/core/checks'
 import { svgFor, slug } from '../../src/core/export'
 import { newIcon, uid, shapesFor, sizesOf, styleSizes, styleStroke, withShapes, withStyleSizes, type Icon, type Library, type LibraryStyle } from '../../src/core/model'
-import { styleFit } from '../../src/core/fit'
+import { markedFine, styleFit } from '../../src/core/fit'
 import { lookHint, mergeLook, notesHint, restyleLibrary, type LookField } from '../../src/core/look'
 import { referencesOf } from '../../src/core/siblings'
 import { applyOps, describeShapes, OP_NAMES, type Op } from '../../src/core/ops'
@@ -89,7 +89,8 @@ function styleText(style?: LibraryStyle): string {
 function fitText(icon: Icon, lib: Library): string {
   const issues = styleFit(icon, lib)
   const refs = referencesOf(lib).filter((r) => r.id !== icon.id)
-  const head = issues.length ? `Style fit: ${issues.map((i) => i.message).join(' ')}` : 'Style fit: matches the library.'
+  const fine = issues.length > 0 && markedFine(lib, icon.id, issues)
+  const head = issues.length ? `Style fit: ${issues.map((i) => i.message).join(' ')}${fine ? ' The person marked this icon fine as is, so leave these unless asked.' : ''}` : 'Style fit: matches the library.'
   return refs.length ? `${head} Reference icons to match: ${refs.map((r) => `${r.name} (${r.id})`).join(', ')}.` : head
 }
 

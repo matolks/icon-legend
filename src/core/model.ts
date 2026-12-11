@@ -64,6 +64,8 @@ export type LibraryStyle = {
   notes?: string
   /** What the library is for and anything else to keep in mind, sent with every drawing. */
   about?: string
+  /** Icons the person marked fine as is in the Style check, by id, with the kinds of issue they had then. */
+  fine?: Record<string, string>
 }
 export type LineEnd = 'round' | 'square' | 'butt'
 export type LineJoin = 'round' | 'miter' | 'bevel'

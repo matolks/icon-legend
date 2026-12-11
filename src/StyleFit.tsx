@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { fixesFor, outliers, styleFit, type FitIssue } from './core/fit'
+import { fixesFor, issueKey, markedFine, outliers, styleFit, type FitIssue } from './core/fit'
+import { restyleIcon } from './core/look'
 import { shapesFor, type Icon } from './core/model'
 import { referencesOf, toggleReference } from './core/siblings'
 import { Panel } from './Panel'
@@ -43,9 +44,11 @@ export function StyleFitPanel({ ed, say }: { ed: Editor; say: (m: string) => voi
   const { icon, library } = ed
   const issues = useMemo(() => styleFit(icon, library), [icon, library])
   const fixes = fixesFor(issues)
+  const fine = issues.length > 0 && markedFine(library, icon.id, issues)
   return (
-    <Panel id="style-fit" title="Style fit" meta={issues.length ? `${issues.length} off` : 'Fits'}>
+    <Panel id="style-fit" title="Style fit" meta={!issues.length ? 'Fits' : fine ? 'Marked fine' : `${issues.length} off`}>
       {issues.length ? <Issues issues={issues} /> : <p className="hint">Fits the library’s style.</p>}
+      {fine && <p className="hint">You marked this fine as is, so the Style check leaves it out.</p>}
       <div className="row end">
         <RefButton ed={ed} icon={icon} say={say} />
         {fixes.length > 0 && (
@@ -71,9 +74,21 @@ export function StyleFitPanel({ ed, say }: { ed: Editor; say: (m: string) => voi
 export function StyleCheck({ ed, onOpen, onClose }: { ed: Editor; onOpen: (id: string) => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [note, setNote] = useState('')
-  const list = useMemo(() => outliers(ed.library), [ed.library])
+  const [showFine, setShowFine] = useState(false)
+  const all = useMemo(() => outliers(ed.library, true), [ed.library])
+  const list = showFine ? all : all.filter((x) => !x.fine)
+  const fineCount = all.filter((x) => x.fine).length
+  // What Fix would make of each icon, shown beside it.
+  const afters = useMemo(() => {
+    const out = new Map<string, Icon>()
+    for (const x of list) {
+      const fixes = fixesFor(x.issues)
+      if (fixes.length) out.set(x.icon.id, restyleIcon(x.icon, ed.library.style ?? {}, fixes).icon)
+    }
+    return out
+  }, [list, ed.library.style])
   const refs = referencesOf(ed.library)
-  const fixable = list.filter((x) => fixesFor(x.issues).length)
+  const fixable = list.filter((x) => !x.fine && fixesFor(x.issues).length)
 
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal()
@@ -114,19 +129,39 @@ export function StyleCheck({ ed, onOpen, onClose }: { ed: Editor; onOpen: (id: s
 
         {list.length ? (
           <ul className="fit-list">
-            {list.map(({ icon, issues }) => {
+            {list.map(({ icon, issues, fine }) => {
               const fixes = fixesFor(issues)
+              const after = afters.get(icon.id)
               return (
-                <li key={icon.id}>
-                  <button className="fit-open" onClick={() => onOpen(icon.id)} title="Open it">
-                    {art(icon)}
-                  </button>
+                <li key={icon.id} className={fine ? 'is-fine' : undefined}>
+                  <span className="fit-pair">
+                    <button className="fit-open" onClick={() => onOpen(icon.id)} title="Open it">
+                      {art(icon)}
+                    </button>
+                    {after && (
+                      <>
+                        <span aria-hidden="true">→</span>
+                        <span title="After Fix">{art(after)}</span>
+                      </>
+                    )}
+                  </span>
                   <div className="fit-body">
                     <b>{icon.name}</b>
                     <Issues issues={issues} />
                   </div>
                   <div className="fit-acts">
-                    {fixes.length > 0 && <button onClick={() => ed.fixToStyle([{ id: icon.id, fields: fixes }])}>Fix</button>}
+                    {fine ? (
+                      <button title="Show it in the check again" onClick={() => ed.setFine(icon.id, null)}>
+                        Check again
+                      </button>
+                    ) : (
+                      <>
+                        {fixes.length > 0 && <button onClick={() => ed.fixToStyle([{ id: icon.id, fields: fixes }])}>Fix</button>}
+                        <button className="pv-link" title="Leave it as it is. It comes back only if something new is off." onClick={() => ed.setFine(icon.id, issueKey(issues))}>
+                          Fine as is
+                        </button>
+                      </>
+                    )}
                   </div>
                 </li>
               )
@@ -138,12 +173,22 @@ export function StyleCheck({ ed, onOpen, onClose }: { ed: Editor; onOpen: (id: s
         <ReferencePicker ed={ed} />
         {note && <p className="hint" role="status">{note}</p>}
         <footer className="ex-foot">
-          <small className="gen-usage">{list.length ? `${list.length} of ${ed.library.icons.length} don’t fit; ${fixable.length} can be fixed automatically.` : ''}</small>
+          <small className="gen-usage">
+            {all.length - fineCount > 0 ? `${all.length - fineCount} of ${ed.library.icons.length} don’t fit, worst first; ${fixable.length} can be fixed automatically.` : ''}
+            {fineCount > 0 && (
+              <>
+                {' '}
+                <button className="pv-link" onClick={() => setShowFine(!showFine)}>
+                  {showFine ? 'Hide' : 'Show'} {fineCount} marked fine
+                </button>
+              </>
+            )}
+          </small>
           <span className="ex-gap" />
           <button onClick={() => dialog.current?.close()}>Close</button>
           {fixable.length > 0 && (
-            <button className="primary" onClick={fixAll}>
-              Fix {fixable.length}
+            <button className="primary" title="Fix every icon that can be fixed automatically, as one undo step" onClick={fixAll}>
+              Fix all {fixable.length}
             </button>
           )}
         </footer>
