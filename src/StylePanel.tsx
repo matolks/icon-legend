@@ -70,7 +70,10 @@ export function StylePanel({ ed, start, onClose }: { ed: Editor; start?: { style
     <dialog ref={dialog} className="export-dialog style-panel" aria-labelledby="style-title" onClose={onClose}>
       <div className="ex-body">
         <header className="ex-head">
-          <h2 id="style-title">Style{start?.from ? ` from “${start.from}”` : ''}</h2>
+          <h2 id="style-title">
+            Style{start?.from ? ` from “${start.from}”` : ''}
+            {lib.style?.locked && <small className="style-locked"> Locked</small>}
+          </h2>
           <button aria-label="Close" className="ex-x" onClick={() => dialog.current?.close()}>×</button>
         </header>
         {done ? (
@@ -96,6 +99,10 @@ export function StylePanel({ ed, start, onClose }: { ed: Editor; start?: { style
         ) : (
           <div className="style-cols">
             <div className="style-controls">
+              <label className="style-lock">
+                <input type="checkbox" checked={!!lib.style?.locked} onChange={(e) => ed.setLocked(e.target.checked)} />
+                <span>Lock this style. Once locked, only this panel changes it, with a preview; Claude’s MCP tools and Sizes and strokes can’t.</span>
+              </label>
               {start?.from && <p className="hint">These come from “{start.from}”. Change any of them, or close to keep the library as it is.</p>}
               <fieldset>
                 <legend>Stroke</legend>

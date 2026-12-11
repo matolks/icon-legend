@@ -40,7 +40,7 @@ Say which values you inferred and which you couldn't find. Ask before saving. Do
 
 After the user agrees:
 
-1. `set_style` with the library, sizes and strokes, then `set_look` with the ends, joins, paint, corner and padding you proposed. Pass `update_icons: true` to either only if they said to change icons already in the library, and pass on any icons `set_look` says are worth a look.
+1. `set_style` with the library, sizes and strokes, then `set_look` with the ends, joins, paint, corner and padding you proposed. Pass `update_icons: true` to either only if they said to change icons already in the library, and pass on any icons `set_look` says are worth a look. If the library's style is locked, `set_style` and `set_look` refuse: tell them to unlock it in the app's Style panel, and don't work around it.
 2. `set_theme` with the theme. Leave out `id` to add a new one; pass an `id` from `get_theme` to change that one.
 3. Pick one or two icons with `list_icons` and call `render_theme` on them. Look at the picture: is the accent button readable, do the small sizes stay crisp, is any colour wrong? Fix with another `set_theme` call if needed.
 4. Tell the user what you saved and to which library, and that the app's Preview tab shows the theme once they open that library. If they're working in the app's browser copy, they bring the file in with Import on the Libraries screen.

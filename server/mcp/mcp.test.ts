@@ -139,6 +139,16 @@ describe('MCP themes and style', () => {
     expect(call(store, 'set_look', {}).isError).toBe(true)
   })
 
+  it('keeps a locked style and reports style fit', () => {
+    const store = memory({ icons: [], style: { sizes: [24], strokes: { 24: 1.5 }, locked: true } })
+    call(store, 'create_icon', { name: 'Card', size: 24, ops: [{ op: 'add', shape: { kind: 'rect', x: 4, y: 4, w: 16, h: 16 } }] })
+    expect(textOf(call(store, 'set_style', { sizes: [24] }))).toMatch(/locked/)
+    expect(call(store, 'set_look', { corner: 2 }).isError).toBe(true)
+    expect(store.lib.style!.corner).toBeUndefined()
+    expect(textOf(call(store, 'check_icon', { id: 'Card' }))).toMatch(/Style fit/)
+    expect(textOf(call(store, 'list_icons', {}))).toMatch(/locked/)
+  })
+
   it('renders an icon in a theme as a colour PNG', () => {
     const store = memory({ icons: [], style: { sizes: [16, 24] } })
     call(store, 'create_icon', { name: 'Dot', size: 24, ops: [{ op: 'add', shape: { kind: 'ellipse', x: 6, y: 6, w: 12, h: 12 } }] })

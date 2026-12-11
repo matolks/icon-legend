@@ -27,6 +27,7 @@ export function StyleForm({ ed, onDone }: { ed: Editor; onDone: () => void }) {
   return (
     <div className="style-form" role="dialog" aria-label="Sizes and strokes">
       <p className="lib-heading">Sizes and strokes</p>
+      {style?.locked && <p className="hint">The style is locked. Change strokes in Style…, or unlock it there.</p>}
       <table>
         <thead>
           <tr>
@@ -77,7 +78,9 @@ export function StyleForm({ ed, onDone }: { ed: Editor; onDone: () => void }) {
         </span>
       </label>
       <div className="lib-actions">
-        <button className="primary" onClick={save}>Save</button>
+        <button className="primary" disabled={!!style?.locked} title={style?.locked ? 'The style is locked. Change it in Style…, or unlock it there.' : undefined} onClick={save}>
+          Save
+        </button>
         <button onClick={onDone}>Cancel</button>
       </div>
     </div>

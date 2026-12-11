@@ -1219,3 +1219,23 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 @media (max-width: 720px) { .style-cols { grid-template-columns: 1fr; } }
 .style-offer .link { border: 0; background: none; padding: 0; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; font: inherit; cursor: pointer; }
 .style-offer .link:hover:not(:disabled) { background: none; }
+
+/* Style fit: the editor panel, the Home check and reference icons. */
+.style-lock { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: var(--r-md); background: var(--sheet); border: 1px solid var(--hairline); font-size: 12px; line-height: 1.4; color: var(--graphite); }
+.style-locked { margin-left: 8px; font: 600 11px/1 var(--body); letter-spacing: 0; color: var(--graphite); }
+.fit-issues { margin: 0 0 8px; padding-left: 16px; display: flex; flex-direction: column; gap: 3px; font-size: 12px; line-height: 1.4; color: var(--graphite); }
+.fit-issues small { color: var(--graphite); opacity: 0.8; }
+.fit-ref { font-size: 12px; }
+.fit-ref.on { border-color: #d39a00; }
+.style-check-dialog { width: min(720px, calc(100vw - 32px)); max-height: min(820px, calc(100dvh - 32px)); }
+.style-check-dialog .ex-body { display: flex; flex-direction: column; gap: 14px; width: 100%; }
+.fit-ref-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.fit-ref-list li { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 76px; padding: 8px 4px 6px; border-radius: var(--r-md); background: var(--sheet); border: 1px solid var(--hairline); color: var(--ink); }
+.fit-ref-list small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--graphite); }
+.fit-ref-list .tile-x { position: absolute; top: 2px; right: 2px; }
+.fit-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow: auto; }
+.fit-list li { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: start; padding: 8px 10px; border-radius: var(--r-md); background: var(--sheet); border: 1px solid var(--hairline); }
+.fit-body b { display: block; margin-bottom: 3px; font-size: 13px; color: var(--ink); }
+.fit-body .fit-issues { margin: 0; }
+.fit-open { padding: 4px; border: 0; background: transparent; color: var(--ink); }
+.fit-pick summary { cursor: pointer; font-size: 12px; color: var(--graphite); margin-bottom: 8px; }

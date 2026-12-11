@@ -3,6 +3,7 @@ import { DEFAULT_ID } from './libraries'
 import { databaseReady, listSaved, saveIcons, statusOf, type SavedIcon } from './database'
 import { TagHelp } from './TagHelp'
 import { GenerateDialog } from './GenerateDialog'
+import { StyleCheck } from './StyleFit'
 import { STARTER_KEY } from './core/starters'
 import { isBlank, svgsFor } from './core/export'
 import { save } from './download'
@@ -85,6 +86,7 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
   const [reread, setReread] = useState(0)
   const [saving, setSaving] = useState(false)
   const [generating, setGenerating] = useState(false)
+  const [checking, setChecking] = useState(false)
   const [starter, setStarter] = useState<string[] | undefined>()
   // Names picked under "New library" arrive here once the new library opens.
   useEffect(() => {
@@ -204,6 +206,7 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
 
   return (
     <main className={tagging ? 'home tagging' : 'home'}>
+      {checking && <StyleCheck ed={ed} onOpen={onOpen} onClose={() => setChecking(false)} />}
       {generating && (
         <GenerateDialog
           ed={ed}
@@ -251,6 +254,9 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
           )}
           <button title="Claude draws a set of icons from a list of names, in this library's style. You pick which to keep." onClick={() => setGenerating(true)}>
             Make from names…
+          </button>
+          <button title="Find icons that don't match the library's style, fix them, and pick the reference icons Claude matches" onClick={() => setChecking(true)}>
+            Style check…
           </button>
           <button title="Download every icon and tag colour as one file, to back up or load somewhere else" onClick={exportLibrary}>
             Save library file

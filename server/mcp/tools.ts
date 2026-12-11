@@ -1,7 +1,9 @@
 import { checkShapes } from '../../src/core/checks'
 import { svgFor, slug } from '../../src/core/export'
 import { newIcon, uid, shapesFor, sizesOf, styleSizes, styleStroke, withShapes, withStyleSizes, type Icon, type Library, type LibraryStyle } from '../../src/core/model'
+import { styleFit } from '../../src/core/fit'
 import { lookHint, mergeLook, restyleLibrary, type LookField } from '../../src/core/look'
+import { referencesOf } from '../../src/core/siblings'
 import { applyOps, describeShapes, OP_NAMES, type Op } from '../../src/core/ops'
 import { rasterize, toPng } from '../../src/core/render'
 import { SPECS } from '../../src/core/shapes'
@@ -34,7 +36,7 @@ function base64(bytes: Uint8Array): string {
 const section = (title: string) => SYSTEM.split('\n# ').find((s) => s.startsWith(title))?.slice(title.length).trim() ?? ''
 export const INSTRUCTIONS = `Icon Legend keeps libraries of small UI icons as editable vector shapes in JSON files. There can be several libraries, each with its own icons, style and themes: list_libraries shows them, and every other tool takes an optional library (id or name). Read icons with list_icons and get_icon, look at an icon with view_icon, and change it with edit_icon, which takes the same JSON edit ops as the app. Never write SVG by hand; export_svgs produces it.
 
-The library also has an icon style (its drawing sizes and strokes, set_style; its corner radius, line ends, outline or filled, clear space and detail, set_look) and themes for the preview (colours, radius, font and icon size per role; get_theme, set_theme, render_theme). To match a project's own UI, follow the setup_theme prompt: read the project, propose, wait for the user's yes, then save.
+The library also has an icon style (its drawing sizes and strokes, set_style; its corner radius, line ends, outline or filled, clear space and detail, set_look) and themes for the preview (colours, radius, font and icon size per role; get_theme, set_theme, render_theme). To match a project's own UI, follow the setup_theme prompt: read the project, propose, wait for the user's yes, then save. A locked style can only be changed in the app. When you draw, match the reference icons that list_icons names, and fix what check_icon reports under Style fit.
 
 Canvas:
 ${section('Canvas')}`
@@ -77,8 +79,19 @@ function findTheme(lib: Library, key: unknown): Theme {
 
 function styleText(style?: LibraryStyle): string {
   const look = lookHint(style, 24)
-  return `Drawing sizes and strokes: ${styleSizes(style).map((s) => `${s} px stroke ${styleStroke(style, s)}`).join(', ')}.${look ? ` Look, at 24 px: ${look}` : ''}`
+  return `Drawing sizes and strokes: ${styleSizes(style).map((s) => `${s} px stroke ${styleStroke(style, s)}`).join(', ')}.${look ? ` Look, at 24 px: ${look}` : ''}${style?.locked ? ' The style is locked: only the person can change it, in the app.' : ''}`
 }
+
+/** How an icon fits the library's style, and the icons to match. */
+function fitText(icon: Icon, lib: Library): string {
+  const issues = styleFit(icon, lib)
+  const refs = referencesOf(lib).filter((r) => r.id !== icon.id)
+  const head = issues.length ? `Style fit: ${issues.map((i) => i.message).join(' ')}` : 'Style fit: matches the library.'
+  return refs.length ? `${head} Reference icons to match: ${refs.map((r) => `${r.name} (${r.id})`).join(', ')}.` : head
+}
+
+const LOCKED = "This library's style is locked. Only the person can change it, in the app's Style panel; draw to the style as it is."
+
 
 const LOOK_KEYS = ['corner', 'ends', 'joins', 'paint', 'padding', 'detail'] as const
 const LOOK_OK: Record<(typeof LOOK_KEYS)[number], (v: unknown) => boolean> = {
@@ -157,7 +170,8 @@ export function makeTools(deflate: Deflate): Tool[] {
         const q = str(a.query)?.toLowerCase()
         const tag = str(a.tag)
         const rows = lib.icons.filter((i) => (!tag || i.tags?.includes(tag)) && (!q || i.name.toLowerCase().includes(q)))
-        const head = `${lib.name ?? 'Library'}: ${rows.length} of ${lib.icons.length} icons. New icons get sizes ${styleSizes(lib.style).map((s) => `${s} (stroke ${styleStroke(lib.style, s)})`).join(', ')}.`
+        const refs = referencesOf(lib)
+        const head = `${lib.name ?? 'Library'}: ${rows.length} of ${lib.icons.length} icons. ${styleText(lib.style)}${refs.length ? ` Reference icons to match first: ${refs.map((r) => `${r.name} (${r.id})`).join(', ')}.` : ''}`
         return text([head, ...rows.map((i) => `${i.id}\t${i.name || 'Untitled'}\t${sizesOf(i).join('/')}\t${(i.tags ?? []).join(', ')}`)].join('\n'))
       },
     },
@@ -214,7 +228,7 @@ export function makeTools(deflate: Deflate): Tool[] {
         if (res.errors.length) return oops(`Nothing was added:\n- ${res.errors.join('\n- ')}`)
         if (res.shapes.length) icon = withShapes(icon, size, res.shapes)
         store.save({ ...lib, icons: [icon, ...lib.icons] })
-        return text(`Added "${name}" as ${icon.id}.\n${findingsText(icon, size)}`)
+        return text(`Added "${name}" as ${icon.id}.\n${findingsText(icon, size)}\n${fitText(icon, lib)}`)
       },
     },
     {
@@ -231,7 +245,7 @@ export function makeTools(deflate: Deflate): Tool[] {
         if (res.errors.length) return oops(`Nothing was saved:\n- ${res.errors.join('\n- ')}`)
         const next = withShapes(icon, size, res.shapes)
         store.save({ ...lib, icons: lib.icons.map((i) => (i.id === icon.id ? next : i)) })
-        return text(`Saved ${icon.name} at ${size}${res.added.length ? `; new shape ids ${res.added.join(', ')}` : ''}.\n${findingsText(next, size)}`)
+        return text(`Saved ${icon.name} at ${size}${res.added.length ? `; new shape ids ${res.added.join(', ')}` : ''}.\n${findingsText(next, size)}\n${fitText(next, lib)}`)
       },
     },
     {
@@ -254,9 +268,10 @@ export function makeTools(deflate: Deflate): Tool[] {
       description: 'Run the editor checks on an icon at every size, or one: off-canvas ink, edge padding, soft edges, tiny shapes.',
       inputSchema: { type: 'object', properties: { library: LIB, id: { type: 'string' }, size: { type: 'number' } }, required: ['id'] },
       run: (a, store) => {
-        const icon = find(pickLibrary(store, a.library), a.id)
+        const lib = pickLibrary(store, a.library)
+        const icon = find(lib, a.id)
         const sizes = a.size === undefined ? sizesOf(icon) : [sizeOf(icon, a.size)]
-        return text(sizes.map((s) => findingsText(icon, s)).join('\n'))
+        return text([...sizes.map((s) => findingsText(icon, s)), fitText(icon, lib)].join('\n'))
       },
     },
     {
@@ -327,6 +342,7 @@ export function makeTools(deflate: Deflate): Tool[] {
       },
       run: (a, store) => {
         const lib = pickLibrary(store, a.library)
+        if (lib.style?.locked) return oops(LOCKED)
         const raw = Array.isArray(a.sizes) ? a.sizes : []
         const sizes = [...new Set(raw.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 8 && n <= 256))].sort((x, y) => x - y)
         if (!sizes.length || sizes.length !== raw.length) return oops('sizes must be whole px from 8 to 256, each once.')
@@ -371,6 +387,7 @@ export function makeTools(deflate: Deflate): Tool[] {
       },
       run: (a, store) => {
         const lib = pickLibrary(store, a.library)
+        if (lib.style?.locked) return oops(LOCKED)
         const next: LibraryStyle = {}
         const fields: LookField[] = []
         for (const k of LOOK_KEYS) {

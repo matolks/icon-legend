@@ -42,7 +42,7 @@ const SKETCH_LINES = [
 /** The style reference: sibling icons as shape lists, trimmed so the prompt stays small. */
 export function styleContext(siblings: StyleIcon[] = [], current?: Shape[], sketch = false): string {
   const parts: string[] = []
-  const usable = siblings.filter((s) => s.shapes.length && s.shapes.length <= 30).slice(0, 3)
+  const usable = siblings.filter((s) => s.shapes.length && s.shapes.length <= 30).slice(0, 4)
   if (usable.length) {
     parts.push('Icons already in this library, to match in stroke, corner rounding, fill and how much detail they carry:')
     for (const s of usable) parts.push(`${s.name}: ${JSON.stringify(describeShapes(s.shapes).map(({ kind, fill, stroke, d }) => ({ kind, fill, stroke, d })))}`)

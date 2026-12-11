@@ -56,6 +56,10 @@ export type LibraryStyle = {
   padding?: number
   /** How much detail Claude aims for when drawing. Changes no existing icon. */
   detail?: 'low' | 'medium' | 'high'
+  /** Icons Claude matches first, by id: three or four approved ones. */
+  references?: string[]
+  /** Once approved, the style changes only through the Style panel, never from Claude or the MCP. */
+  locked?: boolean
 }
 export type LineEnd = 'round' | 'square' | 'butt'
 export type LineJoin = 'round' | 'miter' | 'bevel'
