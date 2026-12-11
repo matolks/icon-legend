@@ -250,10 +250,11 @@ function Studio({ libraryId, libraries, go }: { libraryId: string; libraries: Li
     setOpenGroup(null)
   }
 
-  const open = (id: string) => {
+  /** Open an icon in the editor, at one of its drawings when `size` is given (the preview does). */
+  const open = (id: string, size?: number) => {
     ed.setActiveId(id)
     const icon = ed.library.icons.find((i) => i.id === id)
-    if (icon) ed.setSize(icon.source)
+    if (icon) ed.setSize(size !== undefined && icon.variants[size] ? size : icon.source)
     setView('edit')
   }
 

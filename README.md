@@ -14,7 +14,7 @@ Icons live in your browser (localStorage), one library per key. The app opens on
 
 ## Themes and sizes
 
-The Preview tab shows every icon in place, in a theme of yours. Each library keeps its own themes: light and dark colours, card radius, font, and an icon size for each role:
+The Preview tab opens on Scenes: the open icon in a tab bar, toolbar, list row, buttons and small marks, light and dark side by side. Set check puts 2 to 6 icons in one row at every size, so uneven strokes stand out. Audit is every icon in every place, with "Only problems" (stretched or failing a guide check) and "One column per size". Clicking an icon in any of them opens the drawing that size uses. It all uses a theme of yours. Each library keeps its own themes: light and dark colours, card radius, font, and an icon size for each role:
 
 | Role | Default | For |
 | --- | --- | --- |

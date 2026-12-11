@@ -27,4 +27,19 @@ describe('screens', () => {
     expect(html).toContain('server/.env')
     expect(html.match(/<input/g)).toHaveLength(2)
   })
+
+  it('draws the preview in each view without breaking', async () => {
+    const { Preview } = await import('./Preview')
+    const { newIcon } = await import('./core/model')
+    const { makeEllipse, makeRect } = await import('./core/geometry')
+    const a = newIcon('Box')
+    a.variants[a.source].shapes = [makeRect({ x: 4, y: 4, w: 16, h: 16 })]
+    const b = newIcon('Ring')
+    b.variants[b.source].shapes = [makeEllipse({ x: 4, y: 4, w: 16, h: 16 })]
+    const ed = { library: { id: 'default', name: 'My icons', icons: [a, b] }, icon: a, setThemes: () => {} } as unknown as import('./store').Editor
+    const html = renderToStaticMarkup(<Preview ed={ed} onOpen={() => {}} />)
+    expect(html).toContain('Scenes')
+    expect(html).toContain('Tab bar')
+    expect(html).toContain('Dark · Box')
+  })
 })
