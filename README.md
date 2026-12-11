@@ -1,58 +1,174 @@
+<div align="center">
+
+<img src="public/favicon.svg" width="72" height="72" alt="Icon Legend">
+
 # Icon Legend
 
-A vector editor for small UI icons. You draw each icon once and it follows you to every size, with keyline guides, live booleans and a preview of how it sits in real UI. Exports are `currentColor` SVGs.
+**Draw your app's icons once. Get them crisp at every size.**
 
-## Run it
+A free icon editor that runs on your own computer. Draw an icon, check it at 16, 20, 24 or 32 pixels, see it inside real buttons and menus, and download clean SVG files. Claude can help you draw, if you want it to.
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-2e7d4f)](LICENSE)
+![Runs locally](https://img.shields.io/badge/runs-on%20your%20computer-2f6fd1)
+![No account needed](https://img.shields.io/badge/account-not%20needed-6b4fd3)
+![React 19 + Vite](https://img.shields.io/badge/React%2019-Vite-0f8f8a)
+
+</div>
+
+<!-- Screenshot: the Libraries screen. Add one with ![Libraries](docs/screens/libraries.png) -->
+
+## Contents
+
+- [What it is](#what-it-is)
+- [Quick start](#quick-start)
+- [How to use it](#how-to-use-it)
+- [Optional extras](#optional-extras)
+- [Questions and fixes](#questions-and-fixes)
+- [Privacy](#privacy)
+- [For developers](#for-developers)
+- [License](#license)
+
+## What it is
+
+Most icon sets look great at one size and blurry or heavy at the others. Icon Legend is built around that problem.
+
+- **You draw on a pixel grid** with simple shapes: rectangles, circles, lines, stars, hearts and a pen.
+- **Every icon has a drawing per size.** Start at 24 px, then tune the 16 px version so it stays sharp.
+- **Guides check your work.** Keylines show the safe area, and warnings point out strokes that are too thin or shapes that touch the edge.
+- **Preview shows it in place:** a tab bar, toolbar, list row and buttons, in light and dark, using your own app's colours.
+- **Export gives you plain SVGs** that take the colour of the text around them (`currentColor`), so one file works anywhere.
+
+It's for designers and developers who want a small, consistent icon set for their own product, without a design subscription. Everything is saved in your browser. A database and the Claude buttons are optional.
+
+## Quick start
+
+You need [Node.js](https://nodejs.org) 22 or newer (the "LTS" download is fine) and [Git](https://git-scm.com).
 
 ```sh
+git clone https://github.com/matolks/icon-legend.git
+cd icon-legend
 npm install
-npm run dev        # http://localhost:5391, starts the Claude helper too
-npm test
+npm run dev
 ```
 
-Icons live in your browser (localStorage), one library per key. The app opens on Libraries: open one to see its icons and make new ones. "My icons" is the default library and can't be deleted. Inside a library, the menu by its name switches, adds, renames and deletes libraries, and sets the sizes and strokes new icons get. "Save library file" and "Load…" move a library between browsers or ports.
+Then open **http://localhost:5391** in your browser. You'll land on the Libraries screen with a "Getting started" card. Press Ctrl+C in the terminal to stop.
 
-## Themes and sizes
+> [!TIP]
+> Always use the same address. Your browser keeps icons per address, so `localhost:5391` and `127.0.0.1:5391` are two separate places.
 
-The Preview tab opens on Scenes: the open icon in a tab bar, toolbar, list row, buttons and small marks, light and dark side by side. Set check puts 2 to 6 icons in one row at every size, so uneven strokes stand out. Audit is every icon in every place, with "Only problems" (stretched or failing a guide check) and "One column per size". Clicking an icon in any of them opens the drawing that size uses. It all uses a theme of yours. Each library keeps its own themes: light and dark colours, card radius, font, and an icon size for each role:
+<!-- Screenshot: the editor with an icon open. ![Editor](docs/screens/editor.png) -->
 
-| Role | Default | For |
+## How to use it
+
+### Libraries
+
+A library is a set of icons that belong together, like everything for one app. The first screen lists them.
+
+- **New library** starts an empty one. "My icons" is always there and can't be deleted.
+- **Import…** adds libraries from a file. If one is already here, you choose to keep both or replace it.
+- **Export…** downloads one, several or all libraries, either as a **library file** (everything, to load back later or on another computer) or as **SVGs** in a ZIP, a folder per library.
+- Inside a library, the menu next to its name renames, duplicates or deletes it, and sets the sizes new icons start with.
+
+### Drawing an icon
+
+Open a library, then click an icon or **New icon**. The tools are on the left:
+
+| Tool | Key | What it does |
 | --- | --- | --- |
-| xs | 12 | badges, inline with small text |
-| sm | 16 | body text, list rows, menus |
-| md | 20 | buttons, inputs, toolbars |
-| lg | 24 | tab bars, headers, navigation |
-| xl | 32 | tiles, empty states |
+| Select | V | Pick, move and resize shapes |
+| Edit points | A | Drag the corners and curves of a shape |
+| Rectangle | R | Boxes, with rounded corners if you like |
+| Ellipse | O | Circles and ovals |
+| Shapes | S | Star, heart, polygon and more |
+| Line | L | Straight strokes |
+| Pen | P | Your own curves |
 
-Places in the preview ask for a role, not a number, so changing a theme's sizes moves every place with it. Each place shows the library drawing nearest its size and flags anything stretched more than 25%. The defaults come from the library's own sizes. "Import" reads a theme from pasted CSS variables (shadcn style `:root` and `.dark` blocks work) or a JSON tokens file, with no AI.
+The panel on the right changes with what's selected. It can **combine** shapes, **cut** one out of another (with a gap if you want), **bridge** two shapes, **mirror** for symmetry, **align** things, and **match corners** so every radius is the same. Turn on **Snap to grid** to keep edges on whole pixels. ⌘Z (Ctrl+Z on Windows) undoes anything.
 
-## Supabase (optional)
+### Sizes
 
-The app works fully without a database. Connect one to sync and back up your libraries.
+The strip under the canvas shows your icon at every size it has. **Add size** makes a new drawing for, say, 16 px, starting from the bigger one so you only need to tidy it. Each size is its own drawing, which is what keeps small icons sharp.
 
-Open Settings (the gear next to Export) and press Connect database. It walks you through three steps: paste the project URL and publishable key (kept in the browser), run the schema in your project's SQL editor (Settings shows it with a Copy button and a link to the editor), then Check setup, which says which tables or permissions are missing and what to rerun. Or put `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env`. The browser connection wins when both are set. Once connected, Settings shows the host with Test and Disconnect, and lists the libraries in the database to import. `supabase/schema.sql` sets up the icons and libraries tables, open access for the publishable key, and rate limits. It's safe to run again, and on a database set up from the older split files it keeps every row and puts existing icons in "My icons". Library settings and your themes live in the `libraries.style` column. Never use the service key in the app.
+### Guides
 
-Deleting a library from the database takes its icons with it, and the app asks first. "My icons" can't be deleted.
+**Guides** overlays keylines: the square, circle and rectangles that most good icon sets keep to, so a square icon and a round one look the same size. Warnings show up in the panel when a shape is too small to see, an edge falls between pixels and will look soft, or ink runs into the edge padding.
 
-`scripts/one-off/move-supabase-icons.mjs` moves icons saved before libraries existed into a library of their own. It's a dry run unless you pass `--apply`, and backs everything up first. Delete it once you've used it.
+### Preview and themes
 
-## Claude helpers (optional)
+The **Preview** tab shows your icons where they'll live:
 
-Asking Claude to edit a selection, draw new versions, make icons from a list of names or tidy tags goes through a small local helper, so no key ever reaches the browser. `npm run dev` starts it with the app; `npm run agent` runs it alone (http://127.0.0.1:5392, proxied at /api).
+- **Scenes:** the open icon in a tab bar, toolbar, list and buttons, light and dark side by side.
+- **Set check:** a few icons in one row at every size, so one that's heavier than the rest stands out.
+- **Audit:** every icon in every place, with "Only problems" to see just the ones that need work.
 
-The helper uses the first of these it finds:
+A **theme** is your app's look: colours for light and dark, corner radius, font, and which size each kind of icon uses.
 
-1. **API key:** `ANTHROPIC_API_KEY` in `server/.env` (`cp server/.env.example server/.env`).
-2. **Claude Code:** if it's installed and signed in, the helper runs `claude -p` in the background on your plan.
-3. **Codex:** the same, with `codex exec`.
+| Role | Default | Used for |
+| --- | --- | --- |
+| xs | 12 px | Badges, tiny labels |
+| sm | 16 px | Next to body text, list rows, menus |
+| md | 20 px | Buttons, inputs, toolbars |
+| lg | 24 px | Tab bars, headers |
+| xl | 32 px | Tiles, empty states |
 
-Set `ICON_AGENT_BACKEND=api`, `claude` or `codex` in `server/.env` to pick one. The helper only calls the command; it never reads their credentials. Using your own Claude Code or Codex sign-in is for your own machine: anyone you share the app with uses their own tools or key. The command-line tools get the shapes as text, without the picture the API gets, so their drawings may need another round more often.
+Make one with **Build palette** from a single brand colour, **Import** one from your CSS or design tokens, or **Duplicate and tweak** an existing one. The theme editor warns you when text and background don't contrast enough.
 
-Every answer is a list of JSON edit ops (`src/core/ops.ts`), applied with the editor's own geometry and checked before you see it. Nothing changes until you press Use it, Replace or Add, and each lands as one undo step.
+### Tags
 
-## MCP server
+Tags group icons, like "navigation" or "files". Click a tag, then click icons to add or remove it. The library page filters by tag, name and file size.
 
-The same ops and checks, for Claude Code or any MCP client, working on a library file:
+### Export
+
+**Export** in a library downloads the icons you pick, at every size or just one, as SVG files (one icon) or a ZIP (several). To move a whole library, use Export on the Libraries screen instead.
+
+## Optional extras
+
+None of these are needed to draw, preview and export. The **Getting started** card on the Libraries screen walks through them, and the gear (Settings) opens each one.
+
+<details>
+<summary><b>Database: keep your icons in Supabase</b></summary>
+
+<br>
+
+Your icons live in your browser. Connect a free [Supabase](https://supabase.com) project if you want a backup, or the same libraries on another computer.
+
+1. Make a project on supabase.com.
+2. In Icon Legend, open **Settings → Database → Connect database**.
+3. Paste your **project URL** and **publishable key** (Supabase shows both under Project Settings → API). Never paste the secret or `service_role` key; the app refuses it.
+4. Press **Copy** on the setup SQL, open the **SQL editor** link, paste it and press Run. The same file is `supabase/schema.sql`, and it's safe to run more than once.
+5. Press **Check setup**. It tells you if anything is missing and what to rerun.
+
+Once connected, each icon can be stored from Export, and libraries in the database show up on the Libraries screen to open. You can also put `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in a `.env` file instead of using Settings.
+
+</details>
+
+<details>
+<summary><b>Claude buttons: Ask, New versions, Make icons from names, Suggest tags</b></summary>
+
+<br>
+
+Some buttons ask Claude to help: change the selected shapes ("make it rounder"), draw three new versions of an icon, make a set of icons from a list of names, or suggest tags. They go through a small helper that `npm run dev` starts for you. It uses the first of these it finds on your computer:
+
+| Option | What you need | Cost |
+| --- | --- | --- |
+| API key | A key from [platform.claude.com](https://platform.claude.com) in `server/.env` | Pay per use |
+| Claude Code | [Claude Code](https://claude.com/claude-code) installed and signed in | Your Claude plan |
+| Codex | Codex CLI installed and signed in | Your ChatGPT plan |
+
+For a key, copy `server/.env.example` to `server/.env` and fill in `ANTHROPIC_API_KEY`. To pick one option yourself, add `ICON_AGENT_BACKEND=api`, `claude` or `codex` to that file.
+
+Everyone who downloads Icon Legend uses their own key or their own sign-in. Nothing is shared. The helper only runs the command; it never reads your Claude Code or Codex login. Settings → Agents shows which one is in use.
+
+Claude never changes an icon behind your back. Every answer shows up as a preview first, and lands only when you press **Use it**, **Replace** or **Add**, as one undo step.
+
+</details>
+
+<details>
+<summary><b>Use it from Claude Code or Codex (MCP)</b></summary>
+
+<br>
+
+Icon Legend can also be a tool your coding agent uses directly, working on a library file. No API key is needed for this: the agent does the thinking.
 
 ```sh
 npm run mcp:build
@@ -60,13 +176,97 @@ claude mcp add icon-legend -- node "$PWD/server/dist/mcp.mjs" --library "$PWD/my
 codex mcp add icon-legend -- node "$PWD/server/dist/mcp.mjs" --library "$PWD/my-icons.json"
 ```
 
-Tools: `list_icons`, `get_icon`, `view_icon` (PNG), `create_icon`, `edit_icon`, `set_icon_info`, `check_icon`, `export_svgs`, `list_recipes`, plus `get_theme`, `set_theme`, `set_style` and `render_theme` (PNG of an icon in a theme, light and dark). Load the same file in the app with "Load…" to see the results.
+Run whichever line matches your agent, from the `icon-legend` folder. Then ask it things like "draw a calendar icon at 24 px and check it". Import `my-icons.json` on the Libraries screen to see the results in the app.
 
-No API key is needed here: the coding agent does the thinking, and the tools are plain code.
+**Match your own app.** From your app's folder, ask your agent to "set up Icon Legend for this app". It reads your colours, corner radius, font and how big your icons are today, proposes a theme, waits for your yes, then saves it. For Claude Code, copy the skill in first:
 
-### Match your own app
+```sh
+mkdir -p .claude/skills && cp -r /path/to/icon-legend/skills/icon-theme-setup .claude/skills/
+```
 
-Run this from your app's repo so the agent can read it. The server offers a `setup_theme` prompt, and the same steps ship as a skill in `skills/icon-theme-setup/SKILL.md`. The agent reads your CSS variables, Tailwind config or tokens, how icons are sized in your code and the icon set you use now, proposes a theme and style, waits for your yes, saves them, then checks its work with `render_theme`.
+For Codex, add a line to your `AGENTS.md`: "To set up icons, follow /path/to/icon-legend/skills/icon-theme-setup/SKILL.md".
 
-- **Claude Code:** copy the skill into your app with `mkdir -p .claude/skills && cp -r /path/to/icon-legend/skills/icon-theme-setup .claude/skills/`, then ask "set up Icon Legend for this app". Or use the server's prompt from the `/` menu.
-- **Codex and other agents:** point them at the skill file, for example a line in your `AGENTS.md`: "To set up icons, follow /path/to/icon-legend/skills/icon-theme-setup/SKILL.md".
+Tools it offers: `list_icons`, `get_icon`, `view_icon`, `create_icon`, `edit_icon`, `set_icon_info`, `check_icon`, `export_svgs`, `list_recipes`, `get_theme`, `set_theme`, `set_style` and `render_theme`.
+
+</details>
+
+## Questions and fixes
+
+<details>
+<summary><b>My icons are gone</b></summary>
+
+<br>
+
+They're almost certainly still in your browser, under another address. Browsers keep data per address, and older versions ran on `localhost:5173`. Open the old address with `npm run dev:app -- --port 5173`, use **Export…** to download a library file, then open `localhost:5391` and **Import…** it.
+
+</details>
+
+<details>
+<summary><b>Check setup says the database isn't ready</b></summary>
+
+<br>
+
+It names what's missing. Usually the setup SQL hasn't been run yet, or ran on a different project: copy it from Settings again, run it in that project's SQL editor and press Check setup. If it says the key is wrong, use the **publishable** key, not the secret one.
+
+</details>
+
+<details>
+<summary><b>The Claude buttons say "Not running"</b></summary>
+
+<br>
+
+The helper isn't running, or found nothing to use. Start the app with `npm run dev` (not `npm run dev:app`), then check the terminal: it says which option it picked or what's missing. Add a key to `server/.env`, or install and sign in to Claude Code or Codex, and restart. If it says port 5392 is taken, another copy is still running; close it first.
+
+</details>
+
+<details>
+<summary><b>On a Mac, git says a file is changed that I never touched</b></summary>
+
+<br>
+
+An older version had two files whose names differed only by capital letters, which macOS treats as the same file. Get the current version with `git fetch && git reset --hard origin/main`. This throws away changes you made to the code itself (your icons are safe in the browser).
+
+</details>
+
+## Privacy
+
+- Your icons stay in your browser unless you connect your own database.
+- API keys live only in `server/.env` on your computer and are never sent to the browser.
+- The Supabase key stored in the browser is the publishable one, made to be public.
+- Nothing is sent anywhere unless you press a Claude button, and then only to the option you set up.
+
+## For developers
+
+<details>
+<summary><b>Scripts and project layout</b></summary>
+
+<br>
+
+| Script | What it does |
+| --- | --- |
+| `npm run dev` | App on port 5391 plus the helper on 5392 |
+| `npm run dev:app` | Just the app |
+| `npm run agent` | Just the helper |
+| `npm test` | Tests (Vitest) |
+| `npm run build` | Type check and production build |
+| `npm run mcp:build` | Builds the helper and MCP server into `server/dist` |
+| `npm run mark` | Redraws the app's own mark into `docs/mark` |
+
+```
+src/            the app (React)
+  core/         shapes, geometry, booleans, checks, export, themes, edit ops
+server/         the local helper and its Claude, Claude Code and Codex backends
+  mcp/          the MCP server
+skills/         the theme setup skill for coding agents
+supabase/       schema.sql for the optional database
+scripts/        dev runner and one-off tools
+docs/mark/      the app mark as SVG and as a library file
+```
+
+Claude's answers are lists of JSON edit ops (`src/core/ops.ts`), applied with the editor's own geometry and checked before you see them. The MCP tools use the same ops.
+
+</details>
+
+## License
+
+[MIT](LICENSE) © 2026 Vince Matolka
