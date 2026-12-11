@@ -26,6 +26,8 @@ declare module 'node:process' {
   const process: {
     env: Record<string, string | undefined>
     argv: string[]
+    execPath: string
+    platform: string
     cwd(): string
     exit(code?: number): never
     stdin: { on(ev: 'data', fn: (chunk: Uint8Array) => void): void; on(ev: 'end', fn: () => void): void; setEncoding(enc: 'utf8'): void }
@@ -49,6 +51,30 @@ declare module 'node:http' {
     setHeader(name: string, value: string): void
     end(body?: string): void
   }
-  export type Server = { listen(port: number, host: string, cb?: () => void): void; close(): void; address(): { port: number } | string | null }
+  export type Server = { listen(port: number, host: string, cb?: () => void): void; close(): void; address(): { port: number } | string | null; on(ev: 'error', fn: (e: Error & { code?: string }) => void): void }
   export function createServer(fn: (req: IncomingMessage, res: ServerResponse) => void): Server
+}
+
+declare module 'node:child_process' {
+  type Stream = { on(ev: 'data', fn: (chunk: string | Uint8Array) => void): void }
+  export type ChildProcess = {
+    stdin: { end(data?: string): void; on(ev: 'error', fn: (e: Error) => void): void }
+    stdout: Stream
+    stderr: Stream
+    kill(signal?: string): boolean
+    on(ev: 'error', fn: (e: Error & { code?: string }) => void): void
+    on(ev: 'close', fn: (code: number | null) => void): void
+  }
+  export function spawn(cmd: string, args: string[], opts?: { cwd?: string; env?: Record<string, string | undefined>; stdio?: string[] | string; shell?: boolean }): ChildProcess
+}
+
+declare module 'node:fs/promises' {
+  export function mkdtemp(prefix: string): Promise<string>
+  export function readFile(path: string, enc: 'utf8'): Promise<string>
+  export function writeFile(path: string, data: string): Promise<void>
+  export function rm(path: string, opts?: { recursive?: boolean; force?: boolean }): Promise<void>
+}
+
+declare module 'node:os' {
+  export function tmpdir(): string
 }

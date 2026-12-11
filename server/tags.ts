@@ -1,6 +1,6 @@
 import type { Icon } from '../src/core/model'
 import { tidyPlan, type TagPlan } from '../src/core/tags'
-import { addUsage, NO_USAGE, type Model, type Usage } from './claude'
+import { completeJson, type Model, type Usage } from './claude'
 
 /**
  * Tag help from the model: suggestions for icons that need tags, and a one-time tidy of the
@@ -46,10 +46,9 @@ export async function askTags(job: TagJob, model: Model): Promise<TagAnswer> {
   const ask = job.mode === 'tidy' ? 'Tidy the tag list: propose renames and removals only, no adds.' : `Suggest tags for these icons only: ${JSON.stringify(targets)}. Adds only, no renames or removals.`
   const text = [`Existing tags with counts: ${tagLine}`, `Icons (id, name, tags):\n${rows}`, job.hint ? `The person adds: ${job.hint}` : '', ask].filter(Boolean).join('\n\n')
 
-  let usage = NO_USAGE
-  const reply = await model.complete({ system: TAG_SYSTEM, messages: [{ role: 'user', content: [{ type: 'text', text }] }], effort: 'low' })
-  usage = addUsage(usage, reply.usage)
-  const { plan, note } = parseTagReply(reply.text)
+  const reply = await completeJson(model, { system: TAG_SYSTEM, messages: [{ role: 'user', content: [{ type: 'text', text }] }], effort: 'low' }, parseTagReply)
+  const { plan, note } = reply.value
+  const usage = reply.usage
   const scoped = job.mode === 'tidy' ? { renames: plan.renames, removes: plan.removes } : { adds: plan.adds?.filter((a) => targets.includes(a.id)) }
   return { plan: tidyPlan(scoped, lib), note, usage }
 }

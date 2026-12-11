@@ -60,9 +60,11 @@ describe('draw', () => {
   })
 
   it('stops after the round limit and reports a bad reply', async () => {
-    const m = scriptedModel(['nonsense', 'still nonsense'])
+    // Each round retries a bad reply once, so two rounds take four bad replies.
+    const m = scriptedModel(['nonsense', 'still nonsense', 'more nonsense', 'the last nonsense'])
     const d = await draw({ shapes: [box('a', 4, 4, 8, 8)], size: 16, strokeWidth: 1, ask: 'x', rounds: 2 }, m, deflate)
     expect(d.rounds).toBe(2)
+    expect(m.asks).toHaveLength(4)
     expect(d.errors[0]).toMatch(/wasn't usable/)
     expect(d.shapes[0].id).toBe('a')
   })

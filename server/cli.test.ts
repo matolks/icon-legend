@@ -1,0 +1,155 @@
+import process from 'node:process'
+import { deflateSync } from 'node:zlib'
+import { describe, expect, it } from 'vitest'
+import { makeRect } from '../src/core/geometry'
+import { draw } from './agent'
+import { completeJson, ModelError, scriptedModel } from './claude'
+import { claudeCliModel, cliEnv, codexCliModel, flatten, pickModel, runCommand, type Run, type RunResult } from './cli'
+import { route } from './routes'
+import { askTags } from './tags'
+
+/** A stand-in for the command-line tools: answers by command, and records each call. */
+function fakeRun(answer: (cmd: string, args: string[], input: string) => Partial<RunResult> | Promise<Partial<RunResult>>) {
+  const calls: { cmd: string; args: string[]; input: string; env?: Record<string, string | undefined> }[] = []
+  const run: Run = async (cmd, args, opts) => {
+    calls.push({ cmd, args, input: opts.input ?? '', env: opts.env })
+    return { code: 0, stdout: '', stderr: '', ...(await answer(cmd, args, opts.input ?? '')) }
+  }
+  return { run, calls }
+}
+
+const ask = { system: 'Answer in JSON.', messages: [{ role: 'user' as const, content: 'hi' }] }
+
+describe('picking a backend', () => {
+  const tools = (have: string[]) => fakeRun((cmd) => ({ code: have.includes(cmd) ? 0 : 127 }))
+
+  it('uses an API key first', async () => {
+    const p = await pickModel({ ANTHROPIC_API_KEY: 'sk-test' }, tools(['claude', 'codex']).run)
+    expect(p.backend).toBe('api')
+  })
+  it('falls back to Claude Code, then Codex', async () => {
+    expect((await pickModel({}, tools(['claude', 'codex']).run)).backend).toBe('claude')
+    expect((await pickModel({}, tools(['codex']).run)).backend).toBe('codex')
+  })
+  it('says what to do when there is nothing', async () => {
+    const p = await pickModel({}, tools([]).run)
+    expect(p.model).toBeNull()
+    expect(p.why).toMatch(/No API key/)
+  })
+  it('lets ICON_AGENT_BACKEND choose, even over a key', async () => {
+    expect((await pickModel({ ANTHROPIC_API_KEY: 'sk-test', ICON_AGENT_BACKEND: 'codex' }, tools(['claude', 'codex']).run)).backend).toBe('codex')
+    expect((await pickModel({ ICON_AGENT_BACKEND: 'claude' }, tools([]).run)).why).toMatch(/isn’t installed/)
+    expect((await pickModel({ ICON_AGENT_BACKEND: 'gpt' }, tools([]).run)).why).toMatch(/Use api, claude or codex/)
+  })
+})
+
+describe('Claude Code backend', () => {
+  it('runs print mode with our system prompt, without the API key, and reads the result', async () => {
+    const f = fakeRun(() => ({ stdout: JSON.stringify({ type: 'result', is_error: false, result: '{"ops":[]}', usage: { input_tokens: 12, output_tokens: 3 } }) }))
+    const m = claudeCliModel({ run: f.run, env: { ANTHROPIC_API_KEY: 'sk-secret', PATH: '/bin' } })
+    const r = await m.complete(ask)
+    expect(r.text).toBe('{"ops":[]}')
+    expect(r.usage.input).toBe(12)
+    expect(f.calls[0].args).toEqual(['-p', '--output-format', 'json', '--system-prompt', 'Answer in JSON.'])
+    expect(f.calls[0].input).toBe('hi')
+    expect(f.calls[0].env?.ANTHROPIC_API_KEY).toBeUndefined()
+    expect(f.calls[0].env?.PATH).toBe('/bin')
+    expect(m.images).toBe(false)
+  })
+  it('explains a missing sign-in or tool', async () => {
+    await expect(claudeCliModel({ run: fakeRun(() => ({ code: 1, stderr: 'Invalid API key · Please run /login' })).run }).complete(ask)).rejects.toThrow(/log in/)
+    await expect(claudeCliModel({ run: fakeRun(() => ({ code: 127 })).run }).complete(ask)).rejects.toThrow(/isn’t installed/)
+    await expect(claudeCliModel({ run: fakeRun(() => ({ code: 1, stdout: '{"is_error":true,"result":"Credit balance is too low"}' })).run }).complete(ask)).rejects.toThrow(/Credit balance/)
+  })
+})
+
+describe('Codex backend', () => {
+  it('runs exec read-only and reads the last message back from its file', async () => {
+    const { writeFile } = await import('node:fs/promises')
+    const f = fakeRun(async (_cmd, args) => {
+      await writeFile(args[args.indexOf('--output-last-message') + 1], '{"ops":[]}')
+      return { code: 0 }
+    })
+    const m = codexCliModel({ run: f.run, env: { OPENAI_API_KEY: 'x' } })
+    expect((await m.complete(ask)).text).toBe('{"ops":[]}')
+    expect(f.calls[0].args).toEqual(expect.arrayContaining(['exec', '--sandbox', 'read-only', '-']))
+    // No system prompt flag: the instructions go first in the prompt.
+    expect(f.calls[0].input).toMatch(/^<instructions>\nAnswer in JSON\./)
+    expect(f.calls[0].env?.OPENAI_API_KEY).toBeUndefined()
+  })
+  it('says when it gave no answer', async () => {
+    await expect(codexCliModel({ run: fakeRun(() => ({ code: 1, stderr: 'Not logged in' })).run }).complete(ask)).rejects.toThrow(/codex login/)
+  })
+})
+
+describe('text-only backends', () => {
+  it('flatten writes the turns out and leaves pictures out', () => {
+    const t = flatten(
+      {
+        system: 's',
+        messages: [
+          { role: 'user', content: [{ type: 'text', text: 'draw' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }] },
+          { role: 'assistant', content: '{"ops":[]}' },
+          { role: 'user', content: 'fix it' },
+        ],
+      },
+      false,
+    )
+    expect(t).toContain('<user>\ndraw\n\n[picture left out]')
+    expect(t).toContain('<assistant>\n{"ops":[]}')
+    expect(t).not.toContain('AAAA')
+  })
+  it('draw sends no picture to a model without images', async () => {
+    const m = scriptedModel(['{"ops":[]}'])
+    m.images = false
+    await draw({ shapes: [{ ...makeRect({ x: 4, y: 4, w: 8, h: 8 }, 0), id: 'a' }], size: 16, strokeWidth: 1, ask: 'x' }, m, (b) => deflateSync(b))
+    const blocks = m.asks[0].messages[0].content as { type: string }[]
+    expect(blocks.some((b) => b.type === 'image')).toBe(false)
+  })
+  it('cliEnv drops every model key', () => {
+    expect(cliEnv({ ANTHROPIC_API_KEY: 'a', ANTHROPIC_AUTH_TOKEN: 'b', OPENAI_API_KEY: 'c', HOME: '/h' })).toEqual({ HOME: '/h' })
+  })
+})
+
+describe('bad JSON gets one retry', () => {
+  it('completeJson retries once with the reason, then gives up', async () => {
+    const m = scriptedModel(['Sure! Here you go.', '{"ok":true}'])
+    const r = await completeJson(m, ask, (t) => JSON.parse(t) as { ok: boolean })
+    expect(r.value.ok).toBe(true)
+    expect(String(m.asks[1].messages.at(-1)?.content)).toMatch(/only the JSON object/)
+    const twice = scriptedModel(['nope', 'still nope'])
+    await expect(completeJson(twice, ask, (t) => JSON.parse(t))).rejects.toBeInstanceOf(ModelError)
+  })
+  it('draw retries a non-JSON reply in the same round', async () => {
+    const m = scriptedModel(['I would move it left.', '{"note":"moved","ops":[]}'])
+    const d = await draw({ shapes: [], size: 16, strokeWidth: 1, ask: 'x', rounds: 1 }, m, (b) => deflateSync(b))
+    expect(d.errors).toEqual([])
+    expect(d.note).toBe('moved')
+    expect(m.asks).toHaveLength(2)
+  })
+  it('tags retry a non-JSON reply', async () => {
+    const m = scriptedModel(['Here are some tags: weather', '{"note":"ok","adds":[{"id":"a","tags":["weather"]}]}'])
+    const r = await askTags({ icons: [{ id: 'a', name: 'Sun' }], mode: 'suggest' }, m)
+    expect(r.plan.adds?.[0].tags).toEqual(['weather'])
+  })
+})
+
+describe('health', () => {
+  it('reports the backend', async () => {
+    const m = scriptedModel([])
+    const r = await route('GET', '/api/health', undefined, { model: m, backend: 'claude', deflate: (b) => b })
+    expect(r.body).toMatchObject({ ready: true, backend: 'claude' })
+    const none = await route('GET', '/api/health', undefined, { model: null, backend: null, whyNoModel: 'nothing', deflate: (b) => b })
+    expect(none.body).toMatchObject({ ready: false, backend: null, why: 'nothing' })
+  })
+})
+
+describe('runCommand', () => {
+  it('runs a real command, feeds stdin and collects stdout', async () => {
+    const r = await runCommand(process.execPath, ['-e', 'process.stdin.on("data", d => process.stdout.write(String(d).toUpperCase()))'], { input: 'hello' })
+    expect(r).toMatchObject({ code: 0, stdout: 'HELLO' })
+  })
+  it('reports a missing command as 127', async () => {
+    expect((await runCommand('icon-legend-no-such-tool', [], {})).code).toBe(127)
+  })
+})

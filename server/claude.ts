@@ -18,7 +18,35 @@ export type Usage = { input: number; output: number; cacheRead: number; cacheWri
 
 export type Ask = { system: string; messages: Msg[]; effort?: Effort; maxTokens?: number }
 
-export type Model = { name: string; complete(ask: Ask): Promise<{ text: string; usage: Usage }> }
+export type Model = {
+  name: string
+  /** False for text-only backends (the command-line tools), so callers leave pictures out. */
+  images?: boolean
+  complete(ask: Ask): Promise<{ text: string; usage: Usage }>
+}
+
+/** The nudge after a reply that wasn't the JSON asked for. */
+export const ONLY_JSON = (why: string) => `That reply wasn't usable: ${why}. Reply again with only the JSON object described in the instructions, nothing before or after it.`
+
+/**
+ * One call whose reply must parse. A reply that doesn't gets one retry, with the reason; a
+ * second bad reply throws. Usage covers both calls.
+ */
+export async function completeJson<T>(model: Model, ask: Ask, parse: (text: string) => T): Promise<{ value: T; text: string; usage: Usage }> {
+  const first = await model.complete(ask)
+  try {
+    return { value: parse(first.text), text: first.text, usage: first.usage }
+  } catch (e) {
+    const messages: Msg[] = [...ask.messages, { role: 'assistant', content: first.text }, { role: 'user', content: ONLY_JSON((e as Error).message) }]
+    const second = await model.complete({ ...ask, messages })
+    const usage = addUsage(first.usage, second.usage)
+    try {
+      return { value: parse(second.text), text: second.text, usage }
+    } catch (e2) {
+      throw new ModelError(`The reply wasn't usable twice: ${(e2 as Error).message}.`)
+    }
+  }
+}
 
 export class ModelError extends Error {
   constructor(
