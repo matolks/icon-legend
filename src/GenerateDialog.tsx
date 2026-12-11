@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AgentError, askMake, usageText, type Draft, type StyleIcon, type Usage } from './agentClient'
 import { styleSizes, styleStroke } from './core/model'
+import { namesToDraw, STARTER_SETS } from './core/starters'
 import { pickSiblings } from './core/siblings'
 import { parseTitles, pool } from './generate'
 import type { Editor } from './store'
@@ -17,10 +18,11 @@ const ZERO: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
  * the look; the ones you keep then guide the rest. Nothing joins the library until you add
  * them, and adding is one undo step.
  */
-export function GenerateDialog({ ed, onClose }: { ed: Editor; onClose: () => void }) {
+export function GenerateDialog({ ed, initialNames, onClose }: { ed: Editor; initialNames?: string[]; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const sizes = styleSizes(ed.library.style)
-  const [text, setText] = useState('')
+  const have = () => ed.library.icons.map((i) => i.name)
+  const [text, setText] = useState(() => namesToDraw(initialNames ?? [], [], have()).join('\n'))
   const [size, setSize] = useState(sizes.includes(16) ? 16 : sizes[0])
   const [tag, setTag] = useState('')
   const [note, setNote] = useState('')
@@ -36,6 +38,11 @@ export function GenerateDialog({ ed, onClose }: { ed: Editor; onClose: () => voi
   }, [])
 
   const names = parseTitles(text)
+  // A starter set adds its names below what's there, skipping any already listed or drawn.
+  const addSet = (id: string) => {
+    const set = STARTER_SETS.find((s) => s.id === id)
+    if (set) setText(namesToDraw(names, set.names, have()).join('\n'))
+  }
   const strokeWidth = styleStroke(ed.library.style, size)
   const started = items.length > 0
   const waiting = items.filter((i) => i.state === 'waiting').length
@@ -103,6 +110,17 @@ export function GenerateDialog({ ed, onClose }: { ed: Editor; onClose: () => voi
             <label className="gen-field">
               <span>Names, one per line</span>
               <textarea rows={7} value={text} placeholder={'Bell\nCalendar\nWeather alert'} onChange={(e) => setText(e.target.value)} autoFocus />
+            </label>
+            <label className="gen-field gen-sets">
+              <span>Add a starter set</span>
+              <select value="" onChange={(e) => addSet(e.target.value)}>
+                <option value="">Pick a set…</option>
+                {STARTER_SETS.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.names.length})
+                  </option>
+                ))}
+              </select>
             </label>
             <div className="gen-row">
               <label className="gen-field">

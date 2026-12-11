@@ -3,6 +3,7 @@ import { databaseReady, deleteRemoteLibrary, listLibraries, loadLibrary, type Re
 import { addLibrary, createLibrary, DEFAULT_ID, readIndex, type LibEntry } from './libraries'
 import type { Editor } from './store'
 import { StyleForm } from './StyleForm'
+import { NewLibraryDialog } from './NewLibraryDialog'
 
 export type LibraryControls = { open: (id: string) => void; remove: (id: string) => void }
 
@@ -53,9 +54,10 @@ export function LibraryMenu({ ed, libraries }: { ed: Editor; libraries: LibraryC
     setConfirm(false)
   }
 
+  const [making, setMaking] = useState(false)
   const startNew = () => {
-    const id = createLibrary(localStorage, `Library ${list.length + 1}`)
-    libraries.open(id)
+    close()
+    setMaking(true)
   }
   const fetchLibrary = async (r: RemoteLibrary) => {
     setRemoteNote(`Loading “${r.name}”…`)
@@ -106,6 +108,7 @@ export function LibraryMenu({ ed, libraries }: { ed: Editor; libraries: LibraryC
           <path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
+      {making && <NewLibraryDialog defaultName={`Library ${list.length + 1}`} onOpen={libraries.open} onClose={() => setMaking(false)} />}
       {styling && (
         <div className="lib-pop">
           <StyleForm ed={ed} onDone={() => setStyling(false)} />

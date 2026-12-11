@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { isBlank } from './core/export'
 import { databaseProblem, databaseReady, listLibraries, loadLibrary, type RemoteLibrary } from './database'
 import { FirstRun } from './FirstRun'
-import { createLibrary, DEFAULT_ID, findClashes, importLibraries, readIndex, readLibrary, syncState } from './libraries'
+import { NewLibraryDialog } from './NewLibraryDialog'
+import { DEFAULT_ID, findClashes, importLibraries, readIndex, readLibrary, syncState } from './libraries'
 import { parseLibrariesFile } from './core/libraryFile'
 import { ExportLibraries, ImportClash } from './LibraryTransfer'
 import type { Library } from './core/model'
@@ -41,7 +42,7 @@ export function Libraries({ onOpen, onSettings }: { onOpen: (id: string, pull?: 
       setNote((e as Error).message)
     }
   }
-  const startNew = () => onOpen(createLibrary(localStorage, `Library ${local.length + 1}`))
+  const [making, setMaking] = useState(false)
 
   // Moving libraries: one file (or several) in, a file or SVGs out.
   const fileRef = useRef<HTMLInputElement>(null)
@@ -109,12 +110,13 @@ export function Libraries({ onOpen, onSettings }: { onOpen: (id: string, pull?: 
       {pending && (
         <ImportClash names={pending.names} total={pending.libs.length} onPick={(how) => finishImport(pending.libs, how)} onClose={() => setPending(null)} />
       )}
+      {making && <NewLibraryDialog defaultName={`Library ${local.length + 1}`} onOpen={(id) => onOpen(id)} onClose={() => setMaking(false)} />}
       <FirstRun onSettings={onSettings} />
       {note && <p className="hint" role="status">{note}</p>}
 
       <ul className="home-grid libs-grid">
         <li>
-          <button className="home-card home-new" onClick={startNew}>
+          <button className="home-card home-new" onClick={() => setMaking(true)}>
             <span className="home-art" aria-hidden="true">
               <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
                 <path d="M12 5v14M5 12h14" />
