@@ -143,11 +143,11 @@ Once connected, each icon can be stored from Export, and libraries in the databa
 </details>
 
 <details>
-<summary><b>Claude buttons: Ask, New versions, Make icons from names, Suggest tags</b></summary>
+<summary><b>Claude buttons: Ask, Refine, New versions, Make icons from names, Suggest tags</b></summary>
 
 <br>
 
-Some buttons ask Claude to help: change the selected shapes ("make it rounder"), draw three new versions of an icon, make a set of icons from a list of names, or suggest tags. They go through a small helper that `npm run dev` starts for you. It uses the first of these it finds on your computer:
+Some buttons ask Claude to help: change the selected shapes ("make it rounder"), turn a rough sketch into clean versions (**Refine my sketch**), draw three new versions of an icon, make a set of icons from a list of names, or suggest tags. They go through a small helper that `npm run dev` starts for you. It uses the first of these it finds on your computer:
 
 | Option | What you need | Cost |
 | --- | --- | --- |
@@ -159,7 +159,7 @@ For a key, copy `server/.env.example` to `server/.env` and fill in `ANTHROPIC_AP
 
 Everyone who downloads Icon Legend uses their own key or their own sign-in. Nothing is shared. The helper only runs the command; it never reads your Claude Code or Codex login. Settings → Agents shows which one is in use.
 
-Claude never changes an icon behind your back. Every answer shows up as a preview first, and lands only when you press **Use it**, **Replace** or **Add**, as one undo step.
+Claude never changes an icon behind your back. New versions show up beside your current drawing, with **Current** picked until you choose one, and land only when you press **Use it**, **Replace** or **Add**, as one undo step.
 
 </details>
 

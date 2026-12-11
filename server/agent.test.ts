@@ -136,6 +136,15 @@ describe('new versions', () => {
     expect(texts.every((t) => t.includes('Bell') && t.includes('Car'))).toBe(true)
     expect(new Set(texts.map((t) => t.match(/version (\d) of 3/)?.[1])).size).toBe(3)
   })
+  it('cleans up a sketch, following it instead of starting over', async () => {
+    const model = scriptedModel([rect(3), rect(3), rect(3)])
+    const sketch = [{ ...makeRect({ x: 2, y: 3, w: 11, h: 9 }), id: 'k' }]
+    const r = await route('POST', '/api/make', { name: 'Car', size: 16, strokeWidth: 1, current: sketch, sketch: true }, { model, deflate })
+    expect(r.status).toBe(200)
+    const texts = model.asks.map((a) => JSON.stringify(a.messages[0].content))
+    expect(texts.every((t) => t.includes('rough sketch') && !t.includes('ideas only'))).toBe(true)
+    expect(texts.some((t) => t.includes('Stay as close to the sketch'))).toBe(true)
+  })
   it('keeps the versions that worked when one fails', async () => {
     const model = scriptedModel([rect(3), rect(3)])
     const r = await route('POST', '/api/make', { name: 'Car', size: 16, strokeWidth: 1 }, { model, deflate })
