@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { DEFAULT_ID } from './libraries'
 import { databaseReady, listSaved, saveIcons, statusOf, type SavedIcon } from './database'
 import { TagHelp } from './TagHelp'
+import { GenerateDialog } from './GenerateDialog'
 import { isBlank, svgsFor } from './core/export'
 import { save } from './download'
 import { libraryToFile, parseLibraryFile } from './core/libraryFile'
@@ -82,6 +83,7 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
   const [saved, setSaved] = useState<Map<string, SavedIcon> | null>(null)
   const [reread, setReread] = useState(0)
   const [saving, setSaving] = useState(false)
+  const [generating, setGenerating] = useState(false)
   useEffect(() => {
     if (!databaseReady) return
     let live = true
@@ -181,6 +183,7 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
 
   return (
     <main className={tagging ? 'home tagging' : 'home'}>
+      {generating && <GenerateDialog ed={ed} onClose={() => setGenerating(false)} />}
       <div className="home-head">
         <h1>
           <LibraryMenu ed={ed} libraries={libraries} /> <span>{filtered ? `${icons.length} of ${all.length}` : all.length}</span>
@@ -213,6 +216,9 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
               {saving ? 'Saving…' : `Save ${changed.length} changed`}
             </button>
           )}
+          <button title="Claude draws a set of icons from a list of names, in this library's style. You pick which to keep." onClick={() => setGenerating(true)}>
+            Make from names…
+          </button>
           <button title="Download every icon and tag colour as one file, to back up or load somewhere else" onClick={exportLibrary}>
             Save library file
           </button>
