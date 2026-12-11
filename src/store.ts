@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { copySize, defaultStroke, newIcon, shapesFor, uid, withShapes, withStroke, type Icon, type Library, type Shape } from './core/model'
 import { syncGen } from './core/shapes'
 import { mergeLibraries } from './core/libraryFile'
+import { readLibrary, writeLibrary } from './libraries'
 
 const syncDeep = (s: Shape): Shape => {
   const g = syncGen(s)
@@ -20,23 +21,12 @@ function syncBool(s: Shape, before: Map<string, Shape>): Shape {
   return plain
 }
 
-const KEY = 'icon-legend.library.v1'
-
-function load(): Library {
-  try {
-    const raw = localStorage.getItem(KEY)
-    if (raw) {
-      const lib = JSON.parse(raw) as Library
-      if (lib.icons?.length) return lib
-    }
-  } catch {
-    /* fall through to a fresh library */
-  }
-  return { icons: [newIcon()] }
-}
-
-export function useEditor() {
-  const [library, setLibrary] = useState<Library>(load)
+/**
+ * The open library and everything that edits it. Mount one per library (key it by id), so
+ * switching libraries starts a clean undo history.
+ */
+export function useEditor(libraryId: string) {
+  const [library, setLibrary] = useState<Library>(() => readLibrary(localStorage, libraryId))
   const [activeId, setActiveId] = useState(library.icons[0].id)
   const [requestedSize, setSize] = useState(() => library.icons[0].source)
   const libRef = useRef(library)
@@ -48,15 +38,11 @@ export function useEditor() {
   const iconId = icon.id
 
   useEffect(() => {
-    const t = setTimeout(() => {
-      try {
-        localStorage.setItem(KEY, JSON.stringify(library))
-      } catch {
-        /* storage full or blocked: the session keeps working */
-      }
-    }, 200)
+    const t = setTimeout(() => writeLibrary(localStorage, library), 200)
     return () => clearTimeout(t)
   }, [library])
+  // Switching libraries unmounts the editor: save whatever the timer above hadn't yet.
+  useEffect(() => () => writeLibrary(localStorage, libRef.current), [])
 
   const commit = useCallback((next: Library) => {
     libRef.current = next
@@ -81,14 +67,15 @@ export function useEditor() {
     const prev = past.current.pop()
     if (!prev) return
     future.current.push(libRef.current)
-    commit(prev)
+    // The library's name isn't part of undo; keep the current one.
+    commit({ ...prev, name: libRef.current.name })
   }, [commit])
 
   const redo = useCallback(() => {
     const next = future.current.pop()
     if (!next) return
     past.current.push(libRef.current)
-    commit(next)
+    commit({ ...next, name: libRef.current.name })
   }, [commit])
 
   const editIcon = useCallback(
@@ -248,6 +235,15 @@ export function useEditor() {
     [update],
   )
 
+  /** Rename the open library. Not an undo step: it's about the library, not its icons. */
+  const renameLibrary = useCallback(
+    (name: string) => {
+      const n = name.trim()
+      if (n) commit({ ...libRef.current, name: n })
+    },
+    [commit],
+  )
+
   const removeIcon = useCallback(
     (id: string) => {
       update((l) => {
@@ -286,6 +282,7 @@ export function useEditor() {
     removeIcon,
     replaceIcon,
     importLibrary,
+    renameLibrary,
     setTags,
     renameTag,
     setTagColor,

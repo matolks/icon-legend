@@ -6,3 +6,6 @@ dist
 !.env.example
 
 *.tsbuildinfo
+
+# Written by scripts/one-off
+backups

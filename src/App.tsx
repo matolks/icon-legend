@@ -15,6 +15,8 @@ import { PRESETS, type Preset } from './core/shapes'
 import { Preview } from './Preview'
 import { isMainMode } from './SymPicker'
 import { Glyph, ProofStrip } from './ProofStrip'
+import { deleteLibrary, readIndex, setOpen } from './libraries'
+import type { LibraryControls } from './LibraryMenu'
 import { useEditor, type Editor } from './store'
 
 const TOOLS: { id: Tool; key: string; label: string; glyph: ReactNode }[] = [
@@ -65,8 +67,36 @@ function Toggle({ on, set, label, title, icon }: { on: boolean; set: (v: boolean
   )
 }
 
+/**
+ * The open library. Switching remounts the whole editor under the new id, so each library
+ * keeps its own undo history and nothing from one leaks into the other.
+ */
 export function App() {
-  const root = useEditor()
+  const [libId, setLibId] = useState(() => readIndex(localStorage).open)
+  // Deleting the open library waits until its editor has unmounted and saved for the last time.
+  const doomed = useRef<string | null>(null)
+  useEffect(() => {
+    if (doomed.current && doomed.current !== libId) deleteLibrary(localStorage, doomed.current)
+    doomed.current = null
+  }, [libId])
+  const libraries: LibraryControls = {
+    open: (id) => setLibId(setOpen(localStorage, id).open),
+    remove: (id) => {
+      const idx = readIndex(localStorage)
+      if (idx.libs.length < 2) return
+      if (id !== libId) {
+        deleteLibrary(localStorage, id)
+        return
+      }
+      doomed.current = id
+      setLibId(setOpen(localStorage, idx.libs.find((l) => l.id !== id)!.id).open)
+    },
+  }
+  return <Studio key={libId} libraryId={libId} libraries={libraries} />
+}
+
+function Studio({ libraryId, libraries }: { libraryId: string; libraries: LibraryControls }) {
+  const root = useEditor(libraryId)
   const [openGroup, setOpenGroup] = useState<string | null>(null)
   const group = openGroup ? root.shapes.find((s) => s.id === openGroup && s.bool) : undefined
   // While a combined shape is open, the canvas, panel and shortcuts work on its pieces,
@@ -168,7 +198,7 @@ export function App() {
   const saveOver = async () => {
     setDbBusy(true)
     try {
-      await saveIcons([root.icon])
+      await saveIcons([root.icon], root.library)
       setDbVersion((v) => v + 1)
       say(savedRow ? 'Saved over the copy in the database.' : 'Added to the database.')
     } catch (e) {
@@ -524,7 +554,7 @@ export function App() {
         />
       )}
 
-      {view === 'home' ? <Home ed={ed} onOpen={open} onNew={newIcon} onDelete={setDeleting} dbVersion={dbVersion} /> : view === 'preview' ? <Preview ed={ed} onOpen={open} /> : <>
+      {view === 'home' ? <Home ed={ed} libraries={libraries} onOpen={open} onNew={newIcon} onDelete={setDeleting} dbVersion={dbVersion} /> : view === 'preview' ? <Preview ed={ed} onOpen={open} /> : <>
         <nav className="library" aria-label="Icons" ref={libRef}>
           <div className="lib-head">
             <h2>Icons</h2>

@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { DEFAULT_ID } from './libraries'
 import { databaseReady, listSaved, statusOf, type SavedIcon } from './database'
 import { isBlank, svgsFor } from './core/export'
 import { save } from './download'
 import { libraryToFile, parseLibraryFile } from './core/libraryFile'
 import { onTagColor, sizesOf, tagColor, TAG_COLORS, type Icon } from './core/model'
+import { LibraryMenu, type LibraryControls } from './LibraryMenu'
 import { Glyph } from './ProofStrip'
 import type { Editor } from './store'
 
-type Props = { ed: Editor; onOpen: (id: string) => void; onNew: () => void; onDelete: (id: string) => void; dbVersion: number }
+type Props = { ed: Editor; libraries: LibraryControls; onOpen: (id: string) => void; onNew: () => void; onDelete: (id: string) => void; dbVersion: number }
 
 /** The bytes the exported SVGs of every size take up together. */
 export function fileBytes(icon: Icon): number {
@@ -45,7 +47,7 @@ function TextPick<T extends string>({ label, value, set, options }: { label: str
 }
 
 /** Every icon in the library at a glance, filterable by tag and file size. Clicking one opens it. */
-export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
+export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Props) {
   const [query, setQuery] = useState('')
   const [tags, setTags] = useState<string[]>([])
   // With several tags picked: show icons that have every one of them, or any of them.
@@ -80,7 +82,7 @@ export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
   useEffect(() => {
     if (!databaseReady) return
     let live = true
-    listSaved()
+    listSaved(ed.library.id ?? DEFAULT_ID)
       .then((rows) => live && setSaved(new Map(rows.map((r) => [r.id, r]))))
       .catch(() => live && setSaved(null))
     return () => {
@@ -165,7 +167,7 @@ export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
     <main className={tagging ? 'home tagging' : 'home'}>
       <div className="home-head">
         <h1>
-          Icons <span>{filtered ? `${icons.length} of ${all.length}` : all.length}</span>
+          <LibraryMenu ed={ed} libraries={libraries} /> <span>{filtered ? `${icons.length} of ${all.length}` : all.length}</span>
           <span className="home-size" title="Every icon's exported SVGs, all sizes together">{fmtBytes(libraryBytes)} in all</span>
         </h1>
         <div className="search-wrap">

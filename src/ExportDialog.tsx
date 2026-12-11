@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { DEFAULT_ID } from './libraries'
 import { databaseProblem, databaseReady, listSaved, saveIcons, statusOf, type DbStatus, type SavedIcon } from './database'
 import { isBlank } from './core/export'
 import { downloadIcons } from './download'
@@ -29,7 +30,7 @@ export function ExportDialog({ ed, onClose }: { ed: Editor; onClose: () => void 
   }, [])
 
   const refresh = () =>
-    listSaved().then((rows) => setSaved(new Map(rows.map((r) => [r.id, r]))))
+    listSaved(ed.library.id ?? DEFAULT_ID).then((rows) => setSaved(new Map(rows.map((r) => [r.id, r]))))
 
   useEffect(() => {
     if (!databaseReady) return
@@ -62,7 +63,7 @@ export function ExportDialog({ ed, onClose }: { ed: Editor; onClose: () => void 
     setBusy(true)
     setNote(null)
     try {
-      await saveIcons(picked)
+      await saveIcons(picked, ed.library)
       setNote({ text: `Added ${plural(picked.length, 'icon')} to the database.` })
       await refresh()
     } catch (e) {

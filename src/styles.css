@@ -838,3 +838,31 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .ask-compare figcaption { font: 10px/1 var(--data); color: var(--graphite); }
 .ask-note { font-size: 12px; line-height: 1.4; }
 .ask-usage { margin-right: auto !important; font-family: var(--data); font-size: 10px; }
+
+/* ---------- Library switcher ---------- */
+.lib-menu { position: relative; display: inline-block; }
+.lib-name {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 2px 6px 4px; margin-left: -6px;
+  font: inherit; letter-spacing: inherit; font-variation-settings: inherit;
+  background: transparent; border: 1px solid transparent; border-radius: 6px;
+}
+.lib-name:hover, .lib-name[aria-expanded='true'] { background: var(--sheet); border-color: var(--hairline); }
+.lib-name svg { color: var(--graphite); margin-top: 4px; }
+.lib-rename { font: 700 30px/1 var(--display); letter-spacing: -0.02em; font-variation-settings: 'wdth' 80; width: 12ch; padding: 1px 5px; border: 1px solid var(--hairline); border-radius: 6px; background: var(--sheet); color: var(--ink); }
+.lib-pop {
+  position: absolute; z-index: 30; top: calc(100% + 6px); left: -6px; width: 260px;
+  display: flex; flex-direction: column; gap: 8px; padding: 8px;
+  background: var(--sheet); border: 1px solid var(--hairline); border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(20 24 27 / 0.14);
+  font: 13px/1.4 var(--body); letter-spacing: normal; font-variation-settings: normal;
+}
+.lib-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 280px; overflow: auto; }
+.lib-list button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 8px; border: 0; border-radius: 5px; background: transparent; text-align: left; font-size: 13px; }
+.lib-list button:hover { background: var(--vellum); }
+.lib-list button.on { background: var(--ink); color: var(--sheet); }
+.lib-list small { font: 10px/1 var(--data); opacity: 0.75; }
+.lib-heading { margin: 2px 8px -4px; font: 10px/1 var(--data); letter-spacing: .06em; text-transform: uppercase; color: var(--graphite); }
+.lib-actions { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 8px; border-top: 1px solid var(--vellum-2); }
+.lib-actions button { padding: 6px 9px; border-radius: 5px; }
+.lib-pop .hint { margin: 0; }
