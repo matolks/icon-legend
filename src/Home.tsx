@@ -101,14 +101,19 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
 
   const all = ed.library.icons
   const changed = saved ? all.filter((i) => saved.has(i.id) && statusOf(i, saved.get(i.id)) === 'changed') : []
+  // Icons whose last sync failed, with why: shown as a red dot on their tile.
+  const [failed, setFailed] = useState<Map<string, string>>(new Map())
   const saveChanged = async () => {
     setSaving(true)
     try {
       await saveIcons(changed, ed.library)
       setFileNote('')
+      setFailed(new Map())
       setReread((n) => n + 1)
     } catch (e) {
-      setFileNote(`Couldn’t save: ${(e as Error).message}`)
+      const why = (e as Error).message
+      setFileNote(`Couldn’t save: ${why}`)
+      setFailed(new Map(changed.map((i) => [i.id, why])))
     } finally {
       setSaving(false)
     }
@@ -395,6 +400,11 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
                 onClick={() => (tagging ? toggleOn(i.id, tagging) : onOpen(i.id))}
               >
                 {tagging && <span className={has ? 'tick on' : 'tick'} aria-hidden="true">{has ? '✓' : ''}</span>}
+                {tagging ? null : failed.has(i.id) ? (
+                  <span className="db-mark error" title={`Couldn’t save to the database: ${failed.get(i.id)}`} aria-label="Not saved to the database" />
+                ) : (
+                  db === 'changed' && <span className="db-mark" title="Changed since it was saved to the database. Sync saves it." aria-label="Not synced" />
+                )}
                 <span className="home-art">
                   {blank ? <span className="home-blank">Empty</span> : <Glyph icon={i} size={i.source} display={48} />}
                 </span>
@@ -410,7 +420,6 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
                 <span className="home-meta">
                   <span title="Drawn sizes">{sizes.join(' · ')} px</span>
                   <span className="home-kb" title="The exported SVGs, every size together">{fmtBytes(bytes.get(i.id) ?? 0)}</span>
-                  {db === 'changed' && <span className="db-mark" title="Changed since it was saved to the database" aria-label="Not synced" />}
                 </span>
               </button>
               {!tagging && (
