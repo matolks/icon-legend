@@ -1,5 +1,6 @@
 import { isBlank } from './core/export'
 import { newIcon, uid, type Library } from './core/model'
+import { newThemeId, type Theme } from './core/theme'
 
 /**
  * Several libraries in one browser. Each lives under its own localStorage key, so every save
@@ -202,4 +203,16 @@ export function pullLibrary(kv: KV, remote: Library): number {
     ...(Object.keys(tagColors).length ? { tagColors } : {}),
   })
   return missing.length
+}
+
+/**
+ * Copy a theme into another library in this browser, under a new id. A name already used there
+ * gets "(from …)" added. Returns the name it was saved under.
+ */
+export function copyThemeTo(kv: KV, targetId: string, theme: Theme, fromName: string): string {
+  const target = readLibrary(kv, targetId)
+  const own = target.style?.themes ?? []
+  const name = own.some((t) => t.name.toLowerCase() === theme.name.toLowerCase()) ? `${theme.name} (from ${fromName})` : theme.name
+  writeLibrary(kv, { ...target, style: { ...target.style, themes: [...own, { ...structuredClone(theme), id: newThemeId(), name }] } })
+  return name
 }

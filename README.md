@@ -111,7 +111,7 @@ A **theme** is your app's look: colours for light and dark, corner radius, font,
 | lg | 24 px | Tab bars, headers |
 | xl | 32 px | Tiles, empty states |
 
-Make one with **Build palette** from a single brand colour, **Import** one from your CSS or design tokens, or **Duplicate and tweak** an existing one. The theme editor warns you when text and background don't contrast enough.
+Each library keeps its own themes. Make one with **Build palette** from a single brand colour, **Import** one from your CSS or design tokens, or **Duplicate and tweak** an existing one. **Copy to…** puts a copy in another library. The theme editor warns you when text and background don't contrast enough.
 
 ### Tags
 
@@ -178,7 +178,9 @@ codex mcp add icon-legend -- node "$PWD/server/dist/mcp.mjs" --library "$PWD/my-
 
 Run whichever line matches your agent, from the `icon-legend` folder. Then ask it things like "draw a calendar icon at 24 px and check it". Import `my-icons.json` on the Libraries screen to see the results in the app.
 
-**Match your own app.** From your app's folder, ask your agent to "set up Icon Legend for this app". It reads your colours, corner radius, font and how big your icons are today, proposes a theme, waits for your yes, then saves it. For Claude Code, copy the skill in first:
+**Several libraries.** The file can hold more than one library: use **Export… → Library file** with several ticked, and point `--library` at it. Or use `--libraries /path/to/folder` for a folder with one library file each. The agent lists them with `list_libraries`, and every tool takes the library by id or name.
+
+**Match your own app.** From your app's folder, ask your agent to "set up Icon Legend for this app". It first asks which library to set up (or offers to make one), then reads your colours, corner radius, font and how big your icons are today, proposes a theme, waits for your yes, and saves it to that library. For Claude Code, copy the skill in first:
 
 ```sh
 mkdir -p .claude/skills && cp -r /path/to/icon-legend/skills/icon-theme-setup .claude/skills/
@@ -186,7 +188,7 @@ mkdir -p .claude/skills && cp -r /path/to/icon-legend/skills/icon-theme-setup .c
 
 For Codex, add a line to your `AGENTS.md`: "To set up icons, follow /path/to/icon-legend/skills/icon-theme-setup/SKILL.md".
 
-Tools it offers: `list_icons`, `get_icon`, `view_icon`, `create_icon`, `edit_icon`, `set_icon_info`, `check_icon`, `export_svgs`, `list_recipes`, `get_theme`, `set_theme`, `set_style` and `render_theme`.
+Tools it offers: `list_libraries`, `create_library`, `copy_theme`, `list_icons`, `get_icon`, `view_icon`, `create_icon`, `edit_icon`, `set_icon_info`, `check_icon`, `export_svgs`, `list_recipes`, `get_theme`, `set_theme`, `set_style` and `render_theme`.
 
 </details>
 

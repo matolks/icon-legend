@@ -5,7 +5,17 @@ description: Set up an Icon Legend library to match this project's UI. Use when 
 
 # Set up Icon Legend from this codebase
 
-You're working in the user's own app repo with the Icon Legend MCP server connected. The goal is a library theme and icon style that match how this app really looks, so every icon is drawn and previewed for it. Read, propose, wait for a yes, then save.
+You're working in the user's own app repo with the Icon Legend MCP server connected. The goal is a library theme and icon style that match how this app really looks, so every icon is drawn and previewed for it. Pick the library, read, propose, wait for a yes, then save.
+
+## 0. Pick the library
+
+Each library has its own icons, style and themes, so a theme belongs to one library. Call `list_libraries` first.
+
+- **One library:** say which one you'll set up and go on.
+- **Several:** ask which one this app's icons live in, or offer a new one named after the app. Don't guess, even if one has the app's name.
+- **A new one:** call `create_library` with the name once they say yes. If another library already has a style they like, pass it as `copy_style_from`.
+
+From here on, pass that library as `library` to every tool. If the user wants a theme that already exists in another library, `copy_theme` copies it across; then adjust the copy with `set_theme` instead of starting over.
 
 ## 1. Read the project
 
@@ -18,7 +28,7 @@ Look, don't guess. Note the file each value came from.
 
 ## 2. Propose
 
-Call `get_theme` to see the library as it stands. Then show the user one short proposal:
+Call `get_theme` with the library to see it as it stands. Then show the user one short proposal:
 
 - the theme name, then light and dark colours as a small table with where each came from
 - radius, font and the five role sizes, with the files that set them
@@ -30,10 +40,10 @@ Say which values you inferred and which you couldn't find. Ask before saving. Do
 
 After the user agrees:
 
-1. `set_style` with the sizes and strokes. Pass `update_icons: true` only if they said to change icons already in the library.
+1. `set_style` with the library, sizes and strokes. Pass `update_icons: true` only if they said to change icons already in the library.
 2. `set_theme` with the theme. Leave out `id` to add a new one; pass an `id` from `get_theme` to change that one.
 3. Pick one or two icons with `list_icons` and call `render_theme` on them. Look at the picture: is the accent button readable, do the small sizes stay crisp, is any colour wrong? Fix with another `set_theme` call if needed.
-4. Tell the user what you saved and that the app's Preview tab now shows the theme.
+4. Tell the user what you saved and to which library, and that the app's Preview tab shows the theme once they open that library. If they're working in the app's browser copy, they bring the file in with Import on the Libraries screen.
 
 ## Notes
 

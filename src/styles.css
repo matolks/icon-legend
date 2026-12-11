@@ -1170,3 +1170,7 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .lib-cell { position: relative; }
 .lib-pull { position: absolute; right: 12px; bottom: 12px; padding: 4px 10px; font-size: 12px; border-radius: 999px; background: var(--ink); border-color: var(--ink); color: var(--sheet); }
 .lib-pull:hover:not(:disabled) { filter: brightness(1.15); background: var(--ink); border-color: var(--ink); }
+
+/* Copy a theme to another library, in the preview's theme bar. */
+.pv-copy { max-width: 120px; }
+.pv-copied { color: var(--graphite); font-size: 12px; }

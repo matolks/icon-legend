@@ -1,12 +1,27 @@
 import { deflateSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
-import type { Library } from '../../src/core/model'
+import { libraryToFile, parseLibrariesFile } from '../../src/core/libraryFile'
+import { newIcon, type Library } from '../../src/core/model'
+import { fileStore, folderStore, pickLibrary, type Io } from './store'
 import { handleLine } from './protocol'
 import { makeTools, type Store } from './tools'
 
 const tools = makeTools(deflateSync)
-function memory(start: Library = { icons: [] }): Store & { lib: Library; writes: number } {
-  const s = { lib: start, writes: 0, read: () => structuredClone(s.lib), write: (l: Library) => ((s.lib = l), s.writes++) }
+/** A store of libraries in memory. lib is the first one, which most tests use alone. */
+function memory(start: Library = { icons: [] }, more: Library[] = []): Store & { lib: Library; libs: Library[]; writes: number } {
+  const s = {
+    libs: [{ id: 'default', ...start }, ...more],
+    writes: 0,
+    defaultId: 'default',
+    get lib() {
+      return s.libs[0]
+    },
+    load: () => structuredClone(s.libs),
+    save: (l: Library) => {
+      s.libs = s.libs.some((x) => x.id === l.id) ? s.libs.map((x) => (x.id === l.id ? l : x)) : [...s.libs, l]
+      s.writes++
+    },
+  }
   return s
 }
 const call = (store: Store, name: string, args: unknown, id = 1) => {
@@ -121,5 +136,86 @@ describe('MCP themes and style', () => {
     expect(png[25]).toBe(2) // colour type: RGB
     expect(textOf(r)).toMatch(/oklch.*grey/)
     expect(call(store, 'render_theme', { id: 'Dot', theme: 'nope' }).isError).toBe(true)
+  })
+})
+
+describe('several libraries', () => {
+  const two = () => memory({ name: 'My icons', icons: [] }, [{ id: 'brand', name: 'Brand', icons: [], style: { sizes: [16, 24] } }])
+
+  it('lists them and works on the one named', () => {
+    const store = two()
+    expect(textOf(call(store, 'list_libraries', {}))).toMatch(/default\tMy icons \(default\)[\s\S]*brand\tBrand/)
+    expect(call(store, 'create_icon', { name: 'Bell', library: 'Brand' }).isError).toBeFalsy()
+    expect(store.libs[1].icons.map((i) => i.name)).toEqual(['Bell'])
+    expect(store.lib.icons).toEqual([])
+  })
+
+  it('uses the default when none is named, and asks when there is none', () => {
+    const store = two()
+    call(store, 'create_icon', { name: 'Home' })
+    expect(store.lib.icons[0].name).toBe('Home')
+    const noDefault = { ...two(), defaultId: undefined }
+    const r = call(noDefault, 'list_icons', {})
+    expect(r.isError).toBe(true)
+    expect(textOf(r)).toContain('Say which with library')
+  })
+
+  it('says when a name fits more than one library', () => {
+    const store = memory({ name: 'Brand', icons: [] }, [{ id: 'b2', name: 'brand', icons: [] }])
+    expect(textOf(call(store, 'get_theme', { library: 'Brand' }))).toContain('Use an id instead')
+  })
+
+  it('creates a library with another one’s style, and copies a theme across', () => {
+    const store = two()
+    const added = textOf(call(store, 'set_theme', { library: 'brand', name: 'Night', radius: 6 }))
+    const themeId = added.match(/\((theme-[^)]+|[a-z0-9]+)\)/)![1]
+    expect(textOf(call(store, 'create_library', { name: 'Marketing', copy_style_from: 'brand' }))).toContain('with the style and themes of Brand')
+    const made = store.libs[2]
+    expect(made.style?.sizes).toEqual([16, 24])
+    expect(made.style?.themes?.[0].name).toBe('Night')
+    expect(made.style?.themes?.[0].id).not.toBe(themeId)
+    expect(call(store, 'create_library', { name: 'marketing' }).isError).toBe(true)
+
+    expect(textOf(call(store, 'copy_theme', { theme: 'Night', from: 'brand', to: 'default' }))).toContain('Copied Night to My icons')
+    expect(store.lib.style?.themes?.map((t) => t.name)).toEqual(['Night'])
+    call(store, 'copy_theme', { theme: 'Night', from: 'brand', to: 'default' })
+    expect(store.lib.style?.themes?.[1].name).toBe('Night (from Brand)')
+  })
+})
+
+describe('library stores', () => {
+  const disk = () => {
+    const files: Record<string, string> = {}
+    const io: Io = {
+      exists: (p) => p in files,
+      read: (p) => files[p],
+      write: (p, t) => void (files[p] = t),
+      list: (d) => Object.keys(files).filter((p) => p.startsWith(`${d}/`)).map((p) => p.slice(d.length + 1)),
+    }
+    return { files, io }
+  }
+
+  it('keeps one library as a plain library file and grows into a bundle', () => {
+    const { files, io } = disk()
+    const store = fileStore('icons.json', io)
+    expect(store.load().map((l) => l.id)).toEqual(['default'])
+    store.save({ id: 'default', name: 'My icons', icons: [{ ...newIcon('Bell'), id: 'bell' }] })
+    expect(JSON.parse(files['icons.json']).library.name).toBe('My icons')
+    store.save({ id: 'brand', name: 'Brand', icons: [] })
+    const back = parseLibrariesFile(files['icons.json'])
+    expect(back.map((l) => l.id)).toEqual(['default', 'brand'])
+    expect(back[1].icons).toHaveLength(1) // an empty library keeps a blank starter icon
+  })
+
+  it('reads a folder of library files and adds new ones by name', () => {
+    const { files, io } = disk()
+    files['libs/brand.json'] = libraryToFile({ name: 'Brand', icons: [{ ...newIcon('Bell'), id: 'bell' }] })
+    files['libs/notes.json'] = 'not json'
+    const store = folderStore('libs', io)
+    expect(store.load().map((l) => [l.id, l.name])).toEqual([['brand', 'Brand']])
+    expect(store.defaultId).toBe('brand')
+    store.save({ id: 'x1', name: 'Brand', icons: [] })
+    expect(Object.keys(files).sort()).toEqual(['libs/brand-2.json', 'libs/brand.json', 'libs/notes.json'])
+    expect(pickLibrary(store, 'x1').name).toBe('Brand')
   })
 })

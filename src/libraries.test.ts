@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { newIcon } from './core/model'
-import { addLibrary, createLibrary, DEFAULT_ID, deleteLibrary, findClashes, importLibraries, INDEX_KEY, pullLibrary, syncState, libKey, readIndex, readLibrary, renameLibrary, setOpen, V1_KEY, writeLibrary, type KV } from './libraries'
+import { addLibrary, createLibrary, DEFAULT_ID, deleteLibrary, copyThemeTo, findClashes, importLibraries, INDEX_KEY, pullLibrary, syncState, libKey, readIndex, readLibrary, renameLibrary, setOpen, V1_KEY, writeLibrary, type KV } from './libraries'
 
 function memory(init: Record<string, string> = {}): KV & { data: Record<string, string> } {
   const data = { ...init }
@@ -152,5 +152,20 @@ describe('database copies', () => {
     expect(lib.icons.map((i) => i.id)).toEqual(['a', 'local-only', 'b'])
     expect(lib.icons[0].name).toBe('Edited here')
     expect(lib.tagColors).toEqual({ ui: '#c9006a', nav: '#2f6fd1' })
+  })
+})
+
+describe('copying a theme', () => {
+  it('adds it to the other library under a new id, renaming on a clash', async () => {
+    const { starterTheme } = await import('./core/theme')
+    const kv = memory()
+    addLibrary(kv, { id: 'brand', name: 'Brand', icons: [{ ...newIcon('Bell'), id: 'b' }] })
+    const theme = { ...starterTheme(), id: 't1', name: 'Night' }
+    expect(copyThemeTo(kv, 'brand', theme, 'My icons')).toBe('Night')
+    expect(copyThemeTo(kv, 'brand', theme, 'My icons')).toBe('Night (from My icons)')
+    const themes = readLibrary(kv, 'brand').style!.themes!
+    expect(themes.map((t) => t.name)).toEqual(['Night', 'Night (from My icons)'])
+    expect(themes.every((t) => t.id !== 't1')).toBe(true)
+    expect(readLibrary(kv, 'brand').icons[0].id).toBe('b')
   })
 })
