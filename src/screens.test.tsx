@@ -25,9 +25,13 @@ describe('screens', () => {
     // Not connected: one Connect button, and the form only opens from it.
     expect(html).toContain('Connect database')
     expect(html).not.toContain('<input')
-    expect(html).toContain('No API key needed')
+    expect(html).toContain('Optional')
+    expect(html).toContain('works fully without one')
+    expect(html).toContain('No key needed')
     expect(html).toContain('claude mcp add icon-legend')
+    expect(html).toContain('codex mcp add icon-legend')
     expect(html).toContain('server/.env')
+    expect(html).toContain('npm run agent')
   })
 
   it('draws the preview in each view without breaking', async () => {

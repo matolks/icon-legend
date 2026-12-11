@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { health, START_HINT, type Health } from './agentClient'
-import { databaseProblem, databaseReady, databaseSource, listLibraries, loadLibrary, testConnection, type RemoteLibrary } from './database'
+import SCHEMA from '../supabase/schema.sql?raw'
+import { health, type Health } from './agentClient'
+import { databaseProblem, databaseReady, databaseSource, listLibraries, loadLibrary, sqlEditorUrl, testConnection, type RemoteLibrary, type SetupReport } from './database'
 import { clearDbSettings, writeDbSettings } from './dbSettings'
 import { addLibrary, readIndex } from './libraries'
 
@@ -12,7 +13,19 @@ const reconnect = () => {
   location.reload()
 }
 
-const MCP_LINE = 'claude mcp add icon-legend -- node "$PWD/server/dist/mcp.mjs" --library "$PWD/my-icons.json"'
+const MCP_ARGS = 'node "$PWD/server/dist/mcp.mjs" --library "$PWD/my-icons.json"'
+export const MCP_LINES = {
+  build: 'npm run mcp:build',
+  claude: `claude mcp add icon-legend -- ${MCP_ARGS}`,
+  codex: `codex mcp add icon-legend -- ${MCP_ARGS}`,
+}
+
+/** How the helper is answering, in words. */
+export const BACKEND_NAMES: Record<string, string> = {
+  api: 'API key from server/.env',
+  claude: 'Claude Code, with your sign-in',
+  codex: 'Codex, with your sign-in',
+}
 
 /** The host of a project URL, like abcd1234.supabase.co, to show which database is connected. */
 function hostOf(url: string): string {
@@ -23,9 +36,37 @@ function hostOf(url: string): string {
   }
 }
 
+/** A small button that copies text and says so for a moment. */
+function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+  const [done, setDone] = useState<'' | 'ok' | 'no'>('')
+  const copy = () => {
+    navigator.clipboard?.writeText(text).then(
+      () => setDone('ok'),
+      () => setDone('no'),
+    )
+    setTimeout(() => setDone(''), 1600)
+  }
+  return (
+    <button className={done === 'ok' ? 'copy-btn done' : 'copy-btn'} onClick={copy} aria-live="polite">
+      {done === 'ok' ? 'Copied' : done === 'no' ? 'Select and copy' : label}
+    </button>
+  )
+}
+
+/** A command on one line with its own Copy button. */
+function Command({ label, text }: { label?: string; text: string }) {
+  return (
+    <div className="set-cmd">
+      {label && <span className="set-cmd-label">{label}</span>}
+      <code>{text}</code>
+      <CopyButton text={text} />
+    </div>
+  )
+}
+
 /**
  * Settings, from the gear in the header. The database URL and publishable key can live in this
- * browser (they're meant to be public); the Anthropic key never does, it stays in server/.env.
+ * browser (they're meant to be public); model keys never do, they stay in server/.env.
  */
 export function SettingsDialog({ onOpen, onClose }: { onOpen: (id: string) => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -54,11 +95,58 @@ export function SettingsDialog({ onOpen, onClose }: { onOpen: (id: string) => vo
   )
 }
 
+/** What a setup check found, one line per check, with the fix beside anything missing. */
+function SetupList({ report }: { report: SetupReport }) {
+  return (
+    <ul className="set-checks">
+      {report.checks.map((c) => (
+        <li key={c.what} className={c.ok ? 'ok' : 'bad'}>
+          <span className="set-check-mark" aria-hidden="true">
+            {c.ok ? '✓' : '!'}
+          </span>
+          <span>
+            <b>{c.what}</b>
+            {!c.ok && c.fix && <small>{c.fix}</small>}
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** Step 2: the schema, ready to paste into the project's SQL editor. */
+function SchemaStep({ projectUrl }: { projectUrl: string }) {
+  const editor = sqlEditorUrl(projectUrl)
+  return (
+    <div className="set-step">
+      <div className="set-step-head">
+        <span className="set-step-n">2</span>
+        <b>Set up tables</b>
+      </div>
+      <p className="hint">
+        Paste this into your project's SQL editor and press Run. It's safe to run again and keeps your rows.
+      </p>
+      <div className="set-sql">
+        <pre>
+          <code>{SCHEMA}</code>
+        </pre>
+      </div>
+      <div className="set-actions">
+        <CopyButton text={SCHEMA} label="Copy SQL" />
+        <a className="set-link" href={editor ?? 'https://supabase.com/dashboard'} target="_blank" rel="noreferrer noopener">
+          {editor ? 'Open SQL editor' : 'Open Supabase'}
+        </a>
+      </div>
+    </div>
+  )
+}
+
 function DatabaseSection({ onOpen }: { onOpen: (id: string) => void }) {
   const [adding, setAdding] = useState(false)
   const [url, setUrl] = useState('')
   const [key, setKey] = useState('')
   const [note, setNote] = useState('')
+  const [report, setReport] = useState<SetupReport | null>(null)
   const [busy, setBusy] = useState(false)
   const [remote, setRemote] = useState<RemoteLibrary[] | null>(null)
   const [listNote, setListNote] = useState('')
@@ -69,26 +157,29 @@ function DatabaseSection({ onOpen }: { onOpen: (id: string) => void }) {
     listLibraries().then(setRemote, (e: Error) => setListNote(`Couldn’t list the libraries: ${e.message}`))
   }, [])
 
-  const run = async (u: string, k: string) => {
+  const check = async (u: string, k: string) => {
     setBusy(true)
-    setNote('Testing…')
+    setNote('Checking…')
+    setReport(null)
     try {
       const r = await testConnection(u, k)
+      setReport(r)
       setNote(
-        r.libraries === null
-          ? `Reached it: ${r.icons} icons, but no libraries table yet. Run supabase/schema.sql in the Supabase SQL editor.`
-          : `Reached it: ${r.icons} icons in ${r.libraries} ${r.libraries === 1 ? 'library' : 'libraries'}.`,
+        r.icons === null
+          ? 'Reached the project, but its tables aren’t set up yet.'
+          : `Reached it: ${r.icons} ${r.icons === 1 ? 'icon' : 'icons'}${r.libraries === null ? '' : ` in ${r.libraries} ${r.libraries === 1 ? 'library' : 'libraries'}`}.${r.ready ? ' Everything is set up.' : ''}`,
       )
-      return true
+      return r
     } catch (e) {
       setNote(`Couldn’t connect: ${(e as Error).message}`)
-      return false
+      return null
     } finally {
       setBusy(false)
     }
   }
   const connect = async () => {
-    if (!(await run(url, key))) return
+    const r = report ?? (await check(url, key))
+    if (!r || r.icons === null) return
     try {
       writeDbSettings(localStorage, { url, key })
       reconnect()
@@ -108,25 +199,32 @@ function DatabaseSection({ onOpen }: { onOpen: (id: string) => void }) {
       setListNote((e as Error).message)
     }
   }
+  const edit = (set: (v: string) => void) => (v: string) => {
+    set(v)
+    setReport(null)
+  }
+  const usable = report !== null && report.icons !== null
 
   return (
     <section className="set-card" aria-labelledby="set-db">
       <div className="set-row">
         <span className={databaseReady ? 'set-dot on' : 'set-dot'} aria-hidden="true" />
         <div className="set-what">
-          <h3 id="set-db">Database</h3>
+          <h3 id="set-db">
+            Database <span className="set-tag">Optional</span>
+          </h3>
           <p>
             {databaseReady
               ? `Connected to ${hostOf(databaseSource.url)}${databaseSource.from === 'env' ? ', from .env' : ''}.`
               : databaseSource.from === 'none'
-                ? 'Not connected. Icons stay in this browser until you connect Supabase.'
+                ? 'The app works fully without one: your icons stay in this browser. Connect Supabase to sync and back them up.'
                 : `Not connected. ${databaseProblem ?? ''}`}
           </p>
         </div>
         {databaseReady ? (
           <div className="set-actions">
-            <button disabled={busy} onClick={() => run(databaseSource.url, databaseSource.key)}>
-              Test
+            <button disabled={busy} onClick={() => check(databaseSource.url, databaseSource.key)}>
+              {busy ? 'Checking…' : 'Test'}
             </button>
             {databaseSource.from === 'browser' && (
               <button className="quiet-danger" onClick={disconnect}>
@@ -145,25 +243,49 @@ function DatabaseSection({ onOpen }: { onOpen: (id: string) => void }) {
 
       {!databaseReady && adding && (
         <div className="set-form">
-          <label className="set-field">
-            <span>Project URL</span>
-            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://abcd1234.supabase.co" spellCheck={false} autoComplete="off" autoFocus />
-          </label>
-          <label className="set-field">
-            <span>Publishable key</span>
-            <input value={key} onChange={(e) => setKey(e.target.value)} placeholder="sb_publishable_… or the anon key" spellCheck={false} autoComplete="off" />
-          </label>
-          <p className="hint">Both are in Supabase under Project Settings, API. The publishable key is safe in a browser; a secret or service_role key is refused. Run supabase/schema.sql once first.</p>
-          <div className="set-actions">
-            <button onClick={() => setAdding(false)}>Cancel</button>
-            <button className="primary" disabled={busy || !url || !key} onClick={connect}>
-              {busy ? 'Connecting…' : 'Connect'}
-            </button>
+          <div className="set-step">
+            <div className="set-step-head">
+              <span className="set-step-n">1</span>
+              <b>Your Supabase project</b>
+            </div>
+            <label className="set-field">
+              <span>Project URL</span>
+              <input value={url} onChange={(e) => edit(setUrl)(e.target.value)} placeholder="https://abcd1234.supabase.co" spellCheck={false} autoComplete="off" autoFocus />
+            </label>
+            <label className="set-field">
+              <span>Publishable key</span>
+              <input value={key} onChange={(e) => edit(setKey)(e.target.value)} placeholder="sb_publishable_… or the anon key" spellCheck={false} autoComplete="off" />
+            </label>
+            <p className="hint">Both are in Supabase under Project Settings, API. The publishable key is safe in a browser; a secret or service_role key is refused.</p>
+          </div>
+          <SchemaStep projectUrl={url} />
+          <div className="set-step">
+            <div className="set-step-head">
+              <span className="set-step-n">3</span>
+              <b>Check and connect</b>
+            </div>
+            {report && <SetupList report={report} />}
+            <div className="set-actions">
+              <button onClick={() => setAdding(false)}>Cancel</button>
+              <button disabled={busy || !url || !key} onClick={() => check(url, key)}>
+                {busy ? 'Checking…' : 'Check setup'}
+              </button>
+              <button className="primary" disabled={busy || !url || !key || (report !== null && !usable)} onClick={connect}>
+                {report && usable && !report.ready ? 'Connect anyway' : 'Connect'}
+              </button>
+            </div>
           </div>
         </div>
       )}
-      {databaseReady && databaseSource.from === 'env' && <p className="hint">To change or disconnect it, edit VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in .env and restart the dev server.</p>}
       {note && <p className="hint" role="status">{note}</p>}
+      {databaseReady && report && <SetupList report={report} />}
+      {databaseReady && (
+        <details className="set-more" open={report !== null && !report.ready}>
+          <summary>Set up or repair tables</summary>
+          <SchemaStep projectUrl={databaseSource.url} />
+        </details>
+      )}
+      {databaseReady && databaseSource.from === 'env' && <p className="hint">To change or disconnect it, edit VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in .env and restart the dev server.</p>}
 
       {databaseReady && remote && (
         <>
@@ -200,43 +322,44 @@ function AgentSection() {
   const [state, setState] = useState<Health | string | null>(null)
   const check = () => {
     setState(null)
-    health().then(setState, (e: Error) => setState(e.message || START_HINT))
+    health().then(setState, (e: Error) => setState(e.message))
   }
   useEffect(check, [])
-  const ok = typeof state === 'object' && state?.ready
+  const ready = typeof state === 'object' && !!state?.ready
+  const pill = state === null ? 'Checking' : typeof state === 'string' ? 'Not running' : state.ready ? 'Running' : 'No model'
+  const how = typeof state === 'object' && state ? [state.backend ? BACKEND_NAMES[state.backend] : null, state.model].filter(Boolean).join(' · ') : ''
+
   return (
-    <section className="set-card" aria-labelledby="set-agent">
-      <h3 id="set-agent" className="set-title">Agents</h3>
-
-      <div className="set-row">
-        <span className="set-dot on" aria-hidden="true" />
-        <div className="set-what">
+    <section className="set-agents" aria-label="Agents">
+      <h3 className="set-title">Agents</h3>
+      <div className="set-card set-agent">
+        <div className="set-agent-head">
           <b>Claude Code and Codex</b>
-          <p>No API key needed. They use Icon Legend through its MCP server and do the thinking themselves. Add it once from this repo:</p>
+          <span className="set-badge ok">No key needed</span>
         </div>
+        <p className="hint">They use Icon Legend through its MCP server and do the drawing themselves. Add it once, from this repo:</p>
+        <Command label="Build" text={MCP_LINES.build} />
+        <Command label="Claude Code" text={MCP_LINES.claude} />
+        <Command label="Codex" text={MCP_LINES.codex} />
       </div>
-      <pre className="set-code">
-        <code>{`npm run mcp:build\n${MCP_LINE}`}</code>
-      </pre>
 
-      <div className="set-row">
-        <span className={ok ? 'set-dot on' : 'set-dot'} aria-hidden="true" />
-        <div className="set-what">
+      <div className="set-card set-agent">
+        <div className="set-agent-head">
           <b>Buttons in this app</b>
-          <p>
-            Ask, Regenerate and Generate call a small local helper. It needs ANTHROPIC_API_KEY in server/.env and runs with <code>npm run agent</code>. The key never reaches the browser.
-          </p>
-          <p className={ok ? 'set-state ok' : 'set-state'}>
-            {state === null
-              ? 'Checking…'
-              : typeof state === 'string'
-                ? `Not running. ${state}`
-                : state.ready
-                  ? `Running, using ${state.model}.`
-                  : `Running, but not ready. ${state.why ?? ''}`}
-          </p>
+          <span className={`set-pill ${ready ? 'on' : state === null ? 'wait' : 'off'}`}>{pill}</span>
+          <button className="icon-btn" aria-label="Check again" title="Check again" onClick={check}>
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5V5h-2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
         </div>
-        <button onClick={check}>Check</button>
+        {how && <p className="set-how">{how}</p>}
+        {typeof state === 'object' && state && !state.ready && state.why && <p className="hint">{state.why}</p>}
+        <p className="hint">
+          Ask, Regenerate and Generate go through a small helper on your computer. It uses an API key from server/.env if there is one, otherwise Claude Code or Codex if you're signed in. Keys never reach the browser.
+        </p>
+        {!ready && <Command label="Start it" text="npm run agent" />}
+        {!ready && <p className="hint">npm run dev starts it along with the app.</p>}
       </div>
     </section>
   )

@@ -9,9 +9,9 @@ import type { TagPlan } from './core/tags'
 
 export type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number }
 export type Draft = { shapes: Shape[]; note: string; errors: string[]; findings: Finding[]; rounds: number; usage: Usage }
-export type Health = { ready: boolean; model: string | null; why?: string }
+export type Health = { ready: boolean; model: string | null; backend?: 'api' | 'claude' | 'codex' | null; why?: string }
 
-export const START_HINT = 'Start the helper with npm run agent. It reads your API key from server/.env.'
+export const START_HINT = 'Start the helper with npm run agent, or run the app with npm run dev, which starts it too.'
 
 export class AgentError extends Error {}
 

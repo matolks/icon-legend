@@ -6,7 +6,7 @@ A vector editor for small UI icons. You draw each icon once and it follows you t
 
 ```sh
 npm install
-npm run dev        # http://localhost:5391
+npm run dev        # http://localhost:5391, starts the Claude helper too
 npm test
 ```
 
@@ -28,7 +28,9 @@ Places in the preview ask for a role, not a number, so changing a theme's sizes 
 
 ## Supabase (optional)
 
-Open Settings (the gear next to Export) and press Connect database, then paste the project URL and publishable key (they're kept in the browser). Or put `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env`. The browser connection wins when both are set. Once connected, Settings shows the host with Test and Disconnect, and lists the libraries in the database to import. Then run `supabase/schema.sql` in the Supabase SQL editor. It sets up the icons and libraries tables, open access for the publishable key, and rate limits. It's safe to run again, and on a database set up from the older split files it keeps every row and puts existing icons in "My icons". Library settings and your themes live in the `libraries.style` column. Never use the service key in the app.
+The app works fully without a database. Connect one to sync and back up your libraries.
+
+Open Settings (the gear next to Export) and press Connect database. It walks you through three steps: paste the project URL and publishable key (kept in the browser), run the schema in your project's SQL editor (Settings shows it with a Copy button and a link to the editor), then Check setup, which says which tables or permissions are missing and what to rerun. Or put `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env`. The browser connection wins when both are set. Once connected, Settings shows the host with Test and Disconnect, and lists the libraries in the database to import. `supabase/schema.sql` sets up the icons and libraries tables, open access for the publishable key, and rate limits. It's safe to run again, and on a database set up from the older split files it keeps every row and puts existing icons in "My icons". Library settings and your themes live in the `libraries.style` column. Never use the service key in the app.
 
 Deleting a library from the database takes its icons with it, and the app asks first. "My icons" can't be deleted.
 
@@ -36,12 +38,15 @@ Deleting a library from the database takes its icons with it, and the app asks f
 
 ## Claude helpers (optional)
 
-Asking Claude to edit a selection, draw new versions, make icons from a list of names or tidy tags goes through a small local server, so your API key never reaches the browser.
+Asking Claude to edit a selection, draw new versions, make icons from a list of names or tidy tags goes through a small local helper, so no key ever reaches the browser. `npm run dev` starts it with the app; `npm run agent` runs it alone (http://127.0.0.1:5392, proxied at /api).
 
-```sh
-cp server/.env.example server/.env   # add ANTHROPIC_API_KEY
-npm run agent                        # http://127.0.0.1:5392, proxied at /api
-```
+The helper uses the first of these it finds:
+
+1. **API key:** `ANTHROPIC_API_KEY` in `server/.env` (`cp server/.env.example server/.env`).
+2. **Claude Code:** if it's installed and signed in, the helper runs `claude -p` in the background on your plan.
+3. **Codex:** the same, with `codex exec`.
+
+Set `ICON_AGENT_BACKEND=api`, `claude` or `codex` in `server/.env` to pick one. The helper only calls the command; it never reads their credentials. Using your own Claude Code or Codex sign-in is for your own machine: anyone you share the app with uses their own tools or key. The command-line tools get the shapes as text, without the picture the API gets, so their drawings may need another round more often.
 
 Every answer is a list of JSON edit ops (`src/core/ops.ts`), applied with the editor's own geometry and checked before you see it. Nothing changes until you press Use it, Replace or Add, and each lands as one undo step.
 
@@ -52,6 +57,7 @@ The same ops and checks, for Claude Code or any MCP client, working on a library
 ```sh
 npm run mcp:build
 claude mcp add icon-legend -- node "$PWD/server/dist/mcp.mjs" --library "$PWD/my-icons.json"
+codex mcp add icon-legend -- node "$PWD/server/dist/mcp.mjs" --library "$PWD/my-icons.json"
 ```
 
 Tools: `list_icons`, `get_icon`, `view_icon` (PNG), `create_icon`, `edit_icon`, `set_icon_info`, `check_icon`, `export_svgs`, `list_recipes`, plus `get_theme`, `set_theme`, `set_style` and `render_theme` (PNG of an icon in a theme, light and dark). Load the same file in the app with "Load…" to see the results.

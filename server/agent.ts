@@ -2,7 +2,7 @@ import { checkShapes, type Finding } from '../src/core/checks'
 import type { Shape } from '../src/core/model'
 import { applyOps, describeShapes, type Op } from '../src/core/ops'
 import { rasterize, toPng } from '../src/core/render'
-import { addUsage, NO_USAGE, type Block, type Effort, type Model, type Msg, type Usage } from './claude'
+import { addUsage, NO_USAGE, ONLY_JSON, type Block, type Effort, type Model, type Msg, type Usage } from './claude'
 import { SYSTEM } from './prompt'
 
 export type Draft = { shapes: Shape[]; note: string; errors: string[]; findings: Finding[]; rounds: number; usage: Usage }
@@ -64,7 +64,9 @@ function stateText(shapes: Shape[], size: number, strokeWidth: number, only?: st
  * what went wrong. Model errors (no key, network, refusal) do throw.
  */
 export async function draw(job: DrawJob, model: Model, deflate: Deflate): Promise<Draft> {
-  const { size, strokeWidth, look = true } = job
+  const { size, strokeWidth } = job
+  // Text-only backends get no pictures; the shape list carries everything they need.
+  const look = (job.look ?? true) && model.images !== false
   const only = job.only?.length ? [...job.only] : undefined
   const rounds = Math.max(1, Math.min(4, job.rounds ?? 2))
 
@@ -83,17 +85,23 @@ export async function draw(job: DrawJob, model: Model, deflate: Deflate): Promis
 
   while (round < rounds) {
     round++
-    const reply = await model.complete({ system: SYSTEM, messages, effort: job.effort ?? 'low' })
-    usage = addUsage(usage, reply.usage)
-    messages.push({ role: 'assistant', content: reply.text })
-
     let ops: Op[] = []
-    try {
-      const parsed = parseReply(reply.text)
-      ops = parsed.ops
-      note = parsed.note || note
-    } catch (e) {
-      errors = [`The reply wasn't usable: ${(e as Error).message}.`]
+    const before = errors
+    // A reply that isn't the JSON asked for gets one retry in the same round, with the reason.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const reply = await model.complete({ system: SYSTEM, messages, effort: job.effort ?? 'low' })
+      usage = addUsage(usage, reply.usage)
+      messages.push({ role: 'assistant', content: reply.text })
+      try {
+        const parsed = parseReply(reply.text)
+        ops = parsed.ops
+        note = parsed.note || note
+        errors = before
+        break
+      } catch (e) {
+        errors = [`The reply wasn't usable: ${(e as Error).message}.`]
+        if (attempt === 0) messages.push({ role: 'user', content: ONLY_JSON((e as Error).message) })
+      }
     }
     // An empty list after a fix request means "it's right as it is": keep the earlier report.
     if (ops.length) {

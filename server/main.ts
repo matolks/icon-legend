@@ -3,32 +3,22 @@ import { join } from 'node:path'
 import process from 'node:process'
 import { deflateSync } from 'node:zlib'
 import { PORTS } from '../ports'
-import { claudeModel, type Model } from './claude'
+import { pickModel } from './cli'
 import { loadEnv } from './env'
 import { route, type Deps } from './routes'
 
 /**
- * The local agent server. It holds the API key (from server/.env) so the browser never
- * sees it, and listens only on 127.0.0.1. The app reaches it through Vite's /api proxy.
+ * The local agent server. It holds the API key (from server/.env), or calls your Claude Code
+ * or Codex, so the browser never sees a key. It listens only on 127.0.0.1. The app reaches it through Vite's /api proxy.
  */
 
 const env = loadEnv(join(process.cwd(), 'server', '.env'), process.env)
 
-let model: Model | null = null
-let whyNoModel: string | undefined
-try {
-  model = claudeModel({
-    apiKey: env.ANTHROPIC_API_KEY,
-    authToken: env.ANTHROPIC_AUTH_TOKEN,
-    model: env.ICON_AGENT_MODEL,
-    baseUrl: env.ANTHROPIC_BASE_URL,
-    fallbacks: env.ICON_AGENT_FALLBACKS !== 'off',
-  })
-} catch (e) {
-  whyNoModel = (e as Error).message
-}
+// An API key in server/.env, else Claude Code, else Codex. ICON_AGENT_BACKEND picks one.
+const { model, backend, why: whyNoModel } = await pickModel(env)
+const NAMES = { api: 'API key', claude: 'Claude Code', codex: 'Codex' }
 
-const deps: Deps = { model, whyNoModel, deflate: (b) => deflateSync(b) }
+const deps: Deps = { model, backend, whyNoModel, deflate: (b) => deflateSync(b) }
 const LIMIT = 4 * 1024 * 1024
 
 function readBody(req: IncomingMessage): Promise<string> {
@@ -76,6 +66,11 @@ const server = createServer(async (req, res) => {
   send(out.status, out.body)
 })
 
+server.on('error', (e) => {
+  process.stderr.write(e.code === 'EADDRINUSE' ? `Port ${PORTS.agent} is taken. The helper may already be running in another terminal.\n` : `${e.message}\n`)
+  process.exit(1)
+})
+
 server.listen(PORTS.agent, '127.0.0.1', () => {
-  process.stdout.write(`icon-legend agent on http://127.0.0.1:${PORTS.agent} (${model ? `model ${model.name}` : `not ready: ${whyNoModel}`})\n`)
+  process.stdout.write(`icon-legend agent on http://127.0.0.1:${PORTS.agent} (${model && backend ? (NAMES[backend] === model.name ? model.name : `${NAMES[backend]}, ${model.name}`) : `not ready: ${whyNoModel}`})\n`)
 })

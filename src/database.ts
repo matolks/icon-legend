@@ -206,7 +206,42 @@ export async function deleteRemoteLibrary(id: string): Promise<number> {
  * Try a URL and key without saving them: can the app read icons, and are libraries set up?
  * Returns how many icons and libraries it can see, or why not.
  */
-export async function testConnection(testUrl: string, testKey: string): Promise<{ icons: number; libraries: number | null }> {
+export type SetupCheck = { what: string; ok: boolean; fix?: string }
+export type SetupReport = { icons: number | null; libraries: number | null; checks: SetupCheck[]; ready: boolean }
+
+const RUN_SCHEMA = 'Run supabase/schema.sql again in the SQL editor (step 2). It keeps your rows.'
+const missing = (e: { code?: string; message?: string } | null) => !!e && (e.code === '42P01' || e.code === 'PGRST205' || /does not exist|could not find the table/i.test(e.message ?? ''))
+const noColumn = (e: { code?: string; message?: string } | null) => !!e && (e.code === '42703' || e.code === 'PGRST204' || /column .* does not exist/i.test(e.message ?? ''))
+const denied = (e: { code?: string; message?: string } | null) => !!e && (e.code === '42501' || /permission denied/i.test(e.message ?? ''))
+
+/**
+ * Reads the database without changing it and says what's set up and what isn't, each with the
+ * step that fixes it. The delete probe targets an id no icon can have, so it removes nothing.
+ */
+export async function checkSetup(db: SupabaseClient): Promise<SetupReport> {
+  const icons = await db.from('icons').select('id', { count: 'exact', head: true })
+  if (icons.error && !missing(icons.error)) throw new Error(icons.error.message || 'Couldn’t reach the database. Check the URL and key.')
+  const checks: SetupCheck[] = []
+  const hasIcons = !icons.error
+  checks.push({ what: 'Icons table', ok: hasIcons, fix: hasIcons ? undefined : 'Run supabase/schema.sql in the SQL editor (step 2).' })
+
+  const libs = await db.from('libraries').select('id', { count: 'exact', head: true })
+  if (libs.error && !missing(libs.error)) throw new Error(libs.error.message)
+  checks.push({ what: 'Libraries table', ok: !libs.error, fix: libs.error ? RUN_SCHEMA : undefined })
+
+  if (hasIcons) {
+    const col = await db.from('icons').select('library_id').limit(0)
+    if (col.error && !noColumn(col.error)) throw new Error(col.error.message)
+    checks.push({ what: 'Icons grouped by library', ok: !col.error, fix: col.error ? RUN_SCHEMA : undefined })
+
+    const del = await db.from('icons').delete().eq('id', '\u0000icon-legend-probe')
+    if (del.error && !denied(del.error)) throw new Error(del.error.message)
+    checks.push({ what: 'Delete allowed', ok: !del.error, fix: del.error ? RUN_SCHEMA : undefined })
+  }
+  return { icons: hasIcons ? icons.count ?? 0 : null, libraries: libs.error ? null : libs.count ?? 0, checks, ready: checks.every((c) => c.ok) }
+}
+
+export async function testConnection(testUrl: string, testKey: string): Promise<SetupReport> {
   const problem = problemWith(testUrl.trim(), testKey.trim())
   if (problem) throw new Error(problem)
   let db: SupabaseClient
@@ -215,8 +250,15 @@ export async function testConnection(testUrl: string, testKey: string): Promise<
   } catch (e) {
     throw new Error(`That URL doesn’t work: ${(e as Error).message}`)
   }
-  const icons = await db.from('icons').select('id', { count: 'exact', head: true })
-  if (icons.error) throw new Error(icons.error.message || 'Couldn’t reach the icons table. Check the URL and key, and that schema.sql has run.')
-  const libs = await db.from('libraries').select('id', { count: 'exact', head: true })
-  return { icons: icons.count ?? 0, libraries: libs.error ? null : libs.count ?? 0 }
+  return checkSetup(db)
+}
+
+/** The Supabase SQL editor for a project, from its URL (abcd1234.supabase.co gives abcd1234). Null for a custom domain. */
+export function sqlEditorUrl(projectUrl: string): string | null {
+  try {
+    const m = new URL(projectUrl).host.match(/^([a-z0-9]{8,40})\.supabase\.(co|in)$/)
+    return m ? `https://supabase.com/dashboard/project/${m[1]}/sql/new` : null
+  } catch {
+    return null
+  }
 }
