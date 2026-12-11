@@ -55,6 +55,22 @@ describe('screens', () => {
     expect(html).toContain('Suggested')
   })
 
+  it('says which coding agents are connected, and how to connect the rest', async () => {
+    const { agentLine, ago, mcpSetup } = await import('./Settings')
+    const now = Date.parse('2026-12-11T12:00:00Z')
+    expect(ago('2026-12-11T11:55:00Z', now)).toBe('5 min ago')
+    const used = agentLine({ id: 'codex', name: 'Codex', where: '~/.codex/config.toml', configured: true, seen: new Date().toISOString(), tools: true })
+    expect(used).toMatchObject({ on: true, pill: 'Connected' })
+    expect(used.note).toMatch(/^Using Icon Legend's tools/)
+    expect(agentLine({ id: 'claude-code', name: 'Claude Code', where: '~/.claude.json', configured: true })).toMatchObject({ on: true, note: expect.stringMatching(/Start a new session/) })
+    expect(agentLine({ id: 'cursor', name: 'Cursor', where: '~/.cursor/mcp.json', configured: false })).toMatchObject({ on: false, pill: 'Not connected' })
+    expect(agentLine({ id: 'cursor', name: 'Cursor', configured: null }).note).toBe('Not found on this computer.')
+    const s = mcpSetup('/u/icon-legend')
+    expect(s.codexToml).toBe('[mcp_servers.icon-legend]\ncommand = "node"\nargs = ["/u/icon-legend/server/dist/mcp.mjs", "--library", "/u/icon-legend/my-icons.json"]')
+    expect(s.claude).toBe('claude mcp add icon-legend -- node "/u/icon-legend/server/dist/mcp.mjs" --library "/u/icon-legend/my-icons.json"')
+    expect(JSON.parse(s.json).mcpServers['icon-legend'].args[0]).toBe('/u/icon-legend/server/dist/mcp.mjs')
+  })
+
   it('shows what new icons will match before drawing', async () => {
     const { GenerateDialog } = await import('./GenerateDialog')
     const { makeRect } = await import('./core/geometry')
@@ -126,8 +142,8 @@ describe('screens', () => {
     expect(html).toContain('Optional')
     expect(html).toContain('works fully without one')
     expect(html).toContain('No key needed')
-    expect(html).toContain('claude mcp add icon-legend')
-    expect(html).toContain('codex mcp add icon-legend')
+    expect(html).toContain('Coding agents')
+    expect(html).toContain('Checking…')
     expect(html).toContain('server/.env')
     expect(html).toContain('npm run agent')
   })

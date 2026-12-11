@@ -31,6 +31,8 @@ async function call<T>(path: string, body?: unknown, signal?: AbortSignal): Prom
 }
 
 export const health = () => call<Health>('/api/health')
+export type { AgentsAnswer, AgentStatus } from '../server/agents'
+export const agentsStatus = () => call<import('../server/agents').AgentsAnswer>('/api/agents')
 
 export type EditAsk = { shapes: Shape[]; size: number; strokeWidth: number; selection: string[]; prompt: string }
 export const askEdit = (ask: EditAsk, signal?: AbortSignal) => call<Draft>('/api/edit', ask, signal)

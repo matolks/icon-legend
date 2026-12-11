@@ -9,7 +9,7 @@ import { askTags, type TagIcon } from './tags'
  * Every route takes and returns JSON.
  */
 
-export type Deps = { model: Model | null; backend?: 'api' | 'claude' | 'codex' | null; whyNoModel?: string; deflate: (b: Uint8Array) => Uint8Array }
+export type Deps = { model: Model | null; backend?: 'api' | 'claude' | 'codex' | null; whyNoModel?: string; deflate: (b: Uint8Array) => Uint8Array; agents?: () => Promise<unknown> }
 
 export type Reply = { status: number; body: unknown }
 
@@ -77,6 +77,7 @@ async function make(body: MakeBody, deps: Deps): Promise<Reply> {
 export async function route(method: string, path: string, body: unknown, deps: Deps): Promise<Reply> {
   try {
     if (method === 'GET' && path === '/api/health') return ok({ ok: true, ready: !!deps.model, model: deps.model?.name ?? null, backend: deps.model ? (deps.backend ?? null) : null, why: deps.model ? undefined : deps.whyNoModel })
+    if (method === 'GET' && path === '/api/agents') return deps.agents ? ok(await deps.agents()) : fail(404, 'No such route.')
     if (method === 'POST' && path === '/api/edit') return await edit((body ?? {}) as EditBody, deps)
     if (method === 'POST' && path === '/api/make') return await make((body ?? {}) as MakeBody, deps)
     if (method === 'POST' && path === '/api/tags') return await tags((body ?? {}) as TagBody, deps)

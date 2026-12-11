@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import SCHEMA from '../supabase/schema.sql?raw'
-import { health, type Health } from './agentClient'
+import { agentsStatus, health, type AgentsAnswer, type AgentStatus, type Health } from './agentClient'
 import { databaseProblem, databaseReady, databaseSource, listLibraries, loadLibrary, sqlEditorUrl, testConnection, type RemoteLibrary, type SetupReport } from './database'
 import { clearDbSettings, writeDbSettings } from './dbSettings'
 import { FIRST_RUN_EVENT, readFirstRun, writeFirstRun } from './firstRun'
@@ -350,46 +350,177 @@ function DatabaseSection({ onOpen }: { onOpen: (id: string, pull?: Library) => v
   )
 }
 
+/** Where an agent's MCP setup goes, for this copy of icon-legend. */
+export function mcpSetup(folder?: string) {
+  const mcp = folder ? `${folder}/server/dist/mcp.mjs` : '$PWD/server/dist/mcp.mjs'
+  const lib = folder ? `${folder}/my-icons.json` : '$PWD/my-icons.json'
+  const args = `node "${mcp}" --library "${lib}"`
+  const json = JSON.stringify({ mcpServers: { 'icon-legend': { command: 'node', args: [mcp, '--library', lib] } } }, null, 2)
+  return {
+    claude: `claude mcp add icon-legend -- ${args}`,
+    codex: `codex mcp add icon-legend -- ${args}`,
+    codexToml: `[mcp_servers.icon-legend]\ncommand = "node"\nargs = ${JSON.stringify([mcp, '--library', lib]).replace(/","/g, '", "')}`,
+    json,
+  }
+}
+
+/** "5 min ago", for when an agent last connected. */
+export function ago(iso: string, now = Date.now()): string {
+  const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000))
+  if (!Number.isFinite(s)) return ''
+  if (s < 60) return 'just now'
+  if (s < 3600) return `${Math.round(s / 60)} min ago`
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`
+  return `${Math.round(s / 86400)} d ago`
+}
+
+function Snippet({ label, text }: { label: string; text: string }) {
+  return (
+    <div className="set-snippet">
+      <div className="set-snippet-head">
+        <span className="set-cmd-label">{label}</span>
+        <CopyButton text={text} />
+      </div>
+      <pre>{text}</pre>
+    </div>
+  )
+}
+
+/** How one agent's row reads: its pill and the line under it. */
+export function agentLine(a: AgentStatus): { on: boolean; pill: string; note: string } {
+  const when = a.seen ? ago(a.seen) : ''
+  if (a.tools) return { on: true, pill: 'Connected', note: `Using Icon Legend's tools, last ${when}.` }
+  if (a.seen) return { on: true, pill: 'Connected', note: `Connected ${when}, but hasn't listed the tools yet.` }
+  if (a.configured) return { on: true, pill: 'Connected', note: `Set up in ${a.where}. Start a new session so it loads the tools.` }
+  if (a.configured === false) return { on: false, pill: 'Not connected', note: `Installed, but Icon Legend isn't in ${a.where} yet.` }
+  return { on: false, pill: 'Not connected', note: 'Not found on this computer.' }
+}
+
+function AgentRow({ a, setup, built, onCheck }: { a: AgentStatus; setup: ReturnType<typeof mcpSetup>; built: boolean; onCheck: () => void }) {
+  const line = agentLine(a)
+  const [open, setOpen] = useState(false)
+  return (
+    <li className="set-agent-row">
+      <div className="set-agent-head">
+        <b>{a.name}</b>
+        <span className={`set-pill ${line.on ? 'on' : 'off'}`}>{line.pill}</span>
+        {a.id !== 'other' && (
+          <button className="pv-link" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? 'Hide' : line.on ? 'Setup' : 'How to connect'}
+          </button>
+        )}
+      </div>
+      <p className="hint">{line.note}</p>
+      {open && (
+        <div className="set-agent-setup">
+          {!built && <Command label="First" text={MCP_LINES.build} />}
+          {a.id === 'claude-code' && <Command label="Run" text={setup.claude} />}
+          {a.id === 'codex' && (
+            <>
+              <Snippet label="Add to ~/.codex/config.toml" text={setup.codexToml} />
+              <Command label="Or run" text={setup.codex} />
+              <p className="hint">Then start a new Codex session and ask it to list Icon Legend's tools. Check again here to see that it can.</p>
+              <button onClick={onCheck}>Check Codex</button>
+            </>
+          )}
+          {(a.id === 'cursor' || a.id === 'claude-desktop') && <Snippet label={`Add to ${a.where}`} text={setup.json} />}
+          <p className="hint">Nothing here changes {a.name}'s settings. You add it, then restart {a.name}.</p>
+        </div>
+      )}
+    </li>
+  )
+}
+
+const HELPERS: { id: 'api' | 'claude' | 'codex'; name: string; have: (h: AgentsAnswer['helper']) => boolean; yes: string; no: string }[] = [
+  { id: 'api', name: 'API key', have: (h) => h.key, yes: 'Set in server/.env', no: 'Not set' },
+  { id: 'claude', name: 'Claude Code', have: (h) => h.claude, yes: 'Installed', no: 'Not found' },
+  { id: 'codex', name: 'Codex', have: (h) => h.codex, yes: 'Installed', no: 'Not found' },
+]
+
 function AgentSection() {
   const [state, setState] = useState<Health | string | null>(null)
+  const [list, setList] = useState<AgentsAnswer | string | null>(null)
   const check = () => {
     setState(null)
+    setList(null)
     health().then(setState, (e: Error) => setState(e.message))
+    agentsStatus().then(setList, (e: Error) => setList(e.message))
   }
   useEffect(check, [])
   const ready = typeof state === 'object' && !!state?.ready
   const pill = state === null ? 'Checking' : typeof state === 'string' ? 'Not running' : state.ready ? 'Running' : 'No model'
   const how = typeof state === 'object' && state ? [state.backend ? BACKEND_NAMES[state.backend] : null, state.model].filter(Boolean).join(' · ') : ''
+  const info = typeof list === 'object' ? list : null
+  const setup = mcpSetup(info?.folder)
+  const connected = info?.agents.filter((a) => agentLine(a).on) ?? []
+
+  const refresh = (
+    <button className="icon-btn" aria-label="Check again" title="Check again" onClick={check}>
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+        <path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5V5h-2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button>
+  )
 
   return (
     <section className="set-agents" aria-labelledby="set-agents">
       <h3 id="set-agents" className="set-title">Agents</h3>
       <div className="set-card set-agent">
         <div className="set-agent-head">
-          <b>Claude Code and Codex</b>
+          <b>Coding agents</b>
           <span className="set-badge ok">No key needed</span>
+          {refresh}
         </div>
-        <p className="hint">They use Icon Legend through its MCP server and do the drawing themselves. Add it once, from this repo:</p>
-        <Command label="Build" text={MCP_LINES.build} />
-        <Command label="Claude Code" text={MCP_LINES.claude} />
-        <Command label="Codex" text={MCP_LINES.codex} />
+        <p className="hint">
+          Claude Code, Codex, Cursor and Claude Desktop can use Icon Legend through its MCP server and do the drawing themselves.
+          {info && (connected.length ? ` Connected: ${connected.map((a) => a.name).join(', ')}.` : ' None connected yet.')}
+        </p>
+        {list === null && <p className="hint">Checking…</p>}
+        {typeof list === 'string' && (
+          <>
+            <p className="hint">Start the helper (npm run dev) to see which agents are connected. To add one by hand, from this repo:</p>
+            <Command label="Build" text={MCP_LINES.build} />
+            <Command label="Claude Code" text={MCP_LINES.claude} />
+            <Command label="Codex" text={MCP_LINES.codex} />
+          </>
+        )}
+        {info && (
+          <ul className="set-agent-list" aria-label="Coding agents">
+            {info.agents.map((a) => (
+              <AgentRow key={`${a.id}-${a.name}`} a={a} setup={setup} built={info.built} onCheck={check} />
+            ))}
+          </ul>
+        )}
       </div>
 
       <div className="set-card set-agent">
         <div className="set-agent-head">
           <b>Buttons in this app</b>
           <span className={`set-pill ${ready ? 'on' : state === null ? 'wait' : 'off'}`}>{pill}</span>
-          <button className="icon-btn" aria-label="Check again" title="Check again" onClick={check}>
-            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-              <path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5V5h-2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
+          {refresh}
         </div>
         {how && <p className="set-how">{how}</p>}
         {typeof state === 'object' && state && !state.ready && state.why && <p className="hint">{state.why}</p>}
         <p className="hint">
-          Ask, Regenerate and Generate go through a small helper on your computer. It uses an API key from server/.env if there is one, otherwise Claude Code or Codex if you're signed in. Keys never reach the browser.
+          Ask, Regenerate and Generate go through a small helper on your computer. It uses the first of these it finds: an API key in server/.env, Claude Code, then Codex. Keys never reach the browser.
         </p>
+        {info && (
+          <ul className="set-agent-list" aria-label="What the helper can use">
+            {HELPERS.map((h) => {
+              const have = h.have(info.helper)
+              const using = info.helper.using === h.id
+              return (
+                <li key={h.id} className="set-agent-row">
+                  <div className="set-agent-head">
+                    <b>{h.name}</b>
+                    <span className={`set-pill ${have ? 'on' : 'off'}`}>{have ? h.yes : h.no}</span>
+                    {using && <span className="set-badge ok">In use</span>}
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        )}
         {!ready && <Command label="Start it" text="npm run agent" />}
         {!ready && <p className="hint">npm run dev starts it along with the app.</p>}
       </div>

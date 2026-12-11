@@ -3,7 +3,8 @@ import { dirname, join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import process from 'node:process'
 import { deflateSync } from 'node:zlib'
-import { handleLine } from './protocol'
+import { handleLine, type Watch } from './protocol'
+import { noteClient, readSeen } from '../agents'
 import { fileStore, folderStore, type Io } from './store'
 import { makeTools, type Launch } from './tools'
 import { PORTS } from '../../ports'
@@ -59,6 +60,27 @@ const launch: Launch = () => {
   return { url, folder: appFolder, again }
 }
 
+// Who connected, for Settings > Agents in the app. Kept in the icon-legend folder, never in the agent's own files.
+const seenFile = join(appFolder, '.icon-legend', 'agents-seen.json')
+let client = ''
+const note = (tools: boolean) => {
+  if (!client) return
+  try {
+    mkdirSync(dirname(seenFile), { recursive: true })
+    const seen = readSeen(existsSync(seenFile) ? readFileSync(seenFile, 'utf8') : null)
+    io.write(seenFile, JSON.stringify(noteClient(seen, client, tools, new Date().toISOString()), null, 2))
+  } catch (e) {
+    process.stderr.write(`icon-legend MCP: couldn’t note the client: ${(e as Error).message}\n`)
+  }
+}
+const watch: Watch = {
+  client: (name) => {
+    client = name
+    note(false)
+  },
+  listed: () => note(true),
+}
+
 const tools = makeTools(deflateSync, launch)
 const decoder = new TextDecoder()
 let buffer = ''
@@ -71,7 +93,7 @@ process.stdin.on('data', (chunk) => {
     const line = buffer.slice(0, nl).trim()
     buffer = buffer.slice(nl + 1)
     if (!line) continue
-    const answer = handleLine(line, tools, store, '0.1.0')
+    const answer = handleLine(line, tools, store, '0.1.0', watch)
     if (answer) process.stdout.write(`${JSON.stringify(answer)}\n`)
   }
 })

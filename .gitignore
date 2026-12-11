@@ -9,3 +9,6 @@ dist
 
 # Written by scripts/one-off
 backups
+
+# Which agents connected to the MCP server (Settings > Agents)
+.icon-legend
