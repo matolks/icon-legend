@@ -37,7 +37,7 @@ const colsFor = (t: Theme) =>
     .sort((a, b) => t.sizes[b.c.role] - t.sizes[a.c.role] || a.i - b.i)
     .map(({ c }) => c)
 
-type Editing = { theme: Theme; title: string; importing?: boolean }
+type Editing = { theme: Theme; title: string; fromCode?: boolean }
 
 type View = 'scenes' | 'set' | 'audit'
 const VIEWS: { id: View; label: string; title: string }[] = [
@@ -183,8 +183,7 @@ export function Preview({ ed, onOpen }: { ed: Editor; onOpen: (id: string, size?
             {own.some((t) => t.id === theme.id) && (
               <button className="pv-link" title="⌘Z brings it back" onClick={() => { ed.setThemes(own.filter((t) => t.id !== theme.id)); setThemeId('') }}>Delete</button>
             )}
-            <button className="pv-link" onClick={() => setEditing({ theme: fresh(`Theme ${own.length + 1}`), title: 'New theme' })}>New</button>
-            <button className="pv-link" onClick={() => setEditing({ theme: fresh('Imported'), title: 'Import a theme', importing: true })}>Import</button>
+            <button className="pv-link" onClick={() => setEditing({ theme: fresh(`Theme ${own.length + 1}`), title: 'Theme from your code', fromCode: true })}>New from your code</button>
             <CopyTheme theme={theme} from={ed.library} />
           </div>
           {view !== 'scenes' && <div className="seg" role="radiogroup" aria-label="Light or dark">
@@ -262,8 +261,8 @@ export function Preview({ ed, onOpen }: { ed: Editor; onOpen: (id: string, size?
 
       {!own.length && (
         <p className="pv-starter">
-          This is a plain starter theme. Make one in your own colours, sizes and font, or import your CSS variables, to see the icons in your UI.
-          <button className="primary" onClick={() => setEditing({ theme: fresh('My theme'), title: 'New theme' })}>Create theme</button>
+          This is a plain starter theme. Get your app’s colours, radius, font and icon sizes from its code, or let your coding agent fill them in, to see the icons in your UI.
+          <button className="primary" onClick={() => setEditing({ theme: fresh('My theme'), title: 'Theme from your code', fromCode: true })}>Get theme from your code</button>
         </p>
       )}
 
@@ -480,7 +479,7 @@ export function Preview({ ed, onOpen }: { ed: Editor; onOpen: (id: string, size?
           )}
         </div>
       )}
-      {editing && <ThemeDialog key={editing.theme.id + editing.title} icon={sceneIcon} theme={editing.theme} title={editing.title} startWithImport={editing.importing} onSave={saveTheme} onClose={() => setEditing(null)} />}
+      {editing && <ThemeDialog key={editing.theme.id + editing.title} icon={sceneIcon} theme={editing.theme} title={editing.title} library={ed.library.name} start={editing.fromCode ? 'code' : 'form'} onSave={saveTheme} onClose={() => setEditing(null)} />}
     </div>
   )
 }

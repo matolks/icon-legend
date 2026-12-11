@@ -8,6 +8,8 @@ import { applyOps, describeShapes, OP_NAMES, type Op } from '../../src/core/ops'
 import { rasterize, toPng } from '../../src/core/render'
 import { SPECS } from '../../src/core/shapes'
 import { checkTheme, COLOR_FIELDS, newThemeId, ROLE_USE, SIZE_ROLES, themesOf, type Theme } from '../../src/core/theme'
+import { THEME_FORMAT, templateText, themeFromCode } from '../../src/core/themeImport'
+import { contrastIssues } from '../../src/core/palette'
 import { renderThemePng } from '../../src/core/themeRender'
 import SETUP_SKILL from '../../skills/icon-theme-setup/SKILL.md?raw'
 import { SYSTEM } from '../prompt'
@@ -36,7 +38,7 @@ function base64(bytes: Uint8Array): string {
 const section = (title: string) => SYSTEM.split('\n# ').find((s) => s.startsWith(title))?.slice(title.length).trim() ?? ''
 export const INSTRUCTIONS = `Icon Legend keeps libraries of small UI icons as editable vector shapes in JSON files. There can be several libraries, each with its own icons, style and themes: list_libraries shows them, and every other tool takes an optional library (id or name). Read icons with list_icons and get_icon, look at an icon with view_icon, and change it with edit_icon, which takes the same JSON edit ops as the app. Never write SVG by hand; export_svgs produces it.
 
-The library also has an icon style (its drawing sizes and strokes, set_style; its corner radius, line ends, outline or filled, clear space and detail, set_look) and themes for the preview (colours, radius, font and icon size per role; get_theme, set_theme, render_theme). To match a project's own UI, follow the setup_theme prompt: read the project, propose, wait for the user's yes, then save. A locked style can only be changed in the app. When you draw, match the reference icons that list_icons names, and fix what check_icon reports under Style fit.
+The library also has an icon style (its drawing sizes and strokes, set_style; its corner radius, line ends, outline or filled, clear space and detail, set_look) and themes for the preview (colours, radius, font and icon size per role; get_theme, set_theme, render_theme). To match a project's own UI, follow the setup_theme prompt: read the project, fill theme_template, show the user, and once they agree save it with import_theme. A locked style can only be changed in the app. When you draw, match the reference icons that list_icons names, and fix what check_icon reports under Style fit.
 
 Canvas:
 ${section('Canvas')}`
@@ -325,6 +327,57 @@ export function makeTools(deflate: Deflate): Tool[] {
         const themes = base ? own.map((t) => (t.id === theme.id ? theme : t)) : [...own, theme]
         store.save({ ...lib, style: { ...lib.style, themes } })
         return text(`${base ? 'Changed' : 'Added'} ${theme.name} (${theme.id}). Check it with render_theme on an icon or two.`)
+      },
+    },
+    {
+      name: 'theme_template',
+      description: `The empty theme.json (${THEME_FORMAT}) to fill from a project's code, with what each field means. Fill it, then pass it to import_theme.`,
+      inputSchema: { type: 'object', properties: {} },
+      run: () =>
+        text(
+          `${templateText()}\nColours, each with a light and a dark value, any CSS colour: ${COLOR_FIELDS.map((f) => f.key).join(', ')}.\nradius: card corner radius in px. font: body font-family list. sizes: icon px per role, growing from xs to xl: ${SIZE_ROLES.map((r) => `${r} (${ROLE_USE[r]})`).join('; ')}.\nLeave "" or null where the project has no value. In sources, note where each value came from, like "light.accent": "app/globals.css --primary".`,
+        ),
+    },
+    {
+      name: 'import_theme',
+      description:
+        "Make a preview theme from the project's own code and save it to a library. Pass the files as they are: CSS with custom properties or a Tailwind v4 @theme block, SCSS variables, design-token JSON, a Tailwind config, or a filled theme.json from theme_template. Several files merge. What isn't found keeps the starter's value (or the theme's, with id). Wrong values in a theme.json come back as one list to fix.",
+      inputSchema: {
+        type: 'object',
+        properties: {
+          library: LIB,
+          files: { type: 'array', description: 'The files to read, each with its path and full text.', items: { type: 'object', properties: { name: { type: 'string' }, text: { type: 'string' } }, required: ['text'] } },
+          id: { type: 'string', description: 'An existing theme id to update. Leave out to add a new theme.' },
+          name: { type: 'string', description: "The theme's name. A theme.json's own name is used otherwise." },
+        },
+        required: ['files'],
+      },
+      run: (a, store) => {
+        const lib = pickLibrary(store, a.library)
+        const own = lib.style?.themes ?? []
+        const id = str(a.id)
+        const existing = id ? own.find((t) => t.id === id) : undefined
+        if (id && !existing) return oops(`No saved theme "${id}". Leave out id to add one; get_theme lists the ids.`)
+        const files = Array.isArray(a.files) ? (a.files as unknown[]).filter((f): f is { name?: unknown; text: string } => !!f && typeof (f as { text?: unknown }).text === 'string') : []
+        if (!files.length) return oops('Pass files: [{ name, text }] with the CSS, config, tokens or theme.json to read.')
+        const base = existing ?? { ...themesOf(lib.style)[0], id: newThemeId(), name: str(a.name) ?? 'From code' }
+        const r = themeFromCode(files.map((f) => ({ name: str(f.name), text: f.text })), base)
+        const theme = { ...r.theme, id: base.id, name: str(a.name) ?? r.theme.name }
+        const themes = existing ? own.map((t) => (t.id === theme.id ? theme : t)) : [...own, theme]
+        store.save({ ...lib, style: { ...lib.style, themes } })
+        const issues = (['light', 'dark'] as const).flatMap((m) => contrastIssues(theme[m]).map((i) => `${m}: ${i.what} ${i.ratio}:1, aim for ${i.want}:1`))
+        return text(
+          [
+            `${existing ? 'Updated' : 'Added'} ${theme.name} (${theme.id}) in ${lib.name ?? lib.id}.`,
+            `Read ${r.read.join('; ')}.`,
+            `Found ${r.filled.length}: ${r.filled.join(', ')}.`,
+            r.kept.length ? `Not found, kept the starter's: ${r.kept.join(', ')}. Fill these with set_theme if the project has them.` : '',
+            issues.length ? `Low contrast: ${issues.join('; ')}.` : '',
+            'Check it with render_theme on an icon or two.',
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        )
       },
     },
     {

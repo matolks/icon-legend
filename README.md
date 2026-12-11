@@ -115,7 +115,12 @@ A **theme** is your app's look: colours for light and dark, corner radius, font,
 | lg | 24 px | Tab bars, headers |
 | xl | 32 px | Tiles, empty states |
 
-Each library keeps its own themes. Make one with **Build palette** from a single brand colour, **Import** one from your CSS or design tokens, or **Duplicate and tweak** an existing one. **Copy to…** puts a copy in another library. The theme editor warns you when text and background don't contrast enough.
+You don't set a theme by hand. **New from your code** reads it from your app:
+
+- **Drop or paste your files:** `globals.css` or `app.css` (custom properties, a Tailwind v4 `@theme` block, or SCSS variables), `tailwind.config`, a design-tokens `.json`, or several at once. Nothing is run and nothing leaves the browser.
+- **Or let your coding agent do it:** **Copy prompt** gives you a prompt for Claude Code, Codex or Cursor. It reads your repo and fills in `theme.json` (**Download theme.json** gets the empty file); drop the result back in. With the MCP server connected, the agent saves it straight to the library.
+
+You then see what was found and where it came from, what kept the default, a live preview and any contrast problems, before you save. **Edit by hand** opens the full form, where **Build palette** makes both palettes from one brand colour. Each library keeps its own themes; **Duplicate and tweak** starts from one you have, and **Copy to…** puts a copy in another library.
 
 ### Tags
 
@@ -184,7 +189,7 @@ Run whichever line matches your agent, from the `icon-legend` folder. Then ask i
 
 **Several libraries.** The file can hold more than one library: use **Export… → Library file** with several ticked, and point `--library` at it. Or use `--libraries /path/to/folder` for a folder with one library file each. The agent lists them with `list_libraries`, and every tool takes the library by id or name.
 
-**Match your own app.** From your app's folder, ask your agent to "set up Icon Legend for this app". It first asks which library to set up (or offers to make one), then reads your colours, corner radius, font and how big your icons are today, proposes a theme, waits for your yes, and saves it to that library. For Claude Code, copy the skill in first:
+**Match your own app.** From your app's folder, ask your agent to "set up Icon Legend for this app". It first asks which library to set up (or offers to make one), then reads your colours, corner radius, font and how big your icons are today, fills in the theme template, shows you what it found, and saves it to that library once you say yes. For Claude Code, copy the skill in first:
 
 ```sh
 mkdir -p .claude/skills && cp -r /path/to/icon-legend/skills/icon-theme-setup .claude/skills/
@@ -192,7 +197,7 @@ mkdir -p .claude/skills && cp -r /path/to/icon-legend/skills/icon-theme-setup .c
 
 For Codex, add a line to your `AGENTS.md`: "To set up icons, follow /path/to/icon-legend/skills/icon-theme-setup/SKILL.md".
 
-Tools it offers: `list_libraries`, `create_library`, `copy_theme`, `list_icons`, `get_icon`, `view_icon`, `create_icon`, `edit_icon`, `set_icon_info`, `check_icon`, `export_svgs`, `list_recipes`, `get_theme`, `set_theme`, `set_style`, `set_look` and `render_theme`.
+Tools it offers: `list_libraries`, `create_library`, `copy_theme`, `list_icons`, `get_icon`, `view_icon`, `create_icon`, `edit_icon`, `set_icon_info`, `check_icon`, `export_svgs`, `list_recipes`, `get_theme`, `set_theme`, `theme_template`, `import_theme`, `set_style`, `set_look` and `render_theme`.
 
 </details>
 

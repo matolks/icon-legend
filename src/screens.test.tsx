@@ -50,6 +50,21 @@ describe('screens', () => {
     expect(from).toContain('Apply to library')
   })
 
+  it('starts a new theme from the code, and keeps the form for editing', async () => {
+    const { ThemeDialog } = await import('./ThemeDialog')
+    const { starterTheme } = await import('./core/theme')
+    const t = starterTheme(undefined, 'Brand')
+    const code = renderToStaticMarkup(<ThemeDialog theme={t} title="Theme from your code" library="Acme" start="code" onSave={() => {}} onClose={() => {}} />)
+    expect(code).toContain('Drop your theme files here')
+    expect(code).toContain('Copy prompt')
+    expect(code).toContain('Download theme.json')
+    expect(code).toContain('Edit by hand')
+    expect(code).not.toContain('Card radius')
+    const form = renderToStaticMarkup(<ThemeDialog theme={t} title="Edit Brand" onSave={() => {}} onClose={() => {}} />)
+    expect(form).toContain('Card radius')
+    expect(form).toContain('Get from your code')
+  })
+
   it('hides getting started once dismissed', async () => {
     const { writeFirstRun } = await import('./firstRun')
     writeFirstRun(localStorage, { hidden: true })
