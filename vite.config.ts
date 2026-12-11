@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
+import { PORTS } from './ports.ts'
 
 /**
  * Supabase's guides name these variables several ways. Accept the common ones, but pass only
@@ -23,6 +24,10 @@ export default defineConfig(({ mode }) => {
   const first = (names: string[]) => names.map((n) => env[n]?.trim()).find((v) => v) ?? ''
   return {
     plugins: [react()],
+    // A fixed port, and an error instead of a quiet move to the next one if it's taken.
+    // Saved work lives in the browser per address, so a moving port looks like a lost library.
+    server: { port: PORTS.app, strictPort: true },
+    preview: { port: PORTS.app, strictPort: true },
     define: {
       'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(first(URL_NAMES)),
       'import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY': JSON.stringify(first(KEY_NAMES)),

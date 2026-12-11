@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { databaseReady, listSaved, statusOf, type SavedIcon } from './database'
-import { isBlank, svgsFor } from './export'
+import { isBlank, save, svgsFor } from './export'
+import { libraryToFile, parseLibraryFile } from './libraryFile'
 import { onTagColor, sizesOf, tagColor, TAG_COLORS, type Icon } from './model'
 import { Glyph } from './ProofStrip'
 import type { Editor } from './store'
@@ -141,6 +142,22 @@ export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
     setTagging(to)
   }
 
+  // Moving the library: a file out, a file in. Browsers keep saved work per address, so this is
+  // how it follows the app to a new port or another machine.
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [fileNote, setFileNote] = useState('')
+  const exportLibrary = () => save(`icon-library-${new Date().toISOString().slice(0, 10)}.json`, libraryToFile(ed.library), 'application/json')
+  const importFile = async (f: File | undefined) => {
+    if (!f) return
+    try {
+      const { added, replaced } = ed.importLibrary(parseLibraryFile(await f.text()))
+      setFileNote(`Loaded ${added} new${replaced ? `, updated ${replaced}` : ''}. ⌘Z undoes it.`)
+    } catch (e) {
+      setFileNote((e as Error).message)
+    }
+    if (fileRef.current) fileRef.current.value = ''
+  }
+
   const toggleOn = (id: string, t: string) => ed.setTags([id], (now) => (now.includes(t) ? now.filter((x) => x !== t) : [...now, t]))
 
   return (
@@ -169,6 +186,16 @@ export function Home({ ed, onOpen, onNew, onDelete, dbVersion }: Props) {
               ×
             </button>
           )}
+        </div>
+        <div className="home-file">
+          {fileNote && <span className="home-file-note" role="status">{fileNote}</span>}
+          <button title="Download every icon and tag colour as one file, to back up or load somewhere else" onClick={exportLibrary}>
+            Save library file
+          </button>
+          <button title="Load icons from a library file. Same icons are updated, new ones are added." onClick={() => fileRef.current?.click()}>
+            Load…
+          </button>
+          <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => importFile(e.target.files?.[0])} />
         </div>
       </div>
 

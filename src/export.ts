@@ -48,7 +48,7 @@ export function exportFiles(icons: Icon[], onlySize?: number): Record<string, st
   return files
 }
 
-function save(name: string, data: BlobPart, type: string) {
+export function save(name: string, data: BlobPart, type: string) {
   const url = URL.createObjectURL(new Blob([data], { type }))
   const a = document.createElement('a')
   a.href = url

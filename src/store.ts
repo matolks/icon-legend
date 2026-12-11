@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { copySize, defaultStroke, newIcon, shapesFor, uid, withShapes, withStroke, type Icon, type Library, type Shape } from './model'
 import { syncGen } from './shapes'
+import { mergeLibraries } from './libraryFile'
 
 const syncDeep = (s: Shape): Shape => {
   const g = syncGen(s)
@@ -235,6 +236,18 @@ export function useEditor() {
     [update],
   )
 
+  /** Bring in a library file's icons (see `mergeLibraries`). Undoable, as one step. */
+  const importLibrary = useCallback(
+    (incoming: Library) => {
+      const done = mergeLibraries(libRef.current, incoming)
+      update(() => done.library)
+      setActiveId(done.library.icons[0].id)
+      setSize(done.library.icons[0].source)
+      return done
+    },
+    [update],
+  )
+
   const removeIcon = useCallback(
     (id: string) => {
       update((l) => {
@@ -272,6 +285,7 @@ export function useEditor() {
     duplicateIcon,
     removeIcon,
     replaceIcon,
+    importLibrary,
     setTags,
     renameTag,
     setTagColor,
