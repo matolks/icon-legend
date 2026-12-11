@@ -35,7 +35,37 @@ export function parseLibraryFile(text: string): Library {
   if (lib.tagColors && typeof lib.tagColors === 'object') out.tagColors = lib.tagColors
   if (typeof lib.name === 'string' && lib.name.trim()) out.name = lib.name
   if (lib.style && typeof lib.style === 'object') out.style = lib.style
+  if (typeof lib.id === 'string' && lib.id) out.id = lib.id
   return out
+}
+
+/** Several libraries in one file, for moving a whole browser's worth at once. */
+export function librariesToFile(libs: Library[]): string {
+  return JSON.stringify({ app: 'icon-legend', version: 1, savedAt: new Date().toISOString(), libraries: libs }, null, 1)
+}
+
+/**
+ * Read a file of one library or several. Each library is checked on its own, so a message
+ * says which one is broken.
+ */
+export function parseLibrariesFile(text: string): Library[] {
+  let data: unknown
+  try {
+    data = JSON.parse(text)
+  } catch {
+    throw new Error('That file isn’t JSON.')
+  }
+  const many = (data as { libraries?: unknown })?.libraries
+  if (!Array.isArray(many)) return [parseLibraryFile(text)]
+  if (!many.length) throw new Error('No libraries in that file.')
+  return many.map((lib, n) => {
+    try {
+      return parseLibraryFile(JSON.stringify(lib))
+    } catch (e) {
+      const name = (lib as { name?: unknown })?.name
+      throw new Error(`${typeof name === 'string' && name ? `“${name}”` : `Library ${n + 1}`}: ${(e as Error).message}`)
+    }
+  })
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { libraryToFile, mergeLibraries, parseLibraryFile } from './libraryFile'
+import { librariesToFile, libraryToFile, mergeLibraries, parseLibrariesFile, parseLibraryFile } from './libraryFile'
 import { makeRect } from './geometry'
 import { newIcon, withShapes, type Icon, type Library } from './model'
 
@@ -30,5 +30,26 @@ describe('library file', () => {
     expect(library.icons.map((i) => i.name)).toEqual(['a2', 'c'])
     expect([added, replaced]).toEqual([1, 1])
     expect(library.tagColors).toEqual({ keep: '#2e7d4f', fresh: '#2f6fd1' })
+  })
+})
+
+describe('several libraries in one file', () => {
+  const icon = { ...newIcon('Bell'), id: 'bell' }
+  it('round-trips and keeps ids, names and style', () => {
+    const libs: Library[] = [
+      { id: 'a', name: 'A', icons: [icon], tagColors: { ui: '#c9006a' } },
+      { id: 'b', name: 'B', icons: [icon] },
+    ]
+    const back = parseLibrariesFile(librariesToFile(libs))
+    expect(back.map((l) => [l.id, l.name])).toEqual([['a', 'A'], ['b', 'B']])
+    expect(back[0].tagColors).toEqual({ ui: '#c9006a' })
+  })
+
+  it('reads a single library file too', () => {
+    expect(parseLibrariesFile(libraryToFile({ id: 'a', name: 'A', icons: [icon] }))).toHaveLength(1)
+  })
+
+  it('names the broken library', () => {
+    expect(() => parseLibrariesFile(JSON.stringify({ libraries: [{ name: 'Ok', icons: [icon] }, { name: 'Bad', icons: [] }] }))).toThrow('“Bad”: That library is empty.')
   })
 })

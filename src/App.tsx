@@ -16,7 +16,7 @@ import { isMainMode } from './SymPicker'
 import { Glyph, ProofStrip } from './ProofStrip'
 import { DEFAULT_ID, deleteLibrary, setOpen } from './libraries'
 import { Libraries } from './LibrariesPage'
-import { BACK_TO_SETTINGS, SettingsDialog } from './Settings'
+import { BACK_TO_SETTINGS, SettingsDialog, type SettingsSection } from './Settings'
 import { Brand, SettingsButton, TopBar } from './TopBar'
 import type { LibraryControls } from './LibraryMenu'
 import { useEditor, type Editor } from './store'
@@ -75,7 +75,8 @@ type Screen = { kind: 'libraries' } | { kind: 'library'; id: string }
 export function App() {
   const [screen, setScreen] = useState<Screen>({ kind: 'libraries' })
   // Settings reloads the page after connecting; it opens again once the app is back.
-  const [settings, setSettings] = useState(() => {
+  // false when closed, true when open, or the section to open at.
+  const [settings, setSettings] = useState<boolean | SettingsSection>(() => {
     const back = !!sessionStorage.getItem(BACK_TO_SETTINGS)
     sessionStorage.removeItem(BACK_TO_SETTINGS)
     return back
@@ -97,7 +98,7 @@ export function App() {
       } else deleteLibrary(localStorage, id)
     },
   }
-  const openSettings = () => setSettings(true)
+  const openSettings = (section?: SettingsSection) => setSettings(section ?? true)
   return (
     <>
       {screen.kind === 'library' ? (
@@ -108,7 +109,7 @@ export function App() {
           <Libraries onOpen={openLibrary} onSettings={openSettings} />
         </div>
       )}
-      {settings && <SettingsDialog onOpen={openLibrary} onClose={() => setSettings(false)} />}
+      {settings && <SettingsDialog onOpen={openLibrary} onClose={() => setSettings(false)} section={settings === true ? undefined : settings} />}
     </>
   )
 }
@@ -543,7 +544,7 @@ function Studio({ libraryId, libraries, onLibraries, onSettings }: { libraryId: 
             </div>
           </>
         )}
-        <SettingsButton onClick={onSettings} />
+        <SettingsButton onClick={() => onSettings()} />
         <button className="export-btn" onClick={() => setExportOpen(true)}>
           <HIcon d="M8 2.5v8M4.5 7L8 10.5 11.5 7M2.5 13.5h11" />
           Export

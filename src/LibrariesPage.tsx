@@ -1,20 +1,27 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { isBlank } from './core/export'
 import { databaseProblem, databaseReady, listLibraries, loadLibrary, type RemoteLibrary } from './database'
-import { addLibrary, createLibrary, DEFAULT_ID, readIndex, readLibrary } from './libraries'
+import { FirstRun } from './FirstRun'
+import { addLibrary, createLibrary, DEFAULT_ID, findClashes, importLibraries, readIndex, readLibrary } from './libraries'
+import { parseLibrariesFile } from './core/libraryFile'
+import { ExportLibraries, ImportClash } from './LibraryTransfer'
+import type { Library } from './core/model'
 import { Glyph } from './ProofStrip'
+import type { SettingsSection } from './Settings'
 
 /**
  * The first screen: every library in this browser, plus any in the database that aren't here
  * yet. Opening a database one keeps a copy in this browser first.
  */
-export function Libraries({ onOpen, onSettings }: { onOpen: (id: string) => void; onSettings: () => void }) {
+export function Libraries({ onOpen, onSettings }: { onOpen: (id: string) => void; onSettings: (section?: SettingsSection) => void }) {
+  // Bumped after an import, so the grid reads the browser's libraries again.
+  const [version, setVersion] = useState(0)
   const local = useMemo(() => {
     const idx = readIndex(localStorage)
     // The default library first, then the rest by name.
     const libs = [...idx.libs].sort((a, b) => (a.id === DEFAULT_ID ? -1 : b.id === DEFAULT_ID ? 1 : a.name.localeCompare(b.name)))
     return libs.map((l) => ({ entry: l, art: readLibrary(localStorage, l.id).icons.filter((i) => !isBlank(i)).slice(0, 6) }))
-  }, [])
+  }, [version])
   const [remote, setRemote] = useState<RemoteLibrary[] | null>(null)
   const [note, setNote] = useState('')
 
@@ -36,25 +43,73 @@ export function Libraries({ onOpen, onSettings }: { onOpen: (id: string) => void
   }
   const startNew = () => onOpen(createLibrary(localStorage, `Library ${local.length + 1}`))
 
+  // Moving libraries: one file (or several) in, a file or SVGs out.
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [exporting, setExporting] = useState(false)
+  const [pending, setPending] = useState<{ libs: Library[]; names: string[] } | null>(null)
+  const finishImport = (libs: Library[], how: 'keep' | 'replace') => {
+    const ids = importLibraries(localStorage, libs, how)
+    setVersion((v) => v + 1)
+    setNote(`Imported ${ids.length === 1 ? `“${libs[0].name || 'a library'}”` : `${ids.length} libraries`}.`)
+  }
+  const readFiles = async (files: File[]) => {
+    if (!files.length) return
+    try {
+      const libs = (await Promise.all(files.map(async (f) => parseLibrariesFile(await f.text())))).flat()
+      const clashes = findClashes(localStorage, libs)
+      if (clashes.length) setPending({ libs, names: clashes.map((c) => c.local.name) })
+      else finishImport(libs, 'keep')
+    } catch (e) {
+      setNote(`Couldn’t import: ${(e as Error).message}`)
+    }
+  }
+
   return (
     <main className="home libs">
       <div className="home-head">
         <h1>
           Libraries <span>{local.length}</span>
         </h1>
+        <span className="libs-actions">
+          <button title="Add libraries from a library file" onClick={() => fileRef.current?.click()}>
+            Import…
+          </button>
+          <button title="Download libraries as a file to load back, or as SVGs" onClick={() => setExporting(true)}>
+            Export…
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".json,application/json"
+            multiple
+            hidden
+            onChange={(e) => {
+              const files = [...(e.target.files ?? [])]
+              e.target.value = ''
+              readFiles(files)
+            }}
+          />
+        </span>
+      </div>
+      <div className="libs-sub">
         <p className="libs-db">
           {databaseReady ? (
             <>Database connected.</>
           ) : (
             <>
               No database. {databaseProblem}{' '}
-              <button className="pv-link" onClick={onSettings}>
+              <button className="pv-link" onClick={() => onSettings('database')}>
                 Set it up
               </button>
             </>
           )}
         </p>
       </div>
+      {exporting && <ExportLibraries entries={local.map((l) => l.entry)} onClose={() => setExporting(false)} />}
+      {pending && (
+        <ImportClash names={pending.names} total={pending.libs.length} onPick={(how) => finishImport(pending.libs, how)} onClose={() => setPending(null)} />
+      )}
+      <FirstRun onSettings={onSettings} />
       {note && <p className="hint" role="status">{note}</p>}
 
       <ul className="home-grid libs-grid">

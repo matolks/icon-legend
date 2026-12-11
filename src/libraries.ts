@@ -119,3 +119,45 @@ export function addLibrary(kv: KV, lib: Library): string {
   setOpen(kv, lib.id!)
   return lib.id!
 }
+
+/** Libraries in a file that match one here, by id or by name. */
+export function findClashes(kv: KV, incoming: Library[]): { incoming: Library; local: LibEntry }[] {
+  const libs = readIndex(kv).libs
+  const out: { incoming: Library; local: LibEntry }[] = []
+  for (const lib of incoming) {
+    const name = (lib.name ?? '').trim().toLowerCase()
+    const local = libs.find((l) => l.id === lib.id) ?? (name ? libs.find((l) => l.name.trim().toLowerCase() === name) : undefined)
+    if (local) out.push({ incoming: lib, local })
+  }
+  return out
+}
+
+/**
+ * Add libraries from a file. A library that matches one here (see findClashes) either
+ * replaces it, keeping its id, or is kept beside it under a new id and a name like
+ * "Brand (2)", with new icon ids so the database never mixes the two up.
+ * Returns the ids written, in order.
+ */
+export function importLibraries(kv: KV, incoming: Library[], onClash: 'keep' | 'replace'): string[] {
+  const clashes = new Map(findClashes(kv, incoming).map((c) => [c.incoming, c.local]))
+  const ids: string[] = []
+  for (const lib of incoming) {
+    const local = clashes.get(lib)
+    let out: Library
+    if (local && onClash === 'replace') {
+      out = { ...lib, id: local.id, name: lib.name || local.name }
+    } else {
+      const taken = new Set(readIndex(kv).libs.map((l) => l.name.trim().toLowerCase()))
+      const base = lib.name?.trim() || 'Imported library'
+      let name = base
+      for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base} (${n})`
+      const idFree = lib.id && !readIndex(kv).libs.some((l) => l.id === lib.id)
+      out = idFree
+        ? { ...lib, name }
+        : { ...structuredClone(lib), id: uid(), name, icons: lib.icons.map((i) => ({ ...structuredClone(i), id: uid() })) }
+    }
+    writeLibrary(kv, out)
+    ids.push(out.id!)
+  }
+  return ids
+}

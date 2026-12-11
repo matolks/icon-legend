@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { newIcon } from './core/model'
-import { addLibrary, createLibrary, DEFAULT_ID, deleteLibrary, INDEX_KEY, libKey, readIndex, readLibrary, renameLibrary, setOpen, V1_KEY, writeLibrary, type KV } from './libraries'
+import { addLibrary, createLibrary, DEFAULT_ID, deleteLibrary, findClashes, importLibraries, INDEX_KEY, libKey, readIndex, readLibrary, renameLibrary, setOpen, V1_KEY, writeLibrary, type KV } from './libraries'
 
 function memory(init: Record<string, string> = {}): KV & { data: Record<string, string> } {
   const data = { ...init }
@@ -74,5 +74,43 @@ describe('libraries', () => {
     expect(id).toBe('a1b2')
     expect(readIndex(kv).open).toBe('a1b2')
     expect(readLibrary(kv, 'a1b2').icons.map((i) => i.id)).toEqual(['run'])
+  })
+})
+
+describe('importing libraries', () => {
+  const lib = (id: string, name: string, iconId = `${id}-icon`) => ({ id, name, icons: [{ ...newIcon('Bell'), id: iconId }] })
+
+  it('adds a library with no clash as it is', () => {
+    const kv = memory()
+    readIndex(kv)
+    expect(findClashes(kv, [lib('brand', 'Brand')])).toEqual([])
+    expect(importLibraries(kv, [lib('brand', 'Brand')], 'keep')).toEqual(['brand'])
+    expect(readLibrary(kv, 'brand').icons[0].id).toBe('brand-icon')
+  })
+
+  it('finds clashes by id and by name', () => {
+    const kv = memory()
+    addLibrary(kv, lib('brand', 'Brand'))
+    expect(findClashes(kv, [lib('brand', 'Other'), lib('x', 'brand '), lib('y', 'New')]).map((c) => c.local.id)).toEqual(['brand', 'brand'])
+  })
+
+  it('keeps both under a new name, id and icon ids', () => {
+    const kv = memory()
+    addLibrary(kv, lib('brand', 'Brand'))
+    const [id] = importLibraries(kv, [lib('brand', 'Brand')], 'keep')
+    expect(id).not.toBe('brand')
+    const copy = readLibrary(kv, id)
+    expect(copy.name).toBe('Brand (2)')
+    expect(copy.icons[0].id).not.toBe('brand-icon')
+    expect(readLibrary(kv, 'brand').icons[0].id).toBe('brand-icon')
+  })
+
+  it('replaces the matching library and keeps its id', () => {
+    const kv = memory()
+    addLibrary(kv, lib('brand', 'Brand'))
+    const ids = importLibraries(kv, [lib('other', 'Brand', 'fresh')], 'replace')
+    expect(ids).toEqual(['brand'])
+    expect(readLibrary(kv, 'brand').icons[0].id).toBe('fresh')
+    expect(readIndex(kv).libs.filter((l) => l.name === 'Brand')).toHaveLength(1)
   })
 })
