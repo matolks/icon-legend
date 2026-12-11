@@ -13,6 +13,8 @@ export type Store = {
   save: (lib: Library) => void
   /** The library tools use when none is named, if there is an obvious one. */
   defaultId?: string
+  /** Where the libraries are kept on disk, to tell the person what to import. */
+  where?: () => string
 }
 
 /** Disk access, passed in so tests run without a file system. */
@@ -56,6 +58,7 @@ export function fileStore(path: string, io: Io): Store {
       io.write(path, fileText(next))
     },
     defaultId: first.length === 1 ? first[0].id : first.find((l) => l.id === DEFAULT_ID)?.id,
+    where: () => path,
   }
 }
 
@@ -86,6 +89,7 @@ export function folderStore(dir: string, io: Io): Store {
       io.write(`${dir}/${file}`, libraryToFile(keepOne(lib)))
     },
     defaultId: all.length === 1 ? all[0].lib.id : all.find((x) => x.lib.id === DEFAULT_ID)?.lib.id,
+    where: () => `the files in ${dir}`,
   }
 }
 

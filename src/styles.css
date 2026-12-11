@@ -566,7 +566,7 @@ input.search { width: 200px; font: 400 12px/1 var(--body); color: var(--ink); ba
 .sym-line .num { flex: 1; }
 
 /* Layers: front to back, with hide and lock per shape. */
-.layers { list-style: none; margin: 0; padding: 4px; display: grid; gap: 1px; max-height: 240px; overflow: auto; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--sheet); }
+.layers { list-style: none; margin: 0; padding: 4px; display: grid; gap: 1px; max-height: 176px; overflow: auto; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--sheet); }
 .layer { display: flex; align-items: center; border-radius: var(--r-sm); }
 .layer:hover { background: var(--vellum); }
 .layer.on { background: var(--ink); color: var(--sheet); }
@@ -1191,8 +1191,8 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 
 /* A library here that's missing icons the database has. */
 .lib-cell { position: relative; }
-.lib-pull { position: absolute; right: 12px; bottom: 12px; padding: 4px 10px; font-size: 12px; border-radius: 999px; background: var(--ink); border-color: var(--ink); color: var(--sheet); }
-.lib-pull:hover:not(:disabled) { filter: brightness(1.15); background: var(--ink); border-color: var(--ink); }
+.lib-pull { position: absolute; right: 10px; bottom: 10px; height: auto; padding: 2px 4px; border: 0; background: none; font: 500 11px/1.2 var(--body); color: var(--graphite); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 2px; }
+.lib-pull:hover:not(:disabled) { background: none; color: var(--ink); text-decoration-color: currentColor; }
 
 /* Copy a theme to another library, in the preview's theme bar. */
 .pv-copy { max-width: 120px; }
@@ -1202,6 +1202,8 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .db-quiet { display: inline-flex; align-items: center; gap: 6px; font: 400 11.5px/1 var(--body); color: var(--graphite); white-space: nowrap; }
 .db-quiet::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.5; }
 .db-quiet.changed::before { background: #e09a2a; opacity: 1; }
+.db-quiet.saved::before { background: #3f9b6e; opacity: 0.85; }
+.db-quiet.just { color: var(--ink); animation: fade-in 240ms ease-out; }
 .db-pill .db-ghost, .db-quiet .db-ghost { height: 24px; padding: 0 8px; font: 500 11.5px/1 var(--body); }
 .home-card { position: relative; }
 .db-mark { position: absolute; top: 8px; left: 8px; width: 7px; height: 7px; border-radius: 50%; background: #e09a2a; opacity: 0.85; }
@@ -1216,6 +1218,17 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .starter.on { background: var(--ink); border-color: var(--ink); color: var(--sheet); }
 .starter.on small { color: var(--vellum); }
 .starter.on:hover:not(:disabled) { background: var(--ink); }
+.newlib-dialog .ex-body { overflow: auto; }
+.starter-total { margin-left: 6px; font: 500 11.5px/1 var(--body); color: var(--graphite); }
+.starter-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--sheet); }
+.starter-set { padding: 8px 10px; }
+.starter-set + .starter-set { border-top: 1px solid var(--hairline); }
+.starter-head { display: flex; align-items: center; gap: 10px; }
+.starter-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.starter-pick small { font: 500 11px/1 var(--data); color: var(--graphite); }
+.starter-blurb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--graphite); }
+.starter-set .starter-names { margin-top: 8px; max-height: none; border: 0; padding: 0 0 0 22px; background: none; }
+.starter-names li.have label { color: var(--graphite); text-decoration: line-through; cursor: default; }
 .starter-names { list-style: none; margin: 0; padding: 8px 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 2px 10px; max-height: 240px; overflow: auto; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--sheet); }
 .starter-names label { display: flex; align-items: center; gap: 6px; padding: 3px 0; font-size: 13px; color: var(--ink); cursor: pointer; }
 

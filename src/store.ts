@@ -333,6 +333,8 @@ export function useEditor(libraryId: string) {
 
   /** Lock the style once approved, or unlock it, and set the reference icons. Undoable. */
   const setLocked = useCallback((locked: boolean) => update((l) => ({ ...l, style: { ...l.style, locked: locked || undefined } })), [update])
+  /** The person's notes on the library, sent to Claude with every drawing. Empty clears it. */
+  const setNotes = useCallback((field: 'notes' | 'about', text: string) => update((l) => ({ ...l, style: { ...l.style, [field]: text.trim() || undefined } })), [update])
   const setReferences = useCallback((references: string[]) => update((l) => ({ ...l, style: { ...l.style, references: references.length ? references : undefined } })), [update])
 
   /** Replace the library's preview themes, as one undo step. */
@@ -383,6 +385,7 @@ export function useEditor(libraryId: string) {
     restyle,
     fixToStyle,
     setLocked,
+    setNotes,
     setReferences,
     setThemes,
     setTags,

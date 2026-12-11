@@ -19,7 +19,7 @@ export function VersionsPanel({ ed, say }: { ed: Editor; say: (m: string) => voi
   const [busy, setBusy] = useState(false)
   const [made, setMade] = useState<Made | null>(null)
   const [pick, setPick] = useState<number | null>(null)
-  const [mode, setMode] = useState<'redraw' | 'refine'>('redraw')
+  const [mode, setMode] = useState<'redraw' | 'refine' | 'one'>('redraw')
   const [error, setError] = useState('')
   // After a refined sketch is kept, offer to take its look for the whole library.
   const [offer, setOffer] = useState(false)
@@ -27,6 +27,7 @@ export function VersionsPanel({ ed, say }: { ed: Editor; say: (m: string) => voi
   const abort = useRef<AbortController | null>(null)
   const base = useRef<{ iconId: string; size: number; shapes: Shape[] } | null>(null)
   const { icon, size, shapes, variant } = ed
+  const named = !!icon.name?.trim() && icon.name.trim().toLowerCase() !== 'untitled'
 
   useEffect(() => {
     abort.current?.abort()
@@ -34,7 +35,7 @@ export function VersionsPanel({ ed, say }: { ed: Editor; say: (m: string) => voi
     setBusy(false)
   }, [icon.id, size])
 
-  const run = async (how: 'redraw' | 'refine' = 'redraw') => {
+  const run = async (how: 'redraw' | 'refine' | 'one' = 'redraw') => {
     setMode(how)
     setBusy(true)
     setError('')
@@ -45,9 +46,10 @@ export function VersionsPanel({ ed, say }: { ed: Editor; say: (m: string) => voi
     try {
       const siblings = pickSiblings(ed.library, size, icon.id, icon.tags)
       const hint = [ask.trim(), lookHint(ed.library.style, size)].filter(Boolean).join(' ')
-      const m = await askMake({ name: icon.name || 'Untitled', size, strokeWidth: variant.strokeWidth, ask: hint || undefined, current: shapes, siblings, sketch: how === 'refine' }, abort.current.signal)
+      const m = await askMake({ name: icon.name || 'Untitled', size, strokeWidth: variant.strokeWidth, ask: hint || undefined, current: how === 'one' ? undefined : shapes, siblings, sketch: how === 'refine', count: how === 'one' ? 1 : undefined }, abort.current.signal)
       setMade(m)
-      setPick(null)
+      // One drawing of an empty icon is picked straight away; anything else waits for you.
+      setPick(how === 'one' && !shapes.length && m.versions.length ? 0 : null)
     } catch (e) {
       if ((e as Error).name !== 'AbortError') setError(e instanceof AgentError ? e.message : 'Something went wrong talking to the helper.')
     } finally {
@@ -81,7 +83,7 @@ export function VersionsPanel({ ed, say }: { ed: Editor; say: (m: string) => voi
         <div className="row end">
           {busy ? (
             <>
-              <span className="hint">{mode === 'refine' ? 'Cleaning up your sketch…' : 'Drawing three versions…'}</span>
+              <span className="hint">{mode === 'refine' ? 'Cleaning up your sketch…' : mode === 'one' ? `Drawing “${icon.name || 'Untitled'}”…` : 'Drawing three versions…'}</span>
               <button onClick={() => abort.current?.abort()}>Stop</button>
             </>
           ) : (
@@ -91,6 +93,14 @@ export function VersionsPanel({ ed, say }: { ed: Editor; say: (m: string) => voi
               </button>
               <button onClick={() => run('redraw')} title="Claude draws this icon three ways from scratch, matching a few others in the library">
                 Draw 3 versions
+              </button>
+              <button
+                className={shapes.length ? undefined : 'primary'}
+                disabled={!named}
+                onClick={() => run('one')}
+                title={named ? `Claude draws one “${icon.name}” from its name, in the library’s style` : 'Name the icon first, at the top'}
+              >
+                Draw from name
               </button>
             </>
           )}
@@ -110,7 +120,7 @@ export function VersionsPanel({ ed, say }: { ed: Editor; say: (m: string) => voi
             <div className="versions" role="radiogroup" aria-label="Versions">
               <button role="radio" aria-checked={pick === null} className={pick === null ? 'version on' : 'version'} onClick={() => setPick(null)} title="Leave the drawing as it is">
                 <Thumb shapes={base.current?.shapes ?? shapes} size={size} strokeWidth={variant.strokeWidth} label="Current drawing" />
-                <span>{mode === 'refine' ? 'My sketch' : 'Current'}</span>
+                <span>{mode === 'refine' ? 'My sketch' : shapes.length ? 'Current' : 'Empty'}</span>
               </button>
               {made.versions.map((v, n) => {
                 const bad = v.errors.length + v.findings.filter((f) => f.level === 'error').length

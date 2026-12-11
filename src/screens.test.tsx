@@ -34,6 +34,20 @@ describe('screens', () => {
     expect(html).toContain('Pick some names')
   })
 
+  it('adds starter icons to a library, skipping names it has', async () => {
+    const { AddStartersDialog } = await import('./AddStartersDialog')
+    const { writeLibrary } = await import('./libraries')
+    const { newIcon, withShapes } = await import('./core/model')
+    const { makeRect } = await import('./core/geometry')
+    const home = withShapes(newIcon('Home', { sizes: [24] }), 24, [{ ...makeRect({ x: 4, y: 4, w: 16, h: 16 }, 2), fill: false, stroke: true }])
+    writeLibrary(localStorage, { id: 'mine', name: 'Mine', icons: [home] })
+    const html = renderToStaticMarkup(<AddStartersDialog entries={[{ id: 'mine', name: 'Mine', count: 1, updatedAt: '' }]} start="mine" onOpen={() => {}} onClose={() => {}} />)
+    expect(html).toContain('Add starter icons')
+    expect(html).toContain('Show names')
+    expect(html).toMatch(/\d+ of \d+ new/)
+    expect(html).toContain('Pick some names')
+  })
+
   it('shows the style panel with a before and after grid', async () => {
     const { StylePanel } = await import('./StylePanel')
     const { makeRect } = await import('./core/geometry')
@@ -45,6 +59,8 @@ describe('screens', () => {
     expect(html).toContain('Line ends')
     expect(html).toContain('Card')
     expect(html).toContain('Move a setting to see what changes.')
+    expect(html).toContain('Notes for Claude')
+    expect(html).toContain('About this library')
     const from = renderToStaticMarkup(<StylePanel ed={ed as never} start={{ style: { corner: 2 }, fields: ['corner'], from: 'Card' }} onClose={() => {}} />)
     expect(from).toContain('These come from “Card”')
     expect(from).toContain('Apply to library')

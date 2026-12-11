@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_ID } from './libraries'
 import { databaseProblem, databaseReady, listSaved, saveIcons, statusOf, type DbStatus, type SavedIcon } from './database'
 import { isBlank } from './core/export'
-import { downloadIcons } from './download'
+import { downloadIcons, save } from './download'
+import { libraryToFile } from './core/libraryFile'
 import { Glyph } from './ProofStrip'
 import type { Editor } from './store'
 
@@ -11,6 +12,9 @@ const STATUS_LABEL: Record<DbStatus, string> = {
   saved: 'In database',
   changed: 'Changed',
 }
+
+/** A file name from a library name: “My icons” → my-icons. */
+const fileStem = (name?: string) => (name ?? 'icon-library').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'icon-library'
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
@@ -57,6 +61,11 @@ export function ExportDialog({ ed, onClose }: { ed: Editor; onClose: () => void 
     const count = downloadIcons(picked, only, ed.library.style)
     if (count) setNote({ text: `Downloaded ${plural(count, 'file')}.` })
     else setNote({ text: `None of those icons has a ${ed.size} px version.`, error: true })
+  }
+
+  const saveLibraryFile = () => {
+    save(`${fileStem(ed.library.name)}-${new Date().toISOString().slice(0, 10)}.json`, libraryToFile(ed.library), 'application/json')
+    setNote({ text: `Saved the whole library as one file. Load… on the library page reads it back.` })
   }
 
   const addToDatabase = async () => {
@@ -140,6 +149,9 @@ export function ExportDialog({ ed, onClose }: { ed: Editor; onClose: () => void 
             </select>
           </label>
           <span className="ex-gap" />
+          <button title="Every icon, tag colour and style setting in one file, to back up or Load somewhere else" onClick={saveLibraryFile}>
+            Library file
+          </button>
           <button disabled={!picked.length || !databaseReady || busy} onClick={addToDatabase}>
             {busy ? 'Adding…' : 'Add to database'}
           </button>

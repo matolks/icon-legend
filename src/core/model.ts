@@ -60,6 +60,10 @@ export type LibraryStyle = {
   references?: string[]
   /** Once approved, the style changes only through the Style panel, never from Claude or the MCP. */
   locked?: boolean
+  /** The person's own words on the look ("friendly, no text inside icons"), sent with every drawing. */
+  notes?: string
+  /** What the library is for and anything else to keep in mind, sent with every drawing. */
+  about?: string
 }
 export type LineEnd = 'round' | 'square' | 'butt'
 export type LineJoin = 'round' | 'miter' | 'bevel'

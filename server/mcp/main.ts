@@ -1,10 +1,12 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
+import { spawn } from 'node:child_process'
 import process from 'node:process'
 import { deflateSync } from 'node:zlib'
 import { handleLine } from './protocol'
 import { fileStore, folderStore, type Io } from './store'
-import { makeTools } from './tools'
+import { makeTools, type Launch } from './tools'
+import { PORTS } from '../../ports'
 
 /**
  * Icon Legend as an MCP server over stdio, working on library files: the ones Export on the
@@ -39,7 +41,25 @@ const path = resolve(folder ?? arg('library') ?? process.env.ICON_LEGEND_LIBRARY
 if (folder) mkdirSync(path, { recursive: true })
 const store = folder ? folderStore(path, io) : fileStore(path, io)
 
-const tools = makeTools(deflateSync)
+// open_app: npm run dev in the icon-legend folder this server was built in (server/dist/..).
+// Its output is dropped, since stdout here carries protocol messages only.
+const appFolder = resolve(dirname(process.argv[1] ?? '.'), '..', '..')
+let started = false
+const launch: Launch = () => {
+  const url = `http://localhost:${PORTS.app}`
+  if (!existsSync(join(appFolder, 'package.json'))) throw new Error(`Couldn’t find the icon-legend folder at ${appFolder}. Run npm run dev there, then open ${url}.`)
+  const again = started
+  if (!started) {
+    const win = process.platform === 'win32'
+    const child = spawn(win ? 'npm.cmd' : 'npm', ['run', 'dev'], { cwd: appFolder, stdio: 'ignore', detached: true, shell: win })
+    child.on('error', (e) => process.stderr.write(`icon-legend MCP: couldn’t start the app: ${e.message}\n`))
+    child.unref()
+    started = true
+  }
+  return { url, folder: appFolder, again }
+}
+
+const tools = makeTools(deflateSync, launch)
 const decoder = new TextDecoder()
 let buffer = ''
 

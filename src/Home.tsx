@@ -6,8 +6,7 @@ import { GenerateDialog } from './GenerateDialog'
 import { StyleCheck } from './StyleFit'
 import { STARTER_KEY } from './core/starters'
 import { isBlank, svgsFor } from './core/export'
-import { save } from './download'
-import { libraryToFile, parseLibraryFile } from './core/libraryFile'
+import { parseLibraryFile } from './core/libraryFile'
 import { onTagColor, sizesOf, tagColor, TAG_COLORS, type Icon, type LibraryStyle } from './core/model'
 import { LibraryMenu, type LibraryControls } from './LibraryMenu'
 import { Glyph } from './ProofStrip'
@@ -121,21 +120,32 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
   const changed = saved ? all.filter((i) => saved.has(i.id) && statusOf(i, saved.get(i.id), ed.library.style) === 'changed') : []
   // Icons whose last sync failed, with why: shown as a red dot on their tile.
   const [failed, setFailed] = useState<Map<string, string>>(new Map())
-  const saveChanged = async () => {
+  // Icons with something drawn that the database doesn't have yet.
+  const missing = saved ? all.filter((i) => !saved.has(i.id) && !isBlank(i)) : []
+  // A short note after a save, so the click has an answer.
+  const [savedNote, setSavedNote] = useState('')
+  useEffect(() => {
+    if (!savedNote) return
+    const t = setTimeout(() => setSavedNote(''), 2600)
+    return () => clearTimeout(t)
+  }, [savedNote])
+  const store = async (list: Icon[]) => {
     setSaving(true)
     try {
-      await saveIcons(changed, ed.library)
+      await saveIcons(list, ed.library)
       setFileNote('')
       setFailed(new Map())
+      setSavedNote(`Saved ${list.length} to database`)
       setReread((n) => n + 1)
     } catch (e) {
       const why = (e as Error).message
       setFileNote(`Couldn’t save: ${why}`)
-      setFailed(new Map(changed.map((i) => [i.id, why])))
+      setFailed(new Map(list.map((i) => [i.id, why])))
     } finally {
       setSaving(false)
     }
   }
+  const saveChanged = () => store(changed)
   const bytes = useMemo(() => new Map(all.map((i) => [i.id, fileBytes(i, ed.library.style)])), [all, ed.library.style])
   const libraryBytes = useMemo(() => [...bytes.values()].reduce((a, b) => a + b, 0), [bytes])
   /** Each tag with how many icons have it and how big they are together. */
@@ -190,7 +200,6 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
   // how it follows the app to a new port or another machine.
   const fileRef = useRef<HTMLInputElement>(null)
   const [fileNote, setFileNote] = useState('')
-  const exportLibrary = () => save(`icon-library-${new Date().toISOString().slice(0, 10)}.json`, libraryToFile(ed.library), 'application/json')
   const importFile = async (f: File | undefined) => {
     if (!f) return
     try {
@@ -244,22 +253,33 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
         </div>
         <div className="home-file">
           {fileNote && <span className="home-file-note" role="status">{fileNote}</span>}
-          {changed.length > 0 && (
+          {changed.length > 0 ? (
             <span className="db-quiet changed" role="status">
               {changed.length} not synced
               <button className="db-ghost" disabled={saving} title={`Save the ${changed.length} icons changed since they were stored, tags included`} onClick={saveChanged}>
                 {saving ? 'Syncing…' : 'Sync'}
               </button>
             </span>
+          ) : missing.length > 0 ? (
+            <span className="db-quiet" role="status">
+              {missing.length} not in database
+              <button className="db-ghost" disabled={saving} title={`Add the ${missing.length} icons the database doesn’t have yet`} onClick={() => store(missing)}>
+                {saving ? 'Adding…' : 'Add'}
+              </button>
+            </span>
+          ) : (
+            saved &&
+            all.length > 0 && (
+              <span className={savedNote ? 'db-quiet saved just' : 'db-quiet saved'} role="status" title="Every icon here matches the database">
+                {savedNote || 'All in database'}
+              </span>
+            )
           )}
           <button title="Claude draws a set of icons from a list of names, in this library's style. You pick which to keep." onClick={() => setGenerating(true)}>
             Make from names…
           </button>
           <button title="Find icons that don't match the library's style, fix them, and pick the reference icons Claude matches" onClick={() => setChecking(true)}>
             Style check…
-          </button>
-          <button title="Download every icon and tag colour as one file, to back up or load somewhere else" onClick={exportLibrary}>
-            Save library file
           </button>
           <button title="Load icons from a library file. Same icons are updated, new ones are added." onClick={() => fileRef.current?.click()}>
             Load…
