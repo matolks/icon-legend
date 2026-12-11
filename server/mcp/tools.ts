@@ -38,7 +38,7 @@ function base64(bytes: Uint8Array): string {
 const section = (title: string) => SYSTEM.split('\n# ').find((s) => s.startsWith(title))?.slice(title.length).trim() ?? ''
 export const INSTRUCTIONS = `Icon Legend keeps libraries of small UI icons as editable vector shapes in JSON files. There can be several libraries, each with its own icons, style and themes: list_libraries shows them, and every other tool takes an optional library (id or name). Read icons with list_icons and get_icon, look at an icon with view_icon, and change it with edit_icon, which takes the same JSON edit ops as the app. Never write SVG by hand; export_svgs produces it.
 
-The library also has an icon style (its drawing sizes and strokes, set_style; its corner radius, line ends, outline or filled, clear space and detail, set_look) and themes for the preview (colours, radius, font and icon size per role; get_theme, set_theme, render_theme). To match a project's own UI, follow the setup_theme prompt: read the project, fill theme_template, show the user, and once they agree save it with import_theme. A locked style can only be changed in the app. When you draw, match the reference icons that list_icons names, and fix what check_icon reports under Style fit. Follow the person's notes on the library (About this library, Style notes) that come with the style; only they change them, in the app.
+The library also has an icon style (its drawing sizes and strokes, set_style; its corner radius, line ends, outline or filled, clear space and detail, set_look) and themes for the preview (colours, radius, font and icon size per role; get_theme, set_theme, render_theme). To match a project's own UI, follow the setup_theme prompt: read the project, fill theme_template, show the user, and once they agree save it with import_theme. A locked style can only be changed in the app. Once the person is set up, open_app starts the app and gives its address. When you draw, match the reference icons that list_icons names, and fix what check_icon reports under Style fit. Follow the person's notes on the library (About this library, Style notes) that come with the style; only they change them, in the app.
 
 Canvas:
 ${section('Canvas')}`
@@ -115,8 +115,25 @@ const LIB = { type: 'string', description: 'Which library: its id or name, from 
 
 const opsSchema = { type: 'array', description: `Edit ops, applied in order. Ops: ${OP_NAMES.join(', ')}. See the ops guide in list_recipes.`, items: { type: 'object' } }
 
-export function makeTools(deflate: Deflate): Tool[] {
+/** Starts the app in the background and says where it is. Only the stdio server can do this. */
+export type Launch = () => { url: string; folder: string; again: boolean }
+
+export function makeTools(deflate: Deflate, launch?: Launch): Tool[] {
   return [
+    {
+      name: 'open_app',
+      description:
+        "Start the Icon Legend app (npm run dev: the editor plus its Claude helper) in the background and get the address to open, http://localhost:5391. Use it once setup is done, or when the person wants to see or edit icons by hand. If the app is already running, nothing new starts and the address is the same. The app keeps its libraries in the browser, so changes made here show after Import… on its Libraries screen, from the library file this server uses.",
+      inputSchema: { type: 'object', properties: {} },
+      run: (_a, store) => {
+        if (!launch) return oops('This server can’t start the app. Run npm run dev in the icon-legend folder, then open http://localhost:5391.')
+        const { url, folder, again } = launch()
+        const where = store.where?.()
+        return text(
+          `${again ? 'Already started from here' : `Starting the app from ${folder}`}. Open ${url} in a few seconds; if it was already running, it's there now.${where ? ` To see this server's icons there, use Import… on the Libraries screen and pick ${where}.` : ''}`,
+        )
+      },
+    },
     {
       name: 'list_libraries',
       description: 'List the libraries: id, name, icon count, drawing sizes and saved themes. Each library has its own style and themes, so pick one before changing a theme. Pass its id or name as library to the other tools.',

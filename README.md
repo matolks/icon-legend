@@ -64,11 +64,12 @@ Then open **http://localhost:5391** in your browser. You'll land on the Librarie
 
 A library is a set of icons that belong together, like everything for one app. The first screen lists them.
 
-- **New library** starts an empty one, or from starter sets: lists of names like Essentials (about 60 everyday icons), Media or Files. Untick what you don't need, add your own, and Claude draws them in the new library's style. "My icons" is always there and can't be deleted.
+- **New library** starts an empty one, or from starter sets: lists of names like Essentials (about 60 everyday icons), Media or Files. **Show names** opens a set so you can see what's in it; untick what you don't need, add your own, and Claude draws them in the new library's style. "My icons" is always there and can't be deleted.
+- **Starter icons…** does the same for a library you already have, skipping names it has.
 - **Import…** adds libraries from a file. If one is already here, you choose to keep both or replace it.
 - **Export…** downloads one, several or all libraries, either as a **library file** (everything, to load back later or on another computer) or as **SVGs** in a ZIP, a folder per library.
 - Inside a library, the menu next to its name renames, duplicates or deletes it, and sets the sizes new icons start with.
-- **Style…** in that menu sets the library's look: stroke at each size, corner radius, line ends and joins, outline or filled, clear space at the edge, and how much detail Claude draws. A grid shows a dozen icons before and after. **Apply to library** brings every icon in line as one undo step and lists any worth a look; **New icons only** leaves them as they are. After **Refine my sketch**, you can take the refined icon's look for the whole library the same way.
+- **Style…** in that menu sets the library's look: stroke at each size, corner radius, line ends and joins, outline or filled, clear space at the edge, and how much detail Claude draws. **Notes for Claude** holds what the library is for and your own words on the look ("friendly, no text inside icons"); Claude gets them with every drawing, here and over MCP. A grid shows a dozen icons before and after. **Apply to library** brings every icon in line as one undo step and lists any worth a look; **New icons only** leaves them as they are. After **Refine my sketch**, you can take the refined icon's look for the whole library the same way.
 - **Lock style** in the Style panel keeps the look as it is once you're happy with it. While it's locked, changes go only through the Style panel, with its before and after preview, and agents can't change it over MCP.
 - **Style check…** next to **Make from names…** lists the icons that don't fit the library: a different stroke, too close to the edge, other corners, filled in an outline set, off the keyline, or much heavier or lighter than the typical icon. **Fix** corrects what can be fixed automatically; keyline and weight need a redraw. The same check shows for the open icon in the panel on the right, with **Fix to style**.
 - **Reference icons**: mark up to four icons that show the style best, from the Style check or with **★ Reference** on an icon. Claude sees them with every new drawing, refine and redraw, so new icons match them.
@@ -147,7 +148,7 @@ Your icons live in your browser. Connect a free [Supabase](https://supabase.com)
 4. Press **Copy** on the setup SQL, open the **SQL editor** link, paste it and press Run. The same file is `supabase/schema.sql`, and it's safe to run more than once.
 5. Press **Check setup**. It tells you if anything is missing and what to rerun.
 
-Once connected, each icon can be stored from Export, and libraries in the database show up on the Libraries screen to open. You can also put `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in a `.env` file instead of using Settings.
+Once connected, each icon can be stored from Export (the library page says how many aren't in the database yet, with **Add**), and libraries in the database show up on the Libraries screen to open. You can also put `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in a `.env` file instead of using Settings.
 
 </details>
 
@@ -156,7 +157,7 @@ Once connected, each icon can be stored from Export, and libraries in the databa
 
 <br>
 
-Some buttons ask Claude to help: change the selected shapes ("make it rounder"), turn a rough sketch into clean versions (**Refine my sketch**), draw three new versions of an icon, make a set of icons from a list of names, or suggest tags. They go through a small helper that `npm run dev` starts for you. It uses the first of these it finds on your computer:
+Some buttons ask Claude to help: change the selected shapes ("make it rounder"), turn a rough sketch into clean versions (**Refine my sketch**), draw an icon from its name (**Draw from name**) or three new versions of it, make a set of icons from a list of names, or suggest tags. They go through a small helper that `npm run dev` starts for you. It uses the first of these it finds on your computer:
 
 | Option | What you need | Cost |
 | --- | --- | --- |
@@ -197,7 +198,9 @@ mkdir -p .claude/skills && cp -r /path/to/icon-legend/skills/icon-theme-setup .c
 
 For Codex, add a line to your `AGENTS.md`: "To set up icons, follow /path/to/icon-legend/skills/icon-theme-setup/SKILL.md".
 
-Tools it offers: `list_libraries`, `create_library`, `copy_theme`, `list_icons`, `get_icon`, `view_icon`, `create_icon`, `edit_icon`, `set_icon_info`, `check_icon`, `export_svgs`, `list_recipes`, `get_theme`, `set_theme`, `theme_template`, `import_theme`, `set_style`, `set_look` and `render_theme`.
+When you're set up, ask the agent to "open Icon Legend": `open_app` starts `npm run dev` in the background and gives you the address.
+
+Tools it offers: `open_app`, `list_libraries`, `create_library`, `copy_theme`, `list_icons`, `get_icon`, `view_icon`, `create_icon`, `edit_icon`, `set_icon_info`, `check_icon`, `export_svgs`, `list_recipes`, `get_theme`, `set_theme`, `theme_template`, `import_theme`, `set_style`, `set_look` and `render_theme`.
 
 </details>
 

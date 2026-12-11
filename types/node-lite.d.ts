@@ -63,10 +63,11 @@ declare module 'node:child_process' {
     stdout: Stream
     stderr: Stream
     kill(signal?: string): boolean
+    unref(): void
     on(ev: 'error', fn: (e: Error & { code?: string }) => void): void
     on(ev: 'close', fn: (code: number | null) => void): void
   }
-  export function spawn(cmd: string, args: string[], opts?: { cwd?: string; env?: Record<string, string | undefined>; stdio?: string[] | string; shell?: boolean }): ChildProcess
+  export function spawn(cmd: string, args: string[], opts?: { cwd?: string; env?: Record<string, string | undefined>; stdio?: string[] | string; shell?: boolean; detached?: boolean }): ChildProcess
 }
 
 declare module 'node:fs/promises' {

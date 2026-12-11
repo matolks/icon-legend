@@ -96,6 +96,22 @@ describe('MCP themes and style', () => {
     expect(rpc(store, 'prompts/get', { name: 'x' }).error?.code).toBe(-32602)
   })
 
+  it('starts the app once and says where it is', () => {
+    let runs = 0
+    const launching = makeTools(deflateSync, () => ({ url: 'http://localhost:5391', folder: '/x/icon-legend', again: runs++ > 0 }))
+    const store = { ...memory(), where: () => '/x/my-icons.json' }
+    const open = () => (handleLine(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'open_app', arguments: {} } }), launching, store, 't')!.result as { content: { text: string }[] }).content[0].text
+    const first = open()
+    expect(first).toContain('Starting the app from /x/icon-legend')
+    expect(first).toContain('http://localhost:5391')
+    expect(first).toContain('/x/my-icons.json')
+    expect(open()).toContain('Already started')
+    // A server that can't start processes says how to do it by hand.
+    const none = call(memory(), 'open_app', {})
+    expect(none.isError).toBe(true)
+    expect(textOf(none)).toContain('npm run dev')
+  })
+
   it("shows the person's notes on the library with its style", () => {
     const store = memory({ icons: [], style: { about: 'Icons for a bank', notes: 'No text inside icons' } })
     const t = textOf(call(store, 'get_theme', {}))
