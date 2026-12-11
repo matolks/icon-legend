@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { askEdit, AgentError, health, usageText, type Draft } from './agentClient'
 import type { Selection } from './Canvas'
 import type { Shape } from './core/model'
+import { notesHint } from './core/look'
 import { Panel } from './Panel'
 import type { Editor } from './store'
 import { Thumb } from './Thumb'
@@ -44,9 +45,10 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
     setError('')
     setDraft(null)
     base.current = { shapes, iconId: icon.id, size }
+    const notes = notesHint(ed.library.style)
     abort.current = new AbortController()
     try {
-      const d = await askEdit({ shapes, size, strokeWidth: variant.strokeWidth, selection: sel.shapes, prompt: text }, abort.current.signal)
+      const d = await askEdit({ shapes, size, strokeWidth: variant.strokeWidth, selection: sel.shapes, prompt: notes ? `${text}\n\n(${notes})` : text }, abort.current.signal)
       setDraft(d)
       setSetup(null)
     } catch (e) {

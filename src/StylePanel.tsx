@@ -25,6 +25,17 @@ function Seg<T extends string>({ label, value, choices, onPick }: { label: strin
  * outline or filled, clear space at the edge and how much detail Claude aims for. A grid of
  * icons shows each change before and after, and applying it is one undo step.
  */
+/** A note that saves when you leave it. */
+function NoteField({ label, placeholder, value, onSave }: { label: string; placeholder: string; value?: string; onSave: (text: string) => void }) {
+  const [text, setText] = useState(value ?? '')
+  return (
+    <label className="gen-field">
+      <span>{label}</span>
+      <textarea rows={2} value={text} placeholder={placeholder} onChange={(e) => setText(e.target.value)} onBlur={() => text.trim() !== (value ?? '') && onSave(text)} />
+    </label>
+  )
+}
+
 export function StylePanel({ ed, start, onClose }: { ed: Editor; start?: { style: LibraryStyle; fields: LookField[]; from?: string }; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const lib = ed.library
@@ -103,6 +114,12 @@ export function StylePanel({ ed, start, onClose }: { ed: Editor; start?: { style
                 <input type="checkbox" checked={!!lib.style?.locked} onChange={(e) => ed.setLocked(e.target.checked)} />
                 <span>Lock this style. Once locked, only this panel changes it, with a preview; Claude’s MCP tools and Sizes and strokes can’t.</span>
               </label>
+              <fieldset className="style-notes">
+                <legend>Notes for Claude</legend>
+                <NoteField label="About this library" placeholder="Icons for a banking app's tab bar and settings." value={lib.style?.about} onSave={(t) => ed.setNotes('about', t)} />
+                <NoteField label="Style notes" placeholder="Friendly and rounded. No text inside icons. Keep arrows short." value={lib.style?.notes} onSave={(t) => ed.setNotes('notes', t)} />
+                <p className="style-note">Sent with every drawing, here and through the MCP. Saved when you click away.</p>
+              </fieldset>
               {start?.from && <p className="hint">These come from “{start.from}”. Change any of them, or close to keep the library as it is.</p>}
               <fieldset>
                 <legend>Stroke</legend>

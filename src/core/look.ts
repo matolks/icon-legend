@@ -212,7 +212,18 @@ export function lookOfLibrary(lib: Library): { corner?: number; padding?: number
 }
 
 /** A line for Claude about the look to draw in, at this size. Empty when nothing is set. */
-export function lookHint(style: LibraryStyle | undefined, size: number): string {
+/** The person's notes on the library, as a line for Claude. */
+export function notesHint(style: LibraryStyle | undefined): string {
+  const about = style?.about?.trim()
+  const notes = style?.notes?.trim()
+  return [about && `About this library: ${about}`, notes && `Style notes from the person: ${notes}`]
+    .filter(Boolean)
+    .map((t) => (/[.!?]$/.test(t as string) ? t : `${t}.`))
+    .join(' ')
+}
+
+/** The library's look as words for Claude, notes included unless asked not to. */
+export function lookHint(style: LibraryStyle | undefined, size: number, withNotes = true): string {
   if (!style) return ''
   const out: string[] = []
   if (style.corner !== undefined) out.push(style.corner > 0 ? `Round corners to about ${atSize(style.corner, size)} px.` : 'Keep corners sharp.')
@@ -225,5 +236,6 @@ export function lookHint(style: LibraryStyle | undefined, size: number): string 
   if (style.padding !== undefined) out.push(`Leave ${atSize(style.padding, size)} px clear at each edge.`)
   if (style.detail === 'low') out.push('Keep it simple: as few shapes as read clearly.')
   if (style.detail === 'high') out.push('More detail is fine where it helps.')
+  if (withNotes && notesHint(style)) out.push(notesHint(style))
   return out.join(' ')
 }

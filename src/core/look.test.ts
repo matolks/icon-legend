@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { makeEllipse, makeRect } from './geometry'
-import { lineEnds, lookHint, lookOfIcon, lookOfLibrary, mergeLook, restyleIcon, restyleLibrary } from './look'
+import { lineEnds, lookHint, notesHint, lookOfIcon, lookOfLibrary, mergeLook, restyleIcon, restyleLibrary } from './look'
 import { newIcon, withShapes, type Icon, type Shape } from './model'
 import { svgFor } from './export'
 
@@ -82,6 +82,14 @@ describe('library look', () => {
     expect(t).toContain('square')
     expect(t).toContain('outlines')
     expect(t).toContain('as few shapes')
+  })
+
+  it("sends the person's notes with the look, unless asked not to", () => {
+    const style = { corner: 2, about: 'Tab bar icons for a bank', notes: 'Friendly. No text inside icons.' }
+    expect(notesHint(style)).toBe('About this library: Tab bar icons for a bank. Style notes from the person: Friendly. No text inside icons.')
+    expect(lookHint(style, 24)).toContain('No text inside icons.')
+    expect(lookHint(style, 24, false)).not.toContain('No text')
+    expect(notesHint({ notes: '  ' })).toBe('')
   })
 
   it('drops a field set back to its default', () => {

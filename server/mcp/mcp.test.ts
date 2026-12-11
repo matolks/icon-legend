@@ -96,6 +96,13 @@ describe('MCP themes and style', () => {
     expect(rpc(store, 'prompts/get', { name: 'x' }).error?.code).toBe(-32602)
   })
 
+  it("shows the person's notes on the library with its style", () => {
+    const store = memory({ icons: [], style: { about: 'Icons for a bank', notes: 'No text inside icons' } })
+    const t = textOf(call(store, 'get_theme', {}))
+    expect(t).toContain('About this library: Icons for a bank.')
+    expect(t).toContain('Style notes from the person: No text inside icons.')
+  })
+
   it('adds, changes and lists themes, keeping the style', () => {
     const store = memory({ icons: [], style: { sizes: [16, 24] } })
     expect(textOf(call(store, 'get_theme', {}))).toMatch(/unsaved starter/)

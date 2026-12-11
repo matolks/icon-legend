@@ -2,7 +2,7 @@ import { checkShapes } from '../../src/core/checks'
 import { svgFor, slug } from '../../src/core/export'
 import { newIcon, uid, shapesFor, sizesOf, styleSizes, styleStroke, withShapes, withStyleSizes, type Icon, type Library, type LibraryStyle } from '../../src/core/model'
 import { styleFit } from '../../src/core/fit'
-import { lookHint, mergeLook, restyleLibrary, type LookField } from '../../src/core/look'
+import { lookHint, mergeLook, notesHint, restyleLibrary, type LookField } from '../../src/core/look'
 import { referencesOf } from '../../src/core/siblings'
 import { applyOps, describeShapes, OP_NAMES, type Op } from '../../src/core/ops'
 import { rasterize, toPng } from '../../src/core/render'
@@ -38,7 +38,7 @@ function base64(bytes: Uint8Array): string {
 const section = (title: string) => SYSTEM.split('\n# ').find((s) => s.startsWith(title))?.slice(title.length).trim() ?? ''
 export const INSTRUCTIONS = `Icon Legend keeps libraries of small UI icons as editable vector shapes in JSON files. There can be several libraries, each with its own icons, style and themes: list_libraries shows them, and every other tool takes an optional library (id or name). Read icons with list_icons and get_icon, look at an icon with view_icon, and change it with edit_icon, which takes the same JSON edit ops as the app. Never write SVG by hand; export_svgs produces it.
 
-The library also has an icon style (its drawing sizes and strokes, set_style; its corner radius, line ends, outline or filled, clear space and detail, set_look) and themes for the preview (colours, radius, font and icon size per role; get_theme, set_theme, render_theme). To match a project's own UI, follow the setup_theme prompt: read the project, fill theme_template, show the user, and once they agree save it with import_theme. A locked style can only be changed in the app. When you draw, match the reference icons that list_icons names, and fix what check_icon reports under Style fit.
+The library also has an icon style (its drawing sizes and strokes, set_style; its corner radius, line ends, outline or filled, clear space and detail, set_look) and themes for the preview (colours, radius, font and icon size per role; get_theme, set_theme, render_theme). To match a project's own UI, follow the setup_theme prompt: read the project, fill theme_template, show the user, and once they agree save it with import_theme. A locked style can only be changed in the app. When you draw, match the reference icons that list_icons names, and fix what check_icon reports under Style fit. Follow the person's notes on the library (About this library, Style notes) that come with the style; only they change them, in the app.
 
 Canvas:
 ${section('Canvas')}`
@@ -80,8 +80,9 @@ function findTheme(lib: Library, key: unknown): Theme {
 }
 
 function styleText(style?: LibraryStyle): string {
-  const look = lookHint(style, 24)
-  return `Drawing sizes and strokes: ${styleSizes(style).map((s) => `${s} px stroke ${styleStroke(style, s)}`).join(', ')}.${look ? ` Look, at 24 px: ${look}` : ''}${style?.locked ? ' The style is locked: only the person can change it, in the app.' : ''}`
+  const look = lookHint(style, 24, false)
+  const notes = notesHint(style)
+  return `Drawing sizes and strokes: ${styleSizes(style).map((s) => `${s} px stroke ${styleStroke(style, s)}`).join(', ')}.${look ? ` Look, at 24 px: ${look}` : ''}${notes ? ` ${notes}` : ''}${style?.locked ? ' The style is locked: only the person can change it, in the app.' : ''}`
 }
 
 /** How an icon fits the library's style, and the icons to match. */
