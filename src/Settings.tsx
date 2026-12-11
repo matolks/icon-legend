@@ -4,7 +4,8 @@ import { health, type Health } from './agentClient'
 import { databaseProblem, databaseReady, databaseSource, listLibraries, loadLibrary, sqlEditorUrl, testConnection, type RemoteLibrary, type SetupReport } from './database'
 import { clearDbSettings, writeDbSettings } from './dbSettings'
 import { FIRST_RUN_EVENT, readFirstRun, writeFirstRun } from './firstRun'
-import { addLibrary, readIndex } from './libraries'
+import { syncState } from './libraries'
+import type { Library } from './core/model'
 
 /** Set before a reload so Settings opens again once the app is back. */
 export const BACK_TO_SETTINGS = 'icon-legend.back-to-settings'
@@ -74,7 +75,7 @@ export function Command({ label, text, onCopy }: { label?: string; text: string;
  */
 export type SettingsSection = 'database' | 'agents'
 
-export function SettingsDialog({ onOpen, onClose, section }: { onOpen: (id: string) => void; onClose: () => void; section?: SettingsSection }) {
+export function SettingsDialog({ onOpen, onClose, section }: { onOpen: (id: string, pull?: Library) => void; onClose: () => void; section?: SettingsSection }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [guide, setGuide] = useState(() => (typeof localStorage === 'undefined' ? false : readFirstRun(localStorage).hidden))
   useEffect(() => {
@@ -86,9 +87,9 @@ export function SettingsDialog({ onOpen, onClose, section }: { onOpen: (id: stri
     window.dispatchEvent(new Event(FIRST_RUN_EVENT))
     setGuide(false)
   }
-  const open = (id: string) => {
+  const open = (id: string, pull?: Library) => {
     dialog.current?.close()
-    onOpen(id)
+    onOpen(id, pull)
   }
   return (
     <dialog ref={dialog} className="export-dialog settings-dialog" aria-labelledby="set-title" onClose={onClose}>
@@ -161,7 +162,24 @@ function SchemaStep({ projectUrl }: { projectUrl: string }) {
   )
 }
 
-function DatabaseSection({ onOpen }: { onOpen: (id: string) => void }) {
+/** Open when this browser has every icon, otherwise offer to bring the rest in first. */
+export function SyncButton({ remote, onOpen, onPull }: { remote: RemoteLibrary; onOpen: (id: string) => void; onPull: (r: RemoteLibrary) => void }) {
+  const state = syncState(localStorage, remote)
+  if (state.kind === 'open') return <button onClick={() => onOpen(remote.id)}>Open</button>
+  if (state.kind === 'import')
+    return (
+      <button disabled={!remote.count} title={remote.count ? 'Keep a copy in this browser and open it' : 'Nothing to import yet'} onClick={() => onPull(remote)}>
+        Import
+      </button>
+    )
+  return (
+    <button className="primary" title={`This browser is missing ${state.missing} of its icons. They’re added; icons already here stay as they are.`} onClick={() => onPull(remote)}>
+      Get {state.missing} from database
+    </button>
+  )
+}
+
+function DatabaseSection({ onOpen }: { onOpen: (id: string, pull?: Library) => void }) {
   const [adding, setAdding] = useState(false)
   const [url, setUrl] = useState('')
   const [key, setKey] = useState('')
@@ -170,7 +188,6 @@ function DatabaseSection({ onOpen }: { onOpen: (id: string) => void }) {
   const [busy, setBusy] = useState(false)
   const [remote, setRemote] = useState<RemoteLibrary[] | null>(null)
   const [listNote, setListNote] = useState('')
-  const local = new Set(readIndex(localStorage).libs.map((l) => l.id))
 
   useEffect(() => {
     if (!databaseReady) return
@@ -211,10 +228,11 @@ function DatabaseSection({ onOpen }: { onOpen: (id: string) => void }) {
     clearDbSettings(localStorage)
     reconnect()
   }
-  const importLib = async (r: RemoteLibrary) => {
-    setListNote(`Importing “${r.name}”…`)
+  /** Bring the database's copy into this browser (adding only what's missing here), then open it. */
+  const pull = async (r: RemoteLibrary) => {
+    setListNote(`Loading “${r.name}” from the database…`)
     try {
-      onOpen(addLibrary(localStorage, await loadLibrary(r.id)))
+      onOpen(r.id, await loadLibrary(r.id))
     } catch (e) {
       setListNote((e as Error).message)
     }
@@ -320,13 +338,7 @@ function DatabaseSection({ onOpen }: { onOpen: (id: string) => void }) {
                   <small>
                     {r.count} {r.count === 1 ? 'icon' : 'icons'}
                   </small>
-                  {local.has(r.id) ? (
-                    <button onClick={() => onOpen(r.id)}>Open</button>
-                  ) : (
-                    <button disabled={!r.count} title={r.count ? 'Keep a copy in this browser and open it' : 'Nothing to import yet'} onClick={() => importLib(r)}>
-                      Import
-                    </button>
-                  )}
+                  <SyncButton remote={r} onOpen={onOpen} onPull={pull} />
                 </li>
               ))}
             </ul>

@@ -1165,3 +1165,8 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .libs-sub { margin-bottom: 18px; }
 .confirm-dialog { width: min(480px, 92vw); }
 .confirm-dialog p { margin: 0 0 12px; line-height: 1.5; }
+
+/* A library here that's missing icons the database has. */
+.lib-cell { position: relative; }
+.lib-pull { position: absolute; right: 12px; bottom: 12px; padding: 4px 10px; font-size: 12px; border-radius: 999px; background: var(--ink); border-color: var(--ink); color: var(--sheet); }
+.lib-pull:hover:not(:disabled) { filter: brightness(1.15); background: var(--ink); border-color: var(--ink); }

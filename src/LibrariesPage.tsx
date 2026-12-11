@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { isBlank } from './core/export'
 import { databaseProblem, databaseReady, listLibraries, loadLibrary, type RemoteLibrary } from './database'
 import { FirstRun } from './FirstRun'
-import { addLibrary, createLibrary, DEFAULT_ID, findClashes, importLibraries, readIndex, readLibrary } from './libraries'
+import { createLibrary, DEFAULT_ID, findClashes, importLibraries, readIndex, readLibrary, syncState } from './libraries'
 import { parseLibrariesFile } from './core/libraryFile'
 import { ExportLibraries, ImportClash } from './LibraryTransfer'
 import type { Library } from './core/model'
@@ -13,7 +13,7 @@ import type { SettingsSection } from './Settings'
  * The first screen: every library in this browser, plus any in the database that aren't here
  * yet. Opening a database one keeps a copy in this browser first.
  */
-export function Libraries({ onOpen, onSettings }: { onOpen: (id: string) => void; onSettings: (section?: SettingsSection) => void }) {
+export function Libraries({ onOpen, onSettings }: { onOpen: (id: string, pull?: Library) => void; onSettings: (section?: SettingsSection) => void }) {
   // Bumped after an import, so the grid reads the browser's libraries again.
   const [version, setVersion] = useState(0)
   const local = useMemo(() => {
@@ -36,7 +36,7 @@ export function Libraries({ onOpen, onSettings }: { onOpen: (id: string) => void
   const fetchLibrary = async (r: RemoteLibrary) => {
     setNote(`Loading “${r.name}”…`)
     try {
-      onOpen(addLibrary(localStorage, await loadLibrary(r.id)))
+      onOpen(r.id, await loadLibrary(r.id))
     } catch (e) {
       setNote((e as Error).message)
     }
@@ -125,8 +125,9 @@ export function Libraries({ onOpen, onSettings }: { onOpen: (id: string) => void
         </li>
         {local.map(({ entry, art }) => {
           const inDb = stored.get(entry.id)
+          const sync = inDb ? syncState(localStorage, inDb) : null
           return (
-            <li key={entry.id}>
+            <li key={entry.id} className="lib-cell">
               <button className="home-card" onClick={() => onOpen(entry.id)}>
                 <span className="home-art lib-art">
                   {art.length ? art.map((i) => <Glyph key={i.id} icon={i} size={i.source} display={24} />) : <span className="home-blank">Empty</span>}
@@ -137,9 +138,14 @@ export function Libraries({ onOpen, onSettings }: { onOpen: (id: string) => void
                     {entry.count} {entry.count === 1 ? 'icon' : 'icons'}
                   </span>
                   {entry.id === DEFAULT_ID && <span className="lib-badge">default</span>}
-                  {inDb && <span className="db-tag saved" title="This library is saved in the database too">● {inDb.count} in database</span>}
+                  {inDb && sync?.kind !== 'pull' && <span className="db-tag saved" title="This library is saved in the database too">● {inDb.count} in database</span>}
                 </span>
               </button>
+              {inDb && sync?.kind === 'pull' && (
+                <button className="lib-pull" title={`This browser is missing ${sync.missing} of the database’s icons. They’re added; icons already here stay as they are.`} onClick={() => fetchLibrary(inDb)}>
+                  Get {sync.missing} from database
+                </button>
+              )}
             </li>
           )
         })}

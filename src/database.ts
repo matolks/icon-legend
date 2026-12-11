@@ -153,19 +153,20 @@ export async function loadSaved(id: string): Promise<Icon | null> {
   return ((data as { data: Icon } | null)?.data as Icon) ?? null
 }
 
-export type RemoteLibrary = { id: string; name: string; count: number }
+/** A library in the database, with the ids of its icons so a copy here can tell what it's missing. */
+export type RemoteLibrary = { id: string; name: string; count: number; ids: string[] }
 
 /** The libraries in the database, with how many icons each holds. Empty before schema.sql. */
 export async function listLibraries(): Promise<RemoteLibrary[]> {
   if (!client || !(await hasLibraries())) return []
   const [{ data: libs, error }, { data: rows, error: rowError }] = await Promise.all([
     client.from('libraries').select('id, name').order('name'),
-    client.from('icons').select('library_id'),
+    client.from('icons').select('id, library_id'),
   ])
   if (error || rowError) throw new Error((error ?? rowError)!.message)
-  const counts = new Map<string, number>()
-  for (const r of rows ?? []) counts.set(r.library_id, (counts.get(r.library_id) ?? 0) + 1)
-  return (libs ?? []).map((l) => ({ id: l.id, name: l.name, count: counts.get(l.id) ?? 0 }))
+  const ids = new Map<string, string[]>()
+  for (const r of rows ?? []) ids.set(r.library_id, [...(ids.get(r.library_id) ?? []), r.id])
+  return (libs ?? []).map((l) => ({ id: l.id, name: l.name, count: ids.get(l.id)?.length ?? 0, ids: ids.get(l.id) ?? [] }))
 }
 
 /** A library from the database, whole, to keep a working copy of in this browser. */

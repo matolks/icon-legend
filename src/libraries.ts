@@ -1,3 +1,4 @@
+import { isBlank } from './core/export'
 import { newIcon, uid, type Library } from './core/model'
 
 /**
@@ -160,4 +161,45 @@ export function importLibraries(kv: KV, incoming: Library[], onClash: 'keep' | '
     ids.push(out.id!)
   }
   return ids
+}
+
+/**
+ * How a library in the database stands against this browser: not here yet, here but missing
+ * some of its icons (often an empty copy), or here with all of them.
+ */
+export type SyncState = { kind: 'import' } | { kind: 'pull'; missing: number } | { kind: 'open' }
+
+export function syncState(kv: KV, remote: { id: string; ids: string[] }): SyncState {
+  if (!readIndex(kv).libs.some((l) => l.id === remote.id)) return { kind: 'import' }
+  const here = new Set(readLibrary(kv, remote.id).icons.filter((i) => !isBlank(i)).map((i) => i.id))
+  const missing = remote.ids.filter((id) => !here.has(id)).length
+  return missing ? { kind: 'pull', missing } : { kind: 'open' }
+}
+
+/**
+ * Bring a database library into this browser without losing anything here. A copy with no
+ * drawn icons takes the database's whole; otherwise only icons missing here are added, and
+ * icons already here, the name, style and tag colours stay as they are. Returns how many
+ * icons were added.
+ */
+export function pullLibrary(kv: KV, remote: Library): number {
+  const id = remote.id!
+  const known = readIndex(kv).libs.some((l) => l.id === id)
+  const local = known ? readLibrary(kv, id) : null
+  const drawn = local ? local.icons.filter((i) => !isBlank(i)) : []
+  if (!local || !drawn.length) {
+    writeLibrary(kv, { ...remote, id, name: local?.name && local.name !== 'Untitled library' ? local.name : remote.name })
+    return remote.icons.length
+  }
+  const have = new Set(drawn.map((i) => i.id))
+  const missing = remote.icons.filter((i) => !have.has(i.id))
+  if (!missing.length) return 0
+  const tagColors = { ...remote.tagColors, ...local.tagColors }
+  writeLibrary(kv, {
+    ...local,
+    icons: [...drawn, ...missing],
+    style: local.style ?? remote.style,
+    ...(Object.keys(tagColors).length ? { tagColors } : {}),
+  })
+  return missing.length
 }
