@@ -25,6 +25,15 @@ describe('screens', () => {
     expect(html).toContain('claude mcp add icon-legend')
   })
 
+  it('offers starter sets when making a library', async () => {
+    const { NewLibraryDialog } = await import('./NewLibraryDialog')
+    const html = renderToStaticMarkup(<NewLibraryDialog defaultName="Library 2" onOpen={() => {}} onClose={() => {}} />)
+    expect(html).toContain('Library 2')
+    expect(html).toContain('Essentials')
+    expect(html).toContain('Create empty')
+    expect(html).toContain('Pick some names')
+  })
+
   it('hides getting started once dismissed', async () => {
     const { writeFirstRun } = await import('./firstRun')
     writeFirstRun(localStorage, { hidden: true })

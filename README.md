@@ -64,7 +64,7 @@ Then open **http://localhost:5391** in your browser. You'll land on the Librarie
 
 A library is a set of icons that belong together, like everything for one app. The first screen lists them.
 
-- **New library** starts an empty one. "My icons" is always there and can't be deleted.
+- **New library** starts an empty one, or from starter sets: lists of names like Essentials (about 60 everyday icons), Media or Files. Untick what you don't need, add your own, and Claude draws them in the new library's style. "My icons" is always there and can't be deleted.
 - **Import…** adds libraries from a file. If one is already here, you choose to keep both or replace it.
 - **Export…** downloads one, several or all libraries, either as a **library file** (everything, to load back later or on another computer) or as **SVGs** in a ZIP, a folder per library.
 - Inside a library, the menu next to its name renames, duplicates or deletes it, and sets the sizes new icons start with.

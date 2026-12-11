@@ -3,6 +3,7 @@ import { DEFAULT_ID } from './libraries'
 import { databaseReady, listSaved, saveIcons, statusOf, type SavedIcon } from './database'
 import { TagHelp } from './TagHelp'
 import { GenerateDialog } from './GenerateDialog'
+import { STARTER_KEY } from './core/starters'
 import { isBlank, svgsFor } from './core/export'
 import { save } from './download'
 import { libraryToFile, parseLibraryFile } from './core/libraryFile'
@@ -84,6 +85,21 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
   const [reread, setReread] = useState(0)
   const [saving, setSaving] = useState(false)
   const [generating, setGenerating] = useState(false)
+  const [starter, setStarter] = useState<string[] | undefined>()
+  // Names picked under "New library" arrive here once the new library opens.
+  useEffect(() => {
+    const raw = sessionStorage.getItem(STARTER_KEY)
+    if (!raw) return
+    try {
+      const { id, names } = JSON.parse(raw) as { id: string; names: string[] }
+      if (id !== ed.library.id) return
+      sessionStorage.removeItem(STARTER_KEY)
+      setStarter(names)
+      setGenerating(true)
+    } catch {
+      sessionStorage.removeItem(STARTER_KEY)
+    }
+  }, [])
   useEffect(() => {
     if (!databaseReady) return
     let live = true
@@ -188,7 +204,16 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
 
   return (
     <main className={tagging ? 'home tagging' : 'home'}>
-      {generating && <GenerateDialog ed={ed} onClose={() => setGenerating(false)} />}
+      {generating && (
+        <GenerateDialog
+          ed={ed}
+          initialNames={starter}
+          onClose={() => {
+            setGenerating(false)
+            setStarter(undefined)
+          }}
+        />
+      )}
       <div className="home-head">
         <h1>
           <LibraryMenu ed={ed} libraries={libraries} /> <span>{filtered ? `${icons.length} of ${all.length}` : all.length}</span>

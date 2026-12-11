@@ -1180,3 +1180,15 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .home-card { position: relative; }
 .db-mark { position: absolute; top: 8px; left: 8px; width: 7px; height: 7px; border-radius: 50%; background: #e09a2a; opacity: 0.85; }
 .db-mark.error { background: var(--magenta); opacity: 1; }
+
+/* New library: starter sets to tick through. */
+.newlib-dialog { width: min(640px, calc(100vw - 32px)); max-height: min(780px, calc(100dvh - 32px)); }
+.newlib-dialog .ex-body { display: flex; flex-direction: column; gap: 14px; width: 100%; }
+.starter-sets { display: flex; flex-wrap: wrap; gap: 6px; }
+.starter { height: 30px; padding: 0 12px; border-radius: 999px; font: 500 12px/1 var(--body); }
+.starter small { margin-left: 4px; font: 500 11px/1 var(--data); color: var(--graphite); }
+.starter.on { background: var(--ink); border-color: var(--ink); color: var(--sheet); }
+.starter.on small { color: var(--vellum); }
+.starter.on:hover:not(:disabled) { background: var(--ink); }
+.starter-names { list-style: none; margin: 0; padding: 8px 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 2px 10px; max-height: 240px; overflow: auto; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--sheet); }
+.starter-names label { display: flex; align-items: center; gap: 6px; padding: 3px 0; font-size: 13px; color: var(--ink); cursor: pointer; }
