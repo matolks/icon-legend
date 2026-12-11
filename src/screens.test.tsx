@@ -17,6 +17,8 @@ describe('screens', () => {
     expect(html).toContain('My icons')
     expect(html).toContain('default')
     expect(html).toContain('New library')
+    expect(html).toContain('Import…')
+    expect(html).toContain('Export…')
     // Getting started shows until it's hidden.
     expect(html).toContain('Getting started')
     expect(html).toContain('0 of 3')

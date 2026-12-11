@@ -1158,3 +1158,10 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .first-run-what p { margin: 3px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--graphite); }
 .first-run-list li > button { flex: none; }
 .set-foot { margin: 0; text-align: center; font-size: 12.5px; }
+
+/* Libraries: import and export sit by the title, the database line under it. */
+.libs-actions { display: flex; gap: 8px; }
+.libs .home-head { margin-bottom: 6px; }
+.libs-sub { margin-bottom: 18px; }
+.confirm-dialog { width: min(480px, 92vw); }
+.confirm-dialog p { margin: 0 0 12px; line-height: 1.5; }
