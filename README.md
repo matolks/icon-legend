@@ -209,6 +209,8 @@ codex mcp add icon-legend -- node "$PWD/server/dist/mcp.mjs" --library "$PWD/my-
 
 Run whichever line matches your agent, from the `icon-legend` folder. Then ask it things like "draw a calendar icon at 24 px and check it". Import `my-icons.json` on the Libraries screen to see the results in the app.
 
+**Settings → Agents** lists Claude Code, Codex, Cursor and Claude Desktop, and says which are connected and when each last used Icon Legend's tools. For any that aren't, **How to connect** gives the exact line or config block for this folder, ready to copy. Codex's is the `~/.codex/config.toml` block, and **Check Codex** confirms it can see the tools once you've started a new session. The app only reads those config files; it never changes them.
+
 **Several libraries.** The file can hold more than one library: use **Export… → Library file** with several ticked, and point `--library` at it. Or use `--libraries /path/to/folder` for a folder with one library file each. The agent lists them with `list_libraries`, and every tool takes the library by id or name.
 
 **Match your own app.** From your app's folder, ask your agent to "set up Icon Legend for this app". It first asks which library to set up (or offers to make one), then reads your colours, corner radius, font and how big your icons are today, fills in the theme template, shows you what it found, and saves it to that library once you say yes. For Claude Code, copy the skill in first:
@@ -271,6 +273,7 @@ An older version had two files whose names differed only by capital letters, whi
 - API keys live only in `server/.env` on your computer and are never sent to the browser.
 - The Supabase key stored in the browser is the publishable one, made to be public.
 - Nothing is sent anywhere unless you press a Claude button, and then only to the option you set up.
+- Settings → Agents reads each coding agent's config file on your computer only to look for Icon Legend among its MCP servers. Nothing from those files leaves your computer. Which agents connected is kept in `.icon-legend/` in this folder, which git ignores.
 
 ## For developers
 

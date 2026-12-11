@@ -1130,6 +1130,14 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .set-how { margin: 6px 0 0; font: 400 11px/1.4 var(--data); color: var(--ink); }
 
 .set-agents { display: grid; gap: 10px; }
+.set-agent-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--hairline); }
+.set-agent-row { padding: 8px 0; border-bottom: 1px solid var(--hairline); }
+.set-agent-row .hint { margin: 4px 0 0; }
+.set-agent-setup { display: grid; gap: 8px; margin-top: 8px; }
+.set-agent-setup > button { justify-self: start; }
+.set-snippet { border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--vellum); }
+.set-snippet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px 0 8px; }
+.set-snippet pre { margin: 0; padding: 6px 8px 8px; font: 11px/1.5 var(--data); white-space: pre-wrap; word-break: break-all; color: var(--ink); }
 .set-agents > h3 { margin: 4px 2px 0; font: 600 10px/1 var(--data); letter-spacing: .06em; text-transform: uppercase; color: var(--graphite); }
 .set-agent-head { display: flex; align-items: center; gap: 10px; }
 .set-agent-head b { flex: 1; font-size: 14px; }

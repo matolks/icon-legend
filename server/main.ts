@@ -1,9 +1,12 @@
 import { createServer, type IncomingMessage } from 'node:http'
+import { existsSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import { deflateSync } from 'node:zlib'
 import { PORTS } from '../ports'
-import { pickModel } from './cli'
+import { collectAgents } from './agents'
+import { installed, pickModel, runCommand } from './cli'
 import { loadEnv } from './env'
 import { route, type Deps } from './routes'
 
@@ -18,7 +21,29 @@ const env = loadEnv(join(process.cwd(), 'server', '.env'), process.env)
 const { model, backend, why: whyNoModel } = await pickModel(env)
 const NAMES = { api: 'API key', claude: 'Claude Code', codex: 'Codex' }
 
-const deps: Deps = { model, backend, whyNoModel, deflate: (b) => deflateSync(b) }
+// Settings > Agents: read-only looks at each agent's MCP config and at who connected.
+const agents = () =>
+  collectAgents(
+    {
+      home: homedir(),
+      platform: process.platform,
+      env,
+      folder: process.cwd(),
+      join,
+      read: (p) => {
+        try {
+          return existsSync(p) ? readFileSync(p, 'utf8') : null
+        } catch {
+          return null
+        }
+      },
+      exists: existsSync,
+      installed: (bin) => installed(runCommand, bin),
+    },
+    model ? (backend ?? null) : null,
+  )
+
+const deps: Deps = { model, backend, whyNoModel, deflate: (b) => deflateSync(b), agents }
 const LIMIT = 4 * 1024 * 1024
 
 function readBody(req: IncomingMessage): Promise<string> {

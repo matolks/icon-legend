@@ -14,8 +14,11 @@ export type Answer = { jsonrpc: '2.0'; id: string | number | null; result?: unkn
 const reply = (id: Rpc['id'], result: unknown): Answer => ({ jsonrpc: '2.0', id: id ?? null, result })
 const error = (id: Rpc['id'], code: number, message: string): Answer => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } })
 
+/** Lets the server note which client connected (its own name for itself) and when it listed the tools. */
+export type Watch = { client?: (name: string) => void; listed?: () => void }
+
 /** One incoming line to at most one outgoing message. Notifications (no id) get none. */
-export function handleLine(line: string, tools: Tool[], store: Store, version: string): Answer | null {
+export function handleLine(line: string, tools: Tool[], store: Store, version: string, watch: Watch = {}): Answer | null {
   let msg: Rpc
   try {
     msg = JSON.parse(line) as Rpc
@@ -29,6 +32,8 @@ export function handleLine(line: string, tools: Tool[], store: Store, version: s
   switch (msg.method) {
     case 'initialize': {
       const asked = String(msg.params?.protocolVersion ?? '')
+      const who = (msg.params?.clientInfo as { name?: unknown } | undefined)?.name
+      if (typeof who === 'string' && who) watch.client?.(who)
       return reply(msg.id, {
         protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0],
         capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
@@ -39,6 +44,7 @@ export function handleLine(line: string, tools: Tool[], store: Store, version: s
     case 'ping':
       return reply(msg.id, {})
     case 'tools/list':
+      watch.listed?.()
       return reply(msg.id, { tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) })
     case 'tools/call': {
       const name = msg.params?.name

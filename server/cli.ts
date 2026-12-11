@@ -127,7 +127,7 @@ export function codexCliModel(cfg: CliConfig = {}): Model {
 
 export type Picked = { model: Model | null; backend: Backend | null; why?: string }
 
-const installed = async (run: Run, bin: string) => (await run(bin, ['--version'], { timeoutMs: 15_000 }).catch(() => ({ code: 1 }) as RunResult)).code === 0
+export const installed = async (run: Run, bin: string) => (await run(bin, ['--version'], { timeoutMs: 15_000 }).catch(() => ({ code: 1 }) as RunResult)).code === 0
 
 /**
  * Which way the helper reaches a model. ICON_AGENT_BACKEND (api, claude or codex) picks one;

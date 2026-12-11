@@ -99,6 +99,15 @@ describe('MCP themes and style', () => {
     expect(INSTRUCTIONS).toMatch(/Design rules:\n- One idea per icon/)
   })
 
+  it('tells the server which client connected and when it listed the tools', () => {
+    const store = memory()
+    const seen: string[] = []
+    const watch = { client: (n: string) => seen.push(`client ${n}`), listed: () => seen.push('listed') }
+    handleLine(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'codex-mcp-client' } } }), tools, store, 't', watch)
+    handleLine(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }), tools, store, 't', watch)
+    expect(seen).toEqual(['client codex-mcp-client', 'listed'])
+  })
+
   it('starts the app once and says where it is', () => {
     let runs = 0
     const launching = makeTools(deflateSync, () => ({ url: 'http://localhost:5391', folder: '/x/icon-legend', again: runs++ > 0 }))
