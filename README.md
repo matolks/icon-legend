@@ -28,7 +28,7 @@ Places in the preview ask for a role, not a number, so changing a theme's sizes 
 
 ## Supabase (optional)
 
-Paste the project URL and publishable key in Settings (they're kept in the browser), or put `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env`. Settings wins when both are set, tests the connection, and imports any library from the database. Then run `supabase/schema.sql` in the Supabase SQL editor. It sets up the icons and libraries tables, open access for the publishable key, and rate limits. It's safe to run again, and on a database set up from the older split files it keeps every row and puts existing icons in "My icons". Library settings and your themes live in the `libraries.style` column. Never use the service key in the app.
+Open Settings (the gear next to Export) and press Connect database, then paste the project URL and publishable key (they're kept in the browser). Or put `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env`. The browser connection wins when both are set. Once connected, Settings shows the host with Test and Disconnect, and lists the libraries in the database to import. Then run `supabase/schema.sql` in the Supabase SQL editor. It sets up the icons and libraries tables, open access for the publishable key, and rate limits. It's safe to run again, and on a database set up from the older split files it keeps every row and puts existing icons in "My icons". Library settings and your themes live in the `libraries.style` column. Never use the service key in the app.
 
 Deleting a library from the database takes its icons with it, and the app asks first. "My icons" can't be deleted.
 
