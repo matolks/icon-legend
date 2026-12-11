@@ -54,7 +54,7 @@ export function ExportDialog({ ed, onClose }: { ed: Editor; onClose: () => void 
 
   const download = () => {
     const only = sizeMode === 'current' ? ed.size : undefined
-    const count = downloadIcons(picked, only)
+    const count = downloadIcons(picked, only, ed.library.style)
     if (count) setNote({ text: `Downloaded ${plural(count, 'file')}.` })
     else setNote({ text: `None of those icons has a ${ed.size} px version.`, error: true })
   }
@@ -106,7 +106,7 @@ export function ExportDialog({ ed, onClose }: { ed: Editor; onClose: () => void 
         <ul className="ex-list">
           {icons.map((i) => {
             const blank = isBlank(i)
-            const status = blank ? null : statusOf(i, saved?.get(i.id))
+            const status = blank ? null : statusOf(i, saved?.get(i.id), ed.library.style)
             return (
               <li key={i.id}>
                 <label className={blank ? 'ex-row blank' : 'ex-row'}>

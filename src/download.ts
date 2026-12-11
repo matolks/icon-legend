@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from 'fflate'
 import { exportFiles, isBlank, slug } from './core/export'
 import { librariesToFile, libraryToFile } from './core/libraryFile'
-import type { Icon, Library } from './core/model'
+import type { Icon, Library, LibraryStyle } from './core/model'
 
 /** Hand a file to the browser as a download. */
 export function save(name: string, data: BlobPart, type: string) {
@@ -14,8 +14,8 @@ export function save(name: string, data: BlobPart, type: string) {
 }
 
 /** One file downloads as a plain SVG. Anything more becomes a ZIP. Returns the file count. */
-export function downloadIcons(icons: Icon[], onlySize?: number): number {
-  const files = exportFiles(icons, onlySize)
+export function downloadIcons(icons: Icon[], onlySize?: number, style?: LibraryStyle): number {
+  const files = exportFiles(icons, onlySize, style)
   const paths = Object.keys(files)
   if (paths.length === 1) {
     save(paths[0].split('/')[1], files[paths[0]], 'image/svg+xml')
@@ -35,7 +35,7 @@ export function downloadLibrarySvgs(libs: Library[]): number {
     let folder = slug(lib.name || 'library')
     for (let n = 2; used.has(folder); n++) folder = `${slug(lib.name || 'library')}-${n}`
     used.add(folder)
-    const files = exportFiles(lib.icons.filter((i) => !isBlank(i)))
+    const files = exportFiles(lib.icons.filter((i) => !isBlank(i)), undefined, lib.style)
     for (const [p, svg] of Object.entries(files)) all[`${folder}/${p}`] = strToU8(svg)
   }
   const count = Object.keys(all).length

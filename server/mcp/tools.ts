@@ -1,6 +1,7 @@
 import { checkShapes } from '../../src/core/checks'
 import { svgFor, slug } from '../../src/core/export'
 import { newIcon, uid, shapesFor, sizesOf, styleSizes, styleStroke, withShapes, withStyleSizes, type Icon, type Library, type LibraryStyle } from '../../src/core/model'
+import { lookHint, mergeLook, restyleLibrary, type LookField } from '../../src/core/look'
 import { applyOps, describeShapes, OP_NAMES, type Op } from '../../src/core/ops'
 import { rasterize, toPng } from '../../src/core/render'
 import { SPECS } from '../../src/core/shapes'
@@ -33,7 +34,7 @@ function base64(bytes: Uint8Array): string {
 const section = (title: string) => SYSTEM.split('\n# ').find((s) => s.startsWith(title))?.slice(title.length).trim() ?? ''
 export const INSTRUCTIONS = `Icon Legend keeps libraries of small UI icons as editable vector shapes in JSON files. There can be several libraries, each with its own icons, style and themes: list_libraries shows them, and every other tool takes an optional library (id or name). Read icons with list_icons and get_icon, look at an icon with view_icon, and change it with edit_icon, which takes the same JSON edit ops as the app. Never write SVG by hand; export_svgs produces it.
 
-The library also has an icon style (its drawing sizes and strokes; set_style) and themes for the preview (colours, radius, font and icon size per role; get_theme, set_theme, render_theme). To match a project's own UI, follow the setup_theme prompt: read the project, propose, wait for the user's yes, then save.
+The library also has an icon style (its drawing sizes and strokes, set_style; its corner radius, line ends, outline or filled, clear space and detail, set_look) and themes for the preview (colours, radius, font and icon size per role; get_theme, set_theme, render_theme). To match a project's own UI, follow the setup_theme prompt: read the project, propose, wait for the user's yes, then save.
 
 Canvas:
 ${section('Canvas')}`
@@ -75,7 +76,18 @@ function findTheme(lib: Library, key: unknown): Theme {
 }
 
 function styleText(style?: LibraryStyle): string {
-  return `Drawing sizes and strokes: ${styleSizes(style).map((s) => `${s} px stroke ${styleStroke(style, s)}`).join(', ')}.`
+  const look = lookHint(style, 24)
+  return `Drawing sizes and strokes: ${styleSizes(style).map((s) => `${s} px stroke ${styleStroke(style, s)}`).join(', ')}.${look ? ` Look, at 24 px: ${look}` : ''}`
+}
+
+const LOOK_KEYS = ['corner', 'ends', 'joins', 'paint', 'padding', 'detail'] as const
+const LOOK_OK: Record<(typeof LOOK_KEYS)[number], (v: unknown) => boolean> = {
+  corner: (v) => typeof v === 'number' && v >= 0 && v <= 12,
+  ends: (v) => v === 'round' || v === 'square' || v === 'butt',
+  joins: (v) => v === 'round' || v === 'miter' || v === 'bevel',
+  paint: (v) => v === 'outline' || v === 'filled',
+  padding: (v) => typeof v === 'number' && v >= 0 && v <= 6,
+  detail: (v) => v === 'low' || v === 'medium' || v === 'high',
 }
 
 function findingsText(icon: Icon, size: number): string {
@@ -154,7 +166,8 @@ export function makeTools(deflate: Deflate): Tool[] {
       description: 'One icon at one size: its shapes (ids, kinds, boxes, outlines), stroke width, finished SVG and check results. Defaults to its main size.',
       inputSchema: { type: 'object', properties: { library: LIB, id: { type: 'string', description: 'Icon id or exact name' }, size: { type: 'number' } }, required: ['id'] },
       run: (a, store) => {
-        const icon = find(pickLibrary(store, a.library), a.id)
+        const lib = pickLibrary(store, a.library)
+        const icon = find(lib, a.id)
         const size = sizeOf(icon, a.size)
         const v = icon.variants[size]
         return text(
@@ -162,7 +175,7 @@ export function makeTools(deflate: Deflate): Tool[] {
             `${icon.name} (${icon.id}) at ${size} px, stroke ${v.strokeWidth}. Main size ${icon.source}${v.shapes === null ? '; this size copies it' : ''}. Tags: ${(icon.tags ?? []).join(', ') || 'none'}.`,
             `Shapes, bottom to top:\n${JSON.stringify(describeShapes(shapesFor(icon, size)))}`,
             findingsText(icon, size),
-            `SVG:\n${svgFor(icon, size)}`,
+            `SVG:\n${svgFor(icon, size, lib.style)}`,
           ].join('\n\n'),
         )
       },
@@ -254,7 +267,7 @@ export function makeTools(deflate: Deflate): Tool[] {
         const lib = pickLibrary(store, a.library)
         const icons = Array.isArray(a.ids) && a.ids.length ? a.ids.map((id) => find(lib, id)) : lib.icons
         const size = num(a.size)
-        const files = icons.flatMap((i) => sizesOf(i).filter((s) => size === undefined || s === size).map((s) => `--- ${slug(i.name)}-${s}.svg\n${svgFor(i, s)}`))
+        const files = icons.flatMap((i) => sizesOf(i).filter((s) => size === undefined || s === size).map((s) => `--- ${slug(i.name)}-${s}.svg\n${svgFor(i, s, lib.style)}`))
         return text(files.join('\n') || 'No icons have that size.')
       },
     },
@@ -337,6 +350,42 @@ export function makeTools(deflate: Deflate): Tool[] {
             : lib.icons
         store.save({ ...lib, style, icons })
         return text(`${styleText(style)}${a.update_icons === true ? ` Updated ${icons.length} icons.` : ' Existing icons are unchanged.'}`)
+      },
+    },
+    {
+      name: 'set_look',
+      description:
+        "Set the library's look beyond sizes and strokes: corner radius and clear space at the edge (both in px at 24, scaled for other sizes), line ends and joins, outline or filled, and how much detail to draw. Give only what changes; null clears a setting. With update_icons, existing icons are brought in line (rounded corners get the radius, filled or outline shapes switch, drawings that run into the clear space shrink) and the reply lists any worth checking by eye. Ends and joins change how every icon is drawn and exported.",
+      inputSchema: {
+        type: 'object',
+        properties: {
+          library: LIB,
+          corner: { type: ['number', 'null'], description: 'Radius of rounded corners at 24 px, 0 to 12. Sharp corners stay sharp.' },
+          ends: { type: ['string', 'null'], enum: ['round', 'square', 'butt', null] },
+          joins: { type: ['string', 'null'], enum: ['round', 'miter', 'bevel', null] },
+          paint: { type: ['string', 'null'], enum: ['outline', 'filled', null], description: 'Small dots stay filled in an outline library.' },
+          padding: { type: ['number', 'null'], description: 'Clear space at each edge at 24 px, 0 to 6.' },
+          detail: { type: ['string', 'null'], enum: ['low', 'medium', 'high', null], description: 'Guides new drawings only.' },
+          update_icons: { type: 'boolean' },
+        },
+      },
+      run: (a, store) => {
+        const lib = pickLibrary(store, a.library)
+        const next: LibraryStyle = {}
+        const fields: LookField[] = []
+        for (const k of LOOK_KEYS) {
+          if (!(k in a)) continue
+          const v = a[k]
+          if (v !== null && !LOOK_OK[k](v)) return oops(`${k} has a value it can't take. See the tool's settings.`)
+          if (v !== null) (next as Record<string, unknown>)[k] = v
+          fields.push(k)
+        }
+        if (!fields.length) return oops('Give at least one of corner, ends, joins, paint, padding or detail.')
+        const style = mergeLook(lib.style, next, fields)
+        const done = a.update_icons === true ? restyleLibrary(lib, style, fields) : null
+        store.save({ ...lib, style, icons: done?.icons ?? lib.icons })
+        const check = done?.check.length ? `\nWorth a look:\n${done.check.map((c) => `- ${c.name} (${c.id}): ${c.notes.join(' ')}`).join('\n')}` : ''
+        return text(`${styleText(style)}${done ? ` Changed ${done.changed} icons.` : ' Existing icons are unchanged.'}${check}`)
       },
     },
     {

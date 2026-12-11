@@ -1,11 +1,14 @@
 import { shapeD, strokeD } from './geometry'
-import { shapesFor, sizesOf, type Icon } from './model'
+import { lineEnds } from './look'
+import { shapesFor, sizesOf, type Icon, type LibraryStyle } from './model'
 
 export const slug = (s: string) =>
   s.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'icon'
 
-export function svgFor(icon: Icon, size: number): string {
+/** An icon at one size as SVG text. The library's style sets how line ends and corners are drawn. */
+export function svgFor(icon: Icon, size: number, style?: LibraryStyle): string {
   const v = icon.variants[size]
+  const { cap, join } = lineEnds(style)
   const paths = shapesFor(icon, size).flatMap((s) => {
     const fill = s.fill ? ' fill="currentColor"' : ''
     const stroke = s.stroke ? '' : ' stroke="none"'
@@ -18,7 +21,7 @@ export function svgFor(icon: Icon, size: number): string {
     return [`  <path d="${d}"${fill}${stroke}${rule}/>`]
   })
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" fill="none" stroke="currentColor" stroke-width="${v.strokeWidth}" stroke-linecap="round" stroke-linejoin="round">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" fill="none" stroke="currentColor" stroke-width="${v.strokeWidth}" stroke-linecap="${cap}" stroke-linejoin="${join}">`,
     ...paths,
     '</svg>',
     '',
@@ -26,14 +29,14 @@ export function svgFor(icon: Icon, size: number): string {
 }
 
 /** Every size of an icon as finished SVG text, keyed by size. */
-export function svgsFor(icon: Icon): Record<string, string> {
-  return Object.fromEntries(sizesOf(icon).map((s) => [String(s), svgFor(icon, s)]))
+export function svgsFor(icon: Icon, style?: LibraryStyle): Record<string, string> {
+  return Object.fromEntries(sizesOf(icon).map((s) => [String(s), svgFor(icon, s, style)]))
 }
 
 export const isBlank = (icon: Icon) => sizesOf(icon).every((s) => shapesFor(icon, s).length === 0)
 
 /** The files a download contains, keyed by path. Icons without `onlySize` are left out. */
-export function exportFiles(icons: Icon[], onlySize?: number): Record<string, string> {
+export function exportFiles(icons: Icon[], onlySize?: number, style?: LibraryStyle): Record<string, string> {
   const files: Record<string, string> = {}
   const used = new Set<string>()
   for (const icon of icons) {
@@ -42,7 +45,7 @@ export function exportFiles(icons: Icon[], onlySize?: number): Record<string, st
     let base = slug(icon.name)
     for (let n = 2; used.has(base); n++) base = `${slug(icon.name)}-${n}`
     used.add(base)
-    for (const s of sizes) files[`${base}/${base}-${s}.svg`] = svgFor(icon, s)
+    for (const s of sizes) files[`${base}/${base}-${s}.svg`] = svgFor(icon, s, style)
   }
   return files
 }

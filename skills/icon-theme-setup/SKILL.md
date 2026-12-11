@@ -32,7 +32,7 @@ Call `get_theme` with the library to see it as it stands. Then show the user one
 
 - the theme name, then light and dark colours as a small table with where each came from
 - radius, font and the five role sizes, with the files that set them
-- the icon style: the drawing sizes for the library (usually the two most used icon sizes, like 16 and 24) and the stroke at each, matched to the current set (lucide is 2 on a 24 grid, so 1.33 at 16)
+- the icon style: the drawing sizes for the library (usually the two most used icon sizes, like 16 and 24) and the stroke at each, matched to the current set (lucide is 2 on a 24 grid, so 1.33 at 16), plus its look: line ends and joins, outline or filled, corner radius and clear space at 24 px
 
 Say which values you inferred and which you couldn't find. Ask before saving. Don't save on your own.
 
@@ -40,7 +40,7 @@ Say which values you inferred and which you couldn't find. Ask before saving. Do
 
 After the user agrees:
 
-1. `set_style` with the library, sizes and strokes. Pass `update_icons: true` only if they said to change icons already in the library.
+1. `set_style` with the library, sizes and strokes, then `set_look` with the ends, joins, paint, corner and padding you proposed. Pass `update_icons: true` to either only if they said to change icons already in the library, and pass on any icons `set_look` says are worth a look.
 2. `set_theme` with the theme. Leave out `id` to add a new one; pass an `id` from `get_theme` to change that one.
 3. Pick one or two icons with `list_icons` and call `render_theme` on them. Look at the picture: is the accent button readable, do the small sizes stay crisp, is any colour wrong? Fix with another `set_theme` call if needed.
 4. Tell the user what you saved and to which library, and that the app's Preview tab shows the theme once they open that library. If they're working in the app's browser copy, they bring the file in with Import on the Libraries screen.

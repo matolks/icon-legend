@@ -8,7 +8,7 @@ const COMPARE = 64
 export function Glyph({ icon, size, display }: { icon: Icon; size: number; display: number }) {
   const v = icon.variants[size]
   return (
-    <svg width={display} height={display} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+    <svg className="glyph" width={display} height={display} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
       {shapesFor(icon, size).map((s) =>
         s.fill && s.stroke ? (
           <g key={s.id}>

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { AgentError, askMake, usageText, type Made } from './agentClient'
+import { lookHint, lookOfIcon } from './core/look'
 import { pickSiblings } from './core/siblings'
 import type { Shape } from './core/model'
 import { Panel } from './Panel'
+import { StylePanel } from './StylePanel'
 import type { Editor } from './store'
 import { Thumb } from './Thumb'
 
@@ -19,6 +21,9 @@ export function VersionsPanel({ ed, say }: { ed: Editor; say: (m: string) => voi
   const [pick, setPick] = useState<number | null>(null)
   const [mode, setMode] = useState<'redraw' | 'refine'>('redraw')
   const [error, setError] = useState('')
+  // After a refined sketch is kept, offer to take its look for the whole library.
+  const [offer, setOffer] = useState(false)
+  const [styling, setStyling] = useState(false)
   const abort = useRef<AbortController | null>(null)
   const base = useRef<{ iconId: string; size: number; shapes: Shape[] } | null>(null)
   const { icon, size, shapes, variant } = ed
@@ -34,11 +39,13 @@ export function VersionsPanel({ ed, say }: { ed: Editor; say: (m: string) => voi
     setBusy(true)
     setError('')
     setMade(null)
+    setOffer(false)
     base.current = { iconId: icon.id, size, shapes }
     abort.current = new AbortController()
     try {
       const siblings = pickSiblings(ed.library, size, icon.id, icon.tags)
-      const m = await askMake({ name: icon.name || 'Untitled', size, strokeWidth: variant.strokeWidth, ask: ask.trim() || undefined, current: shapes, siblings, sketch: how === 'refine' }, abort.current.signal)
+      const hint = [ask.trim(), lookHint(ed.library.style, size)].filter(Boolean).join(' ')
+      const m = await askMake({ name: icon.name || 'Untitled', size, strokeWidth: variant.strokeWidth, ask: hint || undefined, current: shapes, siblings, sketch: how === 'refine' }, abort.current.signal)
       setMade(m)
       setPick(null)
     } catch (e) {
@@ -57,12 +64,14 @@ export function VersionsPanel({ ed, say }: { ed: Editor; say: (m: string) => voi
     ed.editShapes(() => chosen.shapes)
     say(`Replaced the ${size} drawing. ⌘Z brings the old one back.`)
     setMade(null)
+    setOffer(mode === 'refine')
   }
   const keepNew = () => {
     if (!chosen) return
     ed.addIconWith(`${icon.name || 'Untitled'} ${(pick ?? 0) + 1}`, size, chosen.shapes, icon.tags)
     say('Kept as a new icon, opened here.')
     setMade(null)
+    setOffer(mode === 'refine')
   }
 
   return (
@@ -87,6 +96,15 @@ export function VersionsPanel({ ed, say }: { ed: Editor; say: (m: string) => voi
           )}
         </div>
         {error && <p className="hint warn">{error}</p>}
+        {offer && !made && !busy && (
+          <p className="hint style-offer">
+            Like how it came out?{' '}
+            <button className="link" onClick={() => setStyling(true)}>
+              Use its look for the library…
+            </button>
+          </p>
+        )}
+        {styling && <StylePanel ed={ed} start={{ ...lookOfIcon(icon, ed.library.style), from: icon.name || 'Untitled' }} onClose={() => { setStyling(false); setOffer(false) }} />}
         {made && (
           <div className="ask-draft">
             <div className="versions" role="radiogroup" aria-label="Versions">

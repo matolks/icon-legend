@@ -34,6 +34,22 @@ describe('screens', () => {
     expect(html).toContain('Pick some names')
   })
 
+  it('shows the style panel with a before and after grid', async () => {
+    const { StylePanel } = await import('./StylePanel')
+    const { makeRect } = await import('./core/geometry')
+    const { newIcon, withShapes } = await import('./core/model')
+    const icon = withShapes(newIcon('Card', { sizes: [16, 24] }), 16, [{ ...makeRect({ x: 2, y: 2, w: 12, h: 12 }, 1), fill: false, stroke: true }])
+    const ed = { library: { id: 'x', name: 'X', icons: [icon], style: { sizes: [16, 24] } }, restyle: () => ({ changed: 0, check: [] }) }
+    const html = renderToStaticMarkup(<StylePanel ed={ed as never} onClose={() => {}} />)
+    expect(html).toContain('Before and after')
+    expect(html).toContain('Line ends')
+    expect(html).toContain('Card')
+    expect(html).toContain('Move a setting to see what changes.')
+    const from = renderToStaticMarkup(<StylePanel ed={ed as never} start={{ style: { corner: 2 }, fields: ['corner'], from: 'Card' }} onClose={() => {}} />)
+    expect(from).toContain('These come from “Card”')
+    expect(from).toContain('Apply to library')
+  })
+
   it('hides getting started once dismissed', async () => {
     const { writeFirstRun } = await import('./firstRun')
     writeFirstRun(localStorage, { hidden: true })

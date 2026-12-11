@@ -4,6 +4,7 @@ import { addLibrary, createLibrary, DEFAULT_ID, readIndex, type LibEntry } from 
 import type { Editor } from './store'
 import { StyleForm } from './StyleForm'
 import { NewLibraryDialog } from './NewLibraryDialog'
+import { StylePanel } from './StylePanel'
 
 export type LibraryControls = { open: (id: string) => void; remove: (id: string) => void }
 
@@ -19,6 +20,7 @@ export function LibraryMenu({ ed, libraries }: { ed: Editor; libraries: LibraryC
   const [name, setName] = useState('')
   const [confirm, setConfirm] = useState(false)
   const [styling, setStyling] = useState(false)
+  const [looking, setLooking] = useState(false)
   const [remote, setRemote] = useState<RemoteLibrary[]>([])
   const [stored, setStored] = useState<RemoteLibrary | null>(null)
   const [remoteNote, setRemoteNote] = useState('')
@@ -109,6 +111,7 @@ export function LibraryMenu({ ed, libraries }: { ed: Editor; libraries: LibraryC
         </svg>
       </button>
       {making && <NewLibraryDialog defaultName={`Library ${list.length + 1}`} onOpen={libraries.open} onClose={() => setMaking(false)} />}
+      {looking && <StylePanel ed={ed} onClose={() => setLooking(false)} />}
       {styling && (
         <div className="lib-pop">
           <StyleForm ed={ed} onDone={() => setStyling(false)} />
@@ -163,6 +166,15 @@ export function LibraryMenu({ ed, libraries }: { ed: Editor; libraries: LibraryC
               }}
             >
               Sizes and strokes
+            </button>
+            <button
+              role="menuitem"
+              onClick={() => {
+                close()
+                setLooking(true)
+              }}
+            >
+              Style…
             </button>
             {here !== DEFAULT_ID &&
               (confirm ? (
