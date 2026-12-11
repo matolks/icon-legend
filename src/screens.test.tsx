@@ -12,7 +12,7 @@ beforeAll(() => {
 
 describe('screens', () => {
   it('lists libraries with the default one marked', async () => {
-    const { Libraries } = await import('./Libraries')
+    const { Libraries } = await import('./LibrariesPage')
     const html = renderToStaticMarkup(<Libraries onOpen={() => {}} onSettings={() => {}} />)
     expect(html).toContain('My icons')
     expect(html).toContain('default')
