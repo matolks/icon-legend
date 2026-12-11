@@ -1,6 +1,7 @@
 import { combine } from './boolean'
 import { alignShapes, boundsOf, flipShapes, gridShapes, makeEllipse, makeLine, makeRect, mapPoints, pivotFor, rotateShapes, scaleAbout, shapeD, snapShapes, type Align, type Box } from './geometry'
 import { uid, type Contour, type PathNode, type Shape } from './model'
+import { makeFigure, POSES, type Pose } from './figure'
 import { makeShape, SPECS } from './shapes'
 
 /**
@@ -22,6 +23,7 @@ export type ShapeSpec = Paint & { id?: string } & (
     | { kind: 'line'; from: XY; to: XY }
     | { kind: 'path'; contours: { points: PointSpec[]; closed: boolean }[] }
     | { kind: 'recipe'; type: string; params?: Record<string, number>; x: number; y: number; w: number; h: number }
+    | { kind: 'figure'; pose: keyof typeof POSES | Partial<Pose>; x: number; y: number; w: number; h: number; thickness?: number; facing?: 'right' | 'left' }
   )
 
 export type Op =
@@ -82,6 +84,17 @@ export function buildFromSpec(spec: ShapeSpec): Shape {
       if (!spec2) throw new Error(`no recipe called "${spec.type}"; use one of ${Object.keys(SPECS).join(', ')}`)
       const v = Object.fromEntries(spec2.params.map((p) => [p.key, Math.min(p.max, Math.max(p.min, spec.params?.[p.key] ?? (p.min + p.max) / 2))]))
       s = makeShape(spec.type, v, { x: spec.x, y: spec.y, w: spec.w, h: spec.h })
+      break
+    }
+    case 'figure': {
+      const named = typeof spec.pose === 'string' ? POSES[spec.pose] : undefined
+      if (typeof spec.pose === 'string' && !named) throw new Error(`no pose called "${spec.pose}"; use ${Object.keys(POSES).join(', ')} or joint angles`)
+      const pose: Pose = named ?? { ...POSES.stand, ...(spec.pose as Partial<Pose>) }
+      s = makeFigure(pose, { x: spec.x, y: spec.y, w: spec.w, h: spec.h }, spec.thickness)
+      if (spec.facing === 'left') {
+        const mid = spec.x + spec.w / 2
+        s = mapPoints(s, (p) => ({ x: r3(2 * mid - p.x), y: p.y }))
+      }
       break
     }
     default:

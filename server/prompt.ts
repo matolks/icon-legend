@@ -27,6 +27,7 @@ If the ask can't be done with these ops, reply {"note": "<why>", "ops": []}.
 - {"kind":"line","from":[x,y],"to":[x,y]}  (stroked)
 - {"kind":"path","contours":[{"points":[[x,y], {"x":..,"y":..,"in":[x,y],"out":[x,y],"r":..}, ...],"closed":true}]}  in/out are absolute curve handles, r rounds a corner
 - {"kind":"recipe","type":"<name>","params":{..},"x":..,"y":..,"w":..,"h":..}
+- {"kind":"figure","pose":"stand"|"walk"|"run"|{"lean":deg,"armNear":[shoulder,elbow],"armFar":[..],"legNear":[hip,knee],"legFar":[..]},"x":..,"y":..,"w":..,"h":..,"thickness":<limb width px>,"facing":"right"|"left"}  a filled person of rounded limbs and a round head. Angles are degrees from straight down, positive swings forward; knees bend negative. Use it for any person or activity icon and adjust the angles.
 Any shape may add "fill": true|false, "stroke": true|false and an "id" you pick (short, like "handle").
 
 Recipes:
