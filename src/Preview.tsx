@@ -7,6 +7,7 @@ import { colorOf, COLOR_LABEL, COLOR_TYPES, drawingFor, lookOf, problemsAt, scal
 import { SCENES } from './previewScenes'
 import { SECTIONS, Surf, type P, type Surface } from './previewSpots'
 import type { Editor } from './store'
+import { copyThemeTo, readIndex } from './libraries'
 import { ThemeDialog } from './ThemeDialog'
 
 /* ---------- The page: one row per icon, one column per place in the rules ---------- */
@@ -50,6 +51,37 @@ const SET_MAX = 6
 
 
 /** `onOpen` opens an icon in the editor, at a drawing size when one is given. */
+/** Copy the theme shown to another library in this browser. */
+function CopyTheme({ theme, from }: { theme: Theme; from: Editor['library'] }) {
+  const [note, setNote] = useState('')
+  const others = typeof localStorage === 'undefined' ? [] : readIndex(localStorage).libs.filter((l) => l.id !== from.id)
+  if (!others.length) return null
+  return (
+    <>
+      <select
+        className="pv-copy"
+        value=""
+        aria-label="Copy theme to another library"
+        title="Copy this theme to another library"
+        onChange={(e) => {
+          const to = others.find((l) => l.id === e.target.value)
+          if (!to) return
+          const name = copyThemeTo(localStorage, to.id, theme, from.name || 'this library')
+          setNote(`Copied to ${to.name} as ${name}.`)
+        }}
+      >
+        <option value="">Copy to…</option>
+        {others.map((l) => (
+          <option key={l.id} value={l.id}>
+            {l.name}
+          </option>
+        ))}
+      </select>
+      {note && <small className="pv-copied" role="status">{note}</small>}
+    </>
+  )
+}
+
 export function Preview({ ed, onOpen }: { ed: Editor; onOpen: (id: string, size?: number) => void }) {
   const [view, setView] = useState<View>('scenes')
   const [problemsOnly, setProblemsOnly] = useState(false)
@@ -153,6 +185,7 @@ export function Preview({ ed, onOpen }: { ed: Editor; onOpen: (id: string, size?
             )}
             <button className="pv-link" onClick={() => setEditing({ theme: fresh(`Theme ${own.length + 1}`), title: 'New theme' })}>New</button>
             <button className="pv-link" onClick={() => setEditing({ theme: fresh('Imported'), title: 'Import a theme', importing: true })}>Import</button>
+            <CopyTheme theme={theme} from={ed.library} />
           </div>
           {view !== 'scenes' && <div className="seg" role="radiogroup" aria-label="Light or dark">
             {(['light', 'dark'] as Mode[]).map((m) => (
