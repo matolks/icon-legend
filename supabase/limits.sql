@@ -1,6 +1,7 @@
 -- Run once in the Supabase SQL editor, after icons.sql. Safe to run again.
 -- These run inside Postgres, so they apply to anyone holding the key, even outside the app.
--- Worst case storage: 2,000 rows x 200 KB = 400 MB, which fits the free tier's 500 MB.
+-- Worst case storage: 1,500 rows x 300 KB = 450 MB, which fits the free tier's 500 MB.
+-- Rows allow 150 KB each of svgs and data, room for about eight sizes of a busy icon.
 
 alter table public.icons drop constraint if exists icons_id_length;
 alter table public.icons add constraint icons_id_length check (char_length(id) <= 64);
@@ -9,10 +10,10 @@ alter table public.icons drop constraint if exists icons_name_length;
 alter table public.icons add constraint icons_name_length check (char_length(name) <= 200);
 
 alter table public.icons drop constraint if exists icons_svgs_size;
-alter table public.icons add constraint icons_svgs_size check (octet_length(svgs::text) <= 100000);
+alter table public.icons add constraint icons_svgs_size check (octet_length(svgs::text) <= 150000);
 
 alter table public.icons drop constraint if exists icons_data_size;
-alter table public.icons add constraint icons_data_size check (octet_length(data::text) <= 100000);
+alter table public.icons add constraint icons_data_size check (octet_length(data::text) <= 150000);
 
 -- The private schema is not exposed by Supabase's API, so the counter can't be reset from outside.
 create schema if not exists private;
@@ -31,7 +32,7 @@ set search_path = ''
 as $$
 declare
   max_writes_per_minute constant integer := 300;
-  max_icons constant integer := 2000;
+  max_icons constant integer := 1500;
   this_window timestamptz := date_trunc('minute', now());
   used integer;
 begin

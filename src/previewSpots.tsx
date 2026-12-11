@@ -48,7 +48,7 @@ function ico(p: P, pt: number, c: ColorKey, frame?: [number, number], style?: CS
   const shown = pt * boostFor(p.icon, p.d)
   return (
     <span className="pv-icon" style={{ width: w * p.z, height: h * p.z, color: colorOf(c, p.theme), ...style }}>
-      <Glyph icon={p.icon} size={drawingFor(p.icon, p.d)} display={shown * p.z} />
+      <Glyph icon={p.icon} size={drawingFor(p.icon, p.d, shown)} display={shown * p.z} />
     </span>
   )
 }

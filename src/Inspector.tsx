@@ -3,7 +3,7 @@ import { AskPanel } from './AskPanel'
 import { Panel } from './Panel'
 import { mirrorHalf, repeatSlice, flatten, hollow, liveLabel, makeLive, outlineStroke, relive, type BooleanOp, type LiveOp } from './core/boolean'
 import { EMPTY, parseKey, type Selection } from './Canvas'
-import { axisOf, lineAngle, lineFrame, scaleAbout, shapeD, symAt, symCenter, symCopies, symmetrize, type Sym, type SymMode } from './core/geometry'
+import { axisOf, lineAngle, lineFrame, scaleAbout, shapeD, symAt, symCenter, symCopies, symmetrize, type Sym, type SymMode, gridShapes, offGridEdges } from './core/geometry'
 import { isMainMode, SymPicker } from './SymPicker'
 import { alignShapes, boundsOf, cornerAngles, evenRadii, flipShapes, pivotFor, pivotOf, openAt, removeSides, joinEnds, mapPoints, rotateShapes, skewShapes, toDiamond, type Align, type EndRef } from './core/geometry'
 import { sizesOf, uid, type Pt, type Shape } from './core/model'
@@ -295,6 +295,7 @@ export function Inspector({ ed, sel, setSel, step, say, sym, onEnterGroup }: Pro
   const [keepRatio, setKeepRatio] = useState(false)
   const [scalePct, setScalePct] = useState('')
   const [hollowW, setHollowW] = useState<number | null>(null)
+  const soft = selected.filter((s) => !s.locked && offGridEdges(s, variant.strokeWidth).length > 0)
 
   // Make symmetric. With one shape the line is the one shown on the canvas; with several,
   // each shape mirrors across its own middle unless a line was set.
@@ -715,6 +716,21 @@ export function Inspector({ ed, sel, setSel, step, say, sym, onEnterGroup }: Pro
                   Connect ends
                 </button>
                 {!canConnect && <span className="hint">Pick two open ends to join them.</span>}
+              </div>
+            )}
+            {!sel.nodes.length && soft.length > 0 && (
+              <div className="row">
+                <button
+                  title="Move and stretch slightly so the edges land on the ½ grid (⌘Z undoes it)"
+                  onClick={() => {
+                    const done = new Map(gridShapes(soft, variant.strokeWidth).map((s) => [s.id, s]))
+                    ed.editShapes((all) => all.map((s) => done.get(s.id) ?? s))
+                    say(`${soft.length === 1 ? 'Edges' : `${soft.length} shapes’ edges`} now on the ½ grid.`)
+                  }}
+                >
+                  Snap to grid
+                </button>
+                <span className="hint">{soft.length === selected.length ? 'Edges' : 'Some edges'} fall between half pixels and will look soft.</span>
               </div>
             )}
             {selected.length === 1 && !live && !sel.nodes.length && <p className="hint">Shift-click another shape to merge or cut with it.</p>}

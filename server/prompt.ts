@@ -45,7 +45,8 @@ ${recipes}
 - {"op":"combine","ids":[bottom,...,top],"how":"unite"|"subtract"|"intersect"|"exclude","id":"<new id>"}   subtract cuts the upper shapes out of the bottom one
 - {"op":"align","ids":[..],"how":"left"|"hcenter"|"right"|"top"|"vcenter"|"bottom","to":"canvas"|"each-other"}
 - {"op":"mirror","ids":[..],"axis":"x"|"y","at":<line position, default the middle>}   adds mirrored copies with ids "<id>-m"
-- {"op":"snap","ids":[..],"step":0.5}   snap points to the grid
+- {"op":"grid","ids":[..]}   move and stretch shapes slightly so their edges land on the ½ grid and draw crisp (ids optional: all)
+- {"op":"snap","ids":[..],"step":0.5}   round every point to the grid (bends curves; prefer grid)
 - {"op":"order","ids":[..],"to":"front"|"back"}
 Ops run in order and later ops can use ids added earlier. "about" defaults to the shapes' middle.
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { copySize, defaultStroke, newIcon, shapesFor, uid, withShapes, withStroke, type Icon, type Library, type Shape } from './core/model'
+import { copySize, newIcon, shapesFor, styleSizes, styleStroke, uid, withShapes, withStroke, withStyleSizes, type Icon, type Library, type LibraryStyle, type Shape } from './core/model'
 import { syncGen } from './core/shapes'
 import { mergeLibraries } from './core/libraryFile'
 import { readLibrary, writeLibrary } from './libraries'
@@ -136,7 +136,7 @@ export function useEditor(libraryId: string) {
 
   const addSize = useCallback(
     (s: number) => {
-      editIcon((i) => (i.variants[s] ? i : { ...i, variants: { ...i.variants, [s]: { strokeWidth: defaultStroke(s), shapes: null } } }))
+      editIcon((i) => (i.variants[s] ? i : { ...i, variants: { ...i.variants, [s]: { strokeWidth: styleStroke(libRef.current.style, s), shapes: null } } }))
       setSize(s)
     },
     [editIcon],
@@ -157,7 +157,7 @@ export function useEditor(libraryId: string) {
   const rename = useCallback((name: string) => editIcon((i) => ({ ...i, name }), true), [editIcon])
 
   const addIcon = useCallback(() => {
-    const icon = newIcon(`Untitled ${libRef.current.icons.length + 1}`)
+    const icon = newIcon(`Untitled ${libRef.current.icons.length + 1}`, libRef.current.style)
     // Newest first, so a new icon lands at the top of the list, next to the New button.
     update((l) => ({ ...l, icons: [icon, ...l.icons] }))
     setActiveId(icon.id)
@@ -244,6 +244,27 @@ export function useEditor(libraryId: string) {
     [commit],
   )
 
+  /**
+   * Change the library's sizes and strokes, for new icons. With `everyIcon`, existing icons
+   * also get any size they lack and the library's stroke at each listed size, as one undo step.
+   */
+  const setStyle = useCallback(
+    (style: LibraryStyle, everyIcon: boolean) => {
+      update((l) => {
+        if (!everyIcon) return { ...l, style }
+        const sizes = styleSizes(style)
+        const icons = l.icons.map((i) => {
+          const grown = withStyleSizes(i, style)
+          const variants = { ...grown.variants }
+          for (const s of sizes) variants[s] = { ...variants[s], strokeWidth: styleStroke(style, s) }
+          return { ...grown, variants }
+        })
+        return { ...l, style, icons }
+      })
+    },
+    [update],
+  )
+
   const removeIcon = useCallback(
     (id: string) => {
       update((l) => {
@@ -283,6 +304,7 @@ export function useEditor(libraryId: string) {
     replaceIcon,
     importLibrary,
     renameLibrary,
+    setStyle,
     setTags,
     renameTag,
     setTagColor,

@@ -1,5 +1,5 @@
 import { combine } from './boolean'
-import { alignShapes, boundsOf, flipShapes, makeEllipse, makeLine, makeRect, mapPoints, pivotFor, rotateShapes, scaleAbout, shapeD, snapShapes, type Align, type Box } from './geometry'
+import { alignShapes, boundsOf, flipShapes, gridShapes, makeEllipse, makeLine, makeRect, mapPoints, pivotFor, rotateShapes, scaleAbout, shapeD, snapShapes, type Align, type Box } from './geometry'
 import { uid, type Contour, type PathNode, type Shape } from './model'
 import { makeShape, SPECS } from './shapes'
 
@@ -38,9 +38,10 @@ export type Op =
   | { op: 'align'; ids: string[]; how: Align; to?: 'canvas' | 'each-other' }
   | { op: 'mirror'; ids: string[]; axis: 'x' | 'y'; at?: number }
   | { op: 'snap'; ids?: string[]; step: number }
+  | { op: 'grid'; ids?: string[]; step?: number; stroke?: number }
   | { op: 'order'; ids: string[]; to: 'front' | 'back' }
 
-export const OP_NAMES = ['add', 'delete', 'move', 'fit', 'scale', 'rotate', 'flip', 'paint', 'radius', 'combine', 'align', 'mirror', 'snap', 'order'] as const
+export const OP_NAMES = ['add', 'delete', 'move', 'fit', 'scale', 'rotate', 'flip', 'paint', 'radius', 'combine', 'align', 'mirror', 'snap', 'grid', 'order'] as const
 
 export type OpsResult = { shapes: Shape[]; added: string[]; errors: string[] }
 
@@ -111,6 +112,16 @@ export function applyOps(start: Shape[], ops: Op[], size: number, only?: string[
         if (shapes.some((x) => x.id === s.id)) s.id = `${s.id}-${uid().slice(0, 3)}`
         shapes = [...shapes, s]
         added.push(s.id)
+        return
+      }
+      if (o.op === 'grid') {
+        const step = o.step ?? 0.5
+        if (!(step > 0)) return fail('step must be above 0')
+        const pick = o.ids ?? shapes.filter((s) => allowed(s.id)).map((s) => s.id)
+        const blocked = pick.filter((id) => !allowed(id))
+        if (blocked.length) return fail(`${blocked.join(', ')} is outside the selection`)
+        const done = new Map(gridShapes(shapes.filter((s) => pick.includes(s.id)), o.stroke ?? 0, step).map((s) => [s.id, s]))
+        shapes = shapes.map((s) => done.get(s.id) ?? s)
         return
       }
       if (o.op === 'snap' && !o.ids) {

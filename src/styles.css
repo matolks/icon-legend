@@ -866,3 +866,18 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .lib-actions { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 8px; border-top: 1px solid var(--vellum-2); }
 .lib-actions button { padding: 6px 9px; border-radius: 5px; }
 .lib-pop .hint { margin: 0; }
+
+/* Sizes and strokes, in the library menu */
+.style-form { display: flex; flex-direction: column; gap: 8px; }
+.style-form .lib-heading { margin: 2px 0 0; }
+.style-form table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.style-form th { text-align: left; font: 10px/1 var(--data); color: var(--graphite); padding: 0 4px 4px; }
+.style-form td { padding: 2px 4px; }
+.style-form td:first-child { font: 12px/1 var(--data); }
+.style-form td input { width: 72px; }
+.style-form td:last-child { width: 24px; text-align: right; }
+.style-form .tile-x { position: static; }
+.style-add { display: flex; gap: 6px; }
+.style-add input { width: 72px; }
+.style-every { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; color: var(--graphite); }
+.style-every input { margin-top: 2px; }

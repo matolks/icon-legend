@@ -133,11 +133,19 @@ export const DISTANCE_BOOST = 1.1
 
 export type Drawing = 16 | 24
 
-/** The drawing a place uses, or the nearest one an icon has when it lacks that size. */
-export function drawingFor(icon: Icon, want: Drawing): number {
-  if (icon.variants[want]) return want
-  let best = icon.source
-  for (const s of sizesOf(icon)) if (Math.abs(s - want) < Math.abs(best - want)) best = s
+/**
+ * The drawing a place uses. The place names 16 or 24, and that stays its drawing, but an extra
+ * size the icon has (20, 32…) takes over when it's nearer to the size on screen, so a 20 drawing
+ * serves a 19 pt place better than a stretched 24. Lacking the named size, the nearest one wins.
+ */
+export function drawingFor(icon: Icon, want: Drawing, shown: number = want): number {
+  const other = want === 16 ? 24 : 16
+  let best = icon.variants[want] ? want : icon.source
+  const off = (s: number) => Math.abs(s - shown)
+  for (const s of sizesOf(icon)) {
+    if (s === other && icon.variants[want]) continue
+    if (off(s) < off(best) - 1e-9) best = s
+  }
   return best
 }
 
@@ -149,8 +157,8 @@ export function boostFor(icon: Icon, drawing: Drawing): number {
 
 /** What a place does to an icon: the drawing, the size it shows at, and its stroke there. */
 export function scaling(icon: Icon, pt: number, drawing: Drawing) {
-  const master = drawingFor(icon, drawing)
   const shown = pt * boostFor(icon, drawing)
+  const master = drawingFor(icon, drawing, shown)
   const scale = shown / master
   return { master, shown, scale, stroke: icon.variants[master].strokeWidth * scale, stretched: scale < 0.75 || scale > 1.25 }
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { databaseReady, listLibraries, loadLibrary, type RemoteLibrary } from './database'
 import { addLibrary, createLibrary, readIndex, type LibEntry } from './libraries'
 import type { Editor } from './store'
+import { StyleForm } from './StyleForm'
 
 export type LibraryControls = { open: (id: string) => void; remove: (id: string) => void }
 
@@ -15,6 +16,7 @@ export function LibraryMenu({ ed, libraries }: { ed: Editor; libraries: LibraryC
   const [renaming, setRenaming] = useState(false)
   const [name, setName] = useState('')
   const [confirm, setConfirm] = useState(false)
+  const [styling, setStyling] = useState(false)
   const [remote, setRemote] = useState<RemoteLibrary[]>([])
   const [remoteNote, setRemoteNote] = useState('')
   const box = useRef<HTMLDivElement>(null)
@@ -89,6 +91,11 @@ export function LibraryMenu({ ed, libraries }: { ed: Editor; libraries: LibraryC
           <path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
+      {styling && (
+        <div className="lib-pop">
+          <StyleForm ed={ed} onDone={() => setStyling(false)} />
+        </div>
+      )}
       {open && (
         <div className="lib-pop" role="menu">
           <ul className="lib-list">
@@ -130,6 +137,15 @@ export function LibraryMenu({ ed, libraries }: { ed: Editor; libraries: LibraryC
               Rename
             </button>
             <button role="menuitem" onClick={duplicate}>Duplicate</button>
+            <button
+              role="menuitem"
+              onClick={() => {
+                close()
+                setStyling(true)
+              }}
+            >
+              Sizes and strokes
+            </button>
             {list.length > 1 &&
               (confirm ? (
                 <button role="menuitem" className="quiet-danger" onClick={() => libraries.remove(here)}>

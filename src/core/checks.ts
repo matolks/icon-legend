@@ -1,5 +1,5 @@
-import { boundsOf } from './geometry'
-import { edgePadding, onGrid } from './guideRules'
+import { boundsOf, offGridEdges } from './geometry'
+import { edgePadding } from './guideRules'
 import { shapesFor, type Icon, type Shape } from './model'
 
 export type Finding = { level: 'error' | 'warn'; message: string; ids?: string[] }
@@ -31,13 +31,9 @@ export function checkShapes(shapes: Shape[], size: number, strokeWidth: number):
   })
   if (inPad.length) out.push({ level: 'warn', message: `Ink reaches into the ${pad} px edge padding.`, ids: inPad.map((s) => s.id) })
 
-  // Crisp edges: a filled shape's straight sides should sit on the half-pixel grid.
-  const blurry = visible.filter((s) => {
-    const b = boundsOf([s])!
-    const e = s.stroke && !s.fill ? [b.x, b.y, b.x + b.w, b.y + b.h].map((v) => v - strokeWidth / 2) : [b.x, b.y, b.x + b.w, b.y + b.h]
-    return e.some((v) => !onGrid(v, 0.5))
-  })
-  if (blurry.length) out.push({ level: 'warn', message: 'Some edges fall between half pixels and will look soft.', ids: blurry.map((s) => s.id) })
+  // Crisp edges: the ink's straight sides should sit on the half-pixel grid.
+  const blurry = visible.filter((s) => offGridEdges(s, strokeWidth).length > 0)
+  if (blurry.length) out.push({ level: 'warn', message: 'Some edges fall between half pixels and will look soft. The grid op fixes it.', ids: blurry.map((s) => s.id) })
 
   const tiny = visible.filter((s) => {
     const b = boundsOf([s])!

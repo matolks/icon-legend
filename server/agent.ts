@@ -97,6 +97,8 @@ export async function draw(job: DrawJob, model: Model, deflate: Deflate): Promis
     }
     // An empty list after a fix request means "it's right as it is": keep the earlier report.
     if (ops.length) {
+      // The grid op needs the stroke to find the ink's edges; the model needn't know to send it.
+      ops = ops.map((o) => (o.op === 'grid' && o.stroke === undefined ? { ...o, stroke: strokeWidth } : o))
       const res = applyOps(shapes, ops, size, only)
       shapes = res.shapes
       errors = res.errors
