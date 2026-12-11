@@ -17,6 +17,21 @@ describe('screens', () => {
     expect(html).toContain('My icons')
     expect(html).toContain('default')
     expect(html).toContain('New library')
+    // Getting started shows until it's hidden.
+    expect(html).toContain('Getting started')
+    expect(html).toContain('0 of 3')
+    expect(html).toContain('claude mcp add icon-legend')
+  })
+
+  it('hides getting started once dismissed', async () => {
+    const { writeFirstRun } = await import('./firstRun')
+    writeFirstRun(localStorage, { hidden: true })
+    const { Libraries } = await import('./LibrariesPage')
+    const html = renderToStaticMarkup(<Libraries onOpen={() => {}} onSettings={() => {}} />)
+    expect(html).not.toContain('Getting started')
+    const { SettingsDialog } = await import('./Settings')
+    expect(renderToStaticMarkup(<SettingsDialog onOpen={() => {}} onClose={() => {}} />)).toContain('Show the getting started list again')
+    writeFirstRun(localStorage, { hidden: false })
   })
 
   it('shows the database and agent settings with no key box for the agent', async () => {

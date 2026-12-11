@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { isBlank } from './core/export'
 import { databaseProblem, databaseReady, listLibraries, loadLibrary, type RemoteLibrary } from './database'
+import { FirstRun } from './FirstRun'
 import { addLibrary, createLibrary, DEFAULT_ID, readIndex, readLibrary } from './libraries'
 import { Glyph } from './ProofStrip'
+import type { SettingsSection } from './Settings'
 
 /**
  * The first screen: every library in this browser, plus any in the database that aren't here
  * yet. Opening a database one keeps a copy in this browser first.
  */
-export function Libraries({ onOpen, onSettings }: { onOpen: (id: string) => void; onSettings: () => void }) {
+export function Libraries({ onOpen, onSettings }: { onOpen: (id: string) => void; onSettings: (section?: SettingsSection) => void }) {
   const local = useMemo(() => {
     const idx = readIndex(localStorage)
     // The default library first, then the rest by name.
@@ -48,13 +50,14 @@ export function Libraries({ onOpen, onSettings }: { onOpen: (id: string) => void
           ) : (
             <>
               No database. {databaseProblem}{' '}
-              <button className="pv-link" onClick={onSettings}>
+              <button className="pv-link" onClick={() => onSettings('database')}>
                 Set it up
               </button>
             </>
           )}
         </p>
       </div>
+      <FirstRun onSettings={onSettings} />
       {note && <p className="hint" role="status">{note}</p>}
 
       <ul className="home-grid libs-grid">

@@ -3,6 +3,7 @@ import SCHEMA from '../supabase/schema.sql?raw'
 import { health, type Health } from './agentClient'
 import { databaseProblem, databaseReady, databaseSource, listLibraries, loadLibrary, sqlEditorUrl, testConnection, type RemoteLibrary, type SetupReport } from './database'
 import { clearDbSettings, writeDbSettings } from './dbSettings'
+import { FIRST_RUN_EVENT, readFirstRun, writeFirstRun } from './firstRun'
 import { addLibrary, readIndex } from './libraries'
 
 /** Set before a reload so Settings opens again once the app is back. */
@@ -37,11 +38,14 @@ function hostOf(url: string): string {
 }
 
 /** A small button that copies text and says so for a moment. */
-function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+export function CopyButton({ text, label = 'Copy', onCopy }: { text: string; label?: string; onCopy?: () => void }) {
   const [done, setDone] = useState<'' | 'ok' | 'no'>('')
   const copy = () => {
     navigator.clipboard?.writeText(text).then(
-      () => setDone('ok'),
+      () => {
+        setDone('ok')
+        onCopy?.()
+      },
       () => setDone('no'),
     )
     setTimeout(() => setDone(''), 1600)
@@ -54,12 +58,12 @@ function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) 
 }
 
 /** A command on one line with its own Copy button. */
-function Command({ label, text }: { label?: string; text: string }) {
+export function Command({ label, text, onCopy }: { label?: string; text: string; onCopy?: () => void }) {
   return (
     <div className="set-cmd">
       {label && <span className="set-cmd-label">{label}</span>}
       <code>{text}</code>
-      <CopyButton text={text} />
+      <CopyButton text={text} onCopy={onCopy} />
     </div>
   )
 }
@@ -68,11 +72,20 @@ function Command({ label, text }: { label?: string; text: string }) {
  * Settings, from the gear in the header. The database URL and publishable key can live in this
  * browser (they're meant to be public); model keys never do, they stay in server/.env.
  */
-export function SettingsDialog({ onOpen, onClose }: { onOpen: (id: string) => void; onClose: () => void }) {
+export type SettingsSection = 'database' | 'agents'
+
+export function SettingsDialog({ onOpen, onClose, section }: { onOpen: (id: string) => void; onClose: () => void; section?: SettingsSection }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const [guide, setGuide] = useState(() => (typeof localStorage === 'undefined' ? false : readFirstRun(localStorage).hidden))
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal()
-  }, [])
+    if (section) dialog.current?.querySelector(`#set-${section === 'database' ? 'db' : 'agents'}`)?.scrollIntoView({ block: 'start' })
+  }, [section])
+  const showGuide = () => {
+    writeFirstRun(localStorage, { hidden: false })
+    window.dispatchEvent(new Event(FIRST_RUN_EVENT))
+    setGuide(false)
+  }
   const open = (id: string) => {
     dialog.current?.close()
     onOpen(id)
@@ -90,6 +103,13 @@ export function SettingsDialog({ onOpen, onClose }: { onOpen: (id: string) => vo
         </div>
         <DatabaseSection onOpen={open} />
         <AgentSection />
+        {guide && (
+          <p className="set-foot">
+            <button className="pv-link" onClick={showGuide}>
+              Show the getting started list again
+            </button>
+          </p>
+        )}
       </div>
     </dialog>
   )
@@ -330,8 +350,8 @@ function AgentSection() {
   const how = typeof state === 'object' && state ? [state.backend ? BACKEND_NAMES[state.backend] : null, state.model].filter(Boolean).join(' · ') : ''
 
   return (
-    <section className="set-agents" aria-label="Agents">
-      <h3 className="set-title">Agents</h3>
+    <section className="set-agents" aria-labelledby="set-agents">
+      <h3 id="set-agents" className="set-title">Agents</h3>
       <div className="set-card set-agent">
         <div className="set-agent-head">
           <b>Claude Code and Codex</b>
