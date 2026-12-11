@@ -20,12 +20,14 @@ describe('screens', () => {
   })
 
   it('shows the database and agent settings with no key box for the agent', async () => {
-    const { Settings } = await import('./Settings')
-    const html = renderToStaticMarkup(<Settings onOpen={() => {}} />)
-    expect(html).toContain('Project URL')
-    expect(html).toContain('Publishable key')
+    const { SettingsDialog } = await import('./Settings')
+    const html = renderToStaticMarkup(<SettingsDialog onOpen={() => {}} onClose={() => {}} />)
+    // Not connected: one Connect button, and the form only opens from it.
+    expect(html).toContain('Connect database')
+    expect(html).not.toContain('<input')
+    expect(html).toContain('No API key needed')
+    expect(html).toContain('claude mcp add icon-legend')
     expect(html).toContain('server/.env')
-    expect(html.match(/<input/g)).toHaveLength(2)
   })
 
   it('draws the preview in each view without breaking', async () => {

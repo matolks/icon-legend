@@ -16,8 +16,8 @@ import { isMainMode } from './SymPicker'
 import { Glyph, ProofStrip } from './ProofStrip'
 import { DEFAULT_ID, deleteLibrary, setOpen } from './libraries'
 import { Libraries } from './LibrariesPage'
-import { BACK_TO_SETTINGS, Settings } from './Settings'
-import { Brand, TopBar } from './TopBar'
+import { BACK_TO_SETTINGS, SettingsDialog } from './Settings'
+import { Brand, SettingsButton, TopBar } from './TopBar'
 import type { LibraryControls } from './LibraryMenu'
 import { useEditor, type Editor } from './store'
 
@@ -66,17 +66,19 @@ function Toggle({ on, set, label, title, icon }: { on: boolean; set: (v: boolean
   )
 }
 
-type Screen = { kind: 'libraries' } | { kind: 'settings' } | { kind: 'library'; id: string }
+type Screen = { kind: 'libraries' } | { kind: 'library'; id: string }
 
 /**
  * Libraries first; opening one shows its icons. Switching library remounts the whole editor
  * under the new id, so each keeps its own undo history and nothing leaks between them.
  */
 export function App() {
-  const [screen, setScreen] = useState<Screen>(() => {
-    const back = sessionStorage.getItem(BACK_TO_SETTINGS)
+  const [screen, setScreen] = useState<Screen>({ kind: 'libraries' })
+  // Settings reloads the page after connecting; it opens again once the app is back.
+  const [settings, setSettings] = useState(() => {
+    const back = !!sessionStorage.getItem(BACK_TO_SETTINGS)
     sessionStorage.removeItem(BACK_TO_SETTINGS)
-    return back ? { kind: 'settings' } : { kind: 'libraries' }
+    return back
   })
   // Deleting the open library waits until its editor has unmounted and saved for the last time.
   const doomed = useRef<string | null>(null)
@@ -95,17 +97,23 @@ export function App() {
       } else deleteLibrary(localStorage, id)
     },
   }
-  const go = (s: 'libraries' | 'settings') => setScreen({ kind: s })
-  if (screen.kind === 'library') return <Studio key={screen.id} libraryId={screen.id} libraries={libraries} go={go} />
+  const openSettings = () => setSettings(true)
   return (
-    <div className="app full">
-      <TopBar on={screen.kind} go={go} />
-      {screen.kind === 'libraries' ? <Libraries onOpen={openLibrary} onSettings={() => go('settings')} /> : <Settings onOpen={openLibrary} />}
-    </div>
+    <>
+      {screen.kind === 'library' ? (
+        <Studio key={screen.id} libraryId={screen.id} libraries={libraries} onLibraries={() => setScreen({ kind: 'libraries' })} onSettings={openSettings} />
+      ) : (
+        <div className="app full">
+          <TopBar onSettings={openSettings} />
+          <Libraries onOpen={openLibrary} onSettings={openSettings} />
+        </div>
+      )}
+      {settings && <SettingsDialog onOpen={openLibrary} onClose={() => setSettings(false)} />}
+    </>
   )
 }
 
-function Studio({ libraryId, libraries, go }: { libraryId: string; libraries: LibraryControls; go: (s: 'libraries' | 'settings') => void }) {
+function Studio({ libraryId, libraries, onLibraries, onSettings }: { libraryId: string; libraries: LibraryControls; onLibraries: () => void; onSettings: () => void }) {
   const root = useEditor(libraryId)
   const [openGroup, setOpenGroup] = useState<string | null>(null)
   const group = openGroup ? root.shapes.find((s) => s.id === openGroup && s.bool) : undefined
@@ -461,7 +469,7 @@ function Studio({ libraryId, libraries, go }: { libraryId: string; libraries: Li
       <header className="top">
         <Brand />
         <nav className="views" aria-label="Views">
-          <button className="view back" onClick={() => go('libraries')} title="All libraries">
+          <button className="view back" onClick={onLibraries} title="All libraries">
             ‹ Libraries
           </button>
           {VIEWS.map((v) => (
@@ -469,9 +477,6 @@ function Studio({ libraryId, libraries, go }: { libraryId: string; libraries: Li
               {v.label}
             </button>
           ))}
-          <button className="view" onClick={() => go('settings')}>
-            Settings
-          </button>
         </nav>
         {view === 'edit' && (
           <label className="name-wrap" title="Rename this icon">
@@ -538,6 +543,7 @@ function Studio({ libraryId, libraries, go }: { libraryId: string; libraries: Li
             </div>
           </>
         )}
+        <SettingsButton onClick={onSettings} />
         <button className="export-btn" onClick={() => setExportOpen(true)}>
           <HIcon d="M8 2.5v8M4.5 7L8 10.5 11.5 7M2.5 13.5h11" />
           Export

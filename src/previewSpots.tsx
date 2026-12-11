@@ -735,3 +735,14 @@ function menu(p: P, c: ColorKey, label: string) {
     </span>
   )
 }
+
+/** The surface a place sits on: straight on the page, or on a panel, sheet, glass bar or list. */
+export function Surf({ on, z, children }: { on: Surface; z: number; children: ReactNode }) {
+  if (on === 'background') return <>{children}</>
+  const cls = on === 'glassbar' ? 'pv-surf glassbar fill-glass' : `pv-surf ${on}`
+  return (
+    <span className={cls} style={on === 'list' ? { width: 200 * z } : undefined}>
+      {children}
+    </span>
+  )
+}
