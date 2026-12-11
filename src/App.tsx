@@ -12,7 +12,7 @@ import { Home } from './Home'
 import { ShapePicker } from './ShapePicker'
 import { PRESETS, type Preset } from './shapes'
 import { Preview } from './Preview'
-import { isMainMode, ModeIcon, modeLabel, modeTitle, SymPicker } from './SymPicker'
+import { isMainMode } from './SymPicker'
 import { Glyph, ProofStrip } from './ProofStrip'
 import { useEditor, type Editor } from './store'
 
@@ -89,7 +89,6 @@ export function App() {
   const [mirrorOn, setMirrorOn] = useState(false)
   const [symMode, setSymModeState] = useState<SymMode>({ kind: 'mirror', angle: 90 })
   const [moreMode, setMoreMode] = useState<SymMode>({ kind: 'mirror', angle: 45 })
-  const [moreOpen, setMoreOpen] = useState(false)
   const setSymMode = (m: SymMode) => {
     setSymModeState(m)
     if (!isMainMode(m)) setMoreMode(m)
@@ -257,21 +256,17 @@ export function App() {
     setOpen: setSymOpen,
     showLine: showSymLine,
     setShowLine: setShowSymLine,
+    mirrorOn,
+    setMirrorOn: (on) => {
+      setMirrorOn(on)
+      if (on && tool !== 'node') setTool('node')
+    },
   }
   const symGuide: SymGuide | null =
     symOpen && (showSymLine || symPreview) && symSelected.length && !sel.nodes.length
       ? { sym, band, preview: symPreview, setPoint: setSymPoint, setBand: symControls.setBand }
       : null
 
-  // The extra symmetries' popover closes on a click anywhere else.
-  useEffect(() => {
-    if (!moreOpen) return
-    const close = (e: PointerEvent) => {
-      if (!(e.target as Element).closest?.('.mirror-more')) setMoreOpen(false)
-    }
-    document.addEventListener('pointerdown', close)
-    return () => document.removeEventListener('pointerdown', close)
-  }, [moreOpen])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -488,102 +483,6 @@ export function App() {
         </div>
         {view === 'edit' && (
           <>
-            <div className="hseg" role="group" aria-label="Guides">
-              <Toggle
-                on={centerSnap}
-                set={setCenterSnap}
-                label="Center"
-                title="Gently pull a moving selection to the center of the canvas. Hold ⌘ to ignore it."
-                icon={<HIcon d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3" solid="M8 6a2 2 0 1 1 0 4a2 2 0 1 1 0-4z" />}
-              />
-              <Toggle
-                on={keylines}
-                set={setKeylines}
-                label="Keylines"
-                title="Draw Material's keyline shapes: circle, square and the two rectangles that look the same size"
-                icon={<HIcon d="M2.5 2.5h11v11h-11zM8 3a5 5 0 1 1 0 10a5 5 0 1 1 0-10z" />}
-              />
-              <Toggle
-                on={showGaps}
-                set={setShowGaps}
-                label="Spacing"
-                title="Show the space around a selection, to the nearest shape or the canvas edge."
-                icon={<HIcon d="M2 3v10M14 3v10M4.5 8h7M6 6.5L4.5 8 6 9.5M10 6.5l1.5 1.5L10 9.5" />}
-              />
-            </div>
-            <div className="hseg mirror-seg" role="radiogroup" aria-label="Mirror point edits" title="Mirror: moving a point, a curve handle or a side changes its match across the line (or round the centre) too. Works in Edit points (A).">
-              <span className="hseg-label">Mirror</span>
-              {(
-                [
-                  [null, 'Off', 'Mirror off'],
-                  [{ kind: 'mirror', angle: 90 }, '↔', 'Left and right mirror each other'],
-                  [{ kind: 'mirror', angle: 0 }, '↕', 'Top and bottom mirror each other'],
-                ] as const
-              ).map(([m, text, title]) => {
-                const on = m === null ? !mirrorOn : mirrorOn && symMode.kind === 'mirror' && symMode.angle === m.angle
-                return (
-                  <button
-                    key={text}
-                    role="radio"
-                    aria-checked={on}
-                    className={on ? 'hseg-btn on' : 'hseg-btn'}
-                    title={title}
-                    onClick={() => {
-                      setMoreOpen(false)
-                      if (!m) return setMirrorOn(false)
-                      setMirrorOn(true)
-                      setSymMode(m)
-                      if (tool !== 'node') setTool('node')
-                    }}
-                  >
-                    {text}
-                  </button>
-                )
-              })}
-              <span className="mirror-more">
-                <button
-                  role="radio"
-                  aria-checked={mirrorOn && !isMainMode(symMode)}
-                  aria-haspopup="dialog"
-                  aria-expanded={moreOpen}
-                  className={mirrorOn && !isMainMode(symMode) ? 'hseg-btn on' : 'hseg-btn'}
-                  title={`${modeTitle(moreMode)}. Click again for other angles, or turns around a centre.`}
-                  onClick={() => {
-                    // The first click turns on the last extra symmetry; once it's on, clicks open the choices.
-                    if (mirrorOn && !isMainMode(symMode)) return setMoreOpen(!moreOpen)
-                    setMirrorOn(true)
-                    setSymMode(moreMode)
-                    setMoreOpen(true)
-                    if (tool !== 'node') setTool('node')
-                  }}
-                >
-                  <ModeIcon mode={moreMode} />
-                  {modeLabel(moreMode)}
-                  <svg viewBox="0 0 8 8" width="7" height="7" aria-hidden="true"><path d="M1.5 3l2.5 2.5L6.5 3" fill="none" stroke="currentColor" strokeWidth="1.2" /></svg>
-                </button>
-                {moreOpen && (
-                  <div className="mirror-pop" role="dialog" aria-label="More symmetries">
-                    <SymPicker
-                      mode={!isMainMode(symMode) ? symMode : moreMode}
-                      setMode={(m) => {
-                        setMirrorOn(true)
-                        setSymMode(m)
-                        if (tool !== 'node') setTool('node')
-                      }}
-                    />
-                    <p className="mirror-pop-hint">The line or centre is the one in Symmetry, where it can be moved.</p>
-                  </div>
-                )}
-              </span>
-            </div>
-            <div className="hseg" role="radiogroup" aria-label="Snap to grid">
-              <span className="hseg-label">Snap</span>
-              {STEPS.map((st) => (
-                <button key={st.value} role="radio" aria-checked={step === st.value} className={step === st.value ? 'hseg-btn on' : 'hseg-btn'} title={st.title} onClick={() => setStep(st.value)}>
-                  {st.label}
-                </button>
-              ))}
-            </div>
             <div className="hseg" role="group" aria-label="History">
               <button className="hseg-btn icon" onClick={ed.undo} disabled={!ed.canUndo} title="Undo (⌘Z)" aria-label="Undo">
                 <HIcon d="M5.5 3.5L2.5 6.5l3 3M2.5 6.5h7a4 4 0 0 1 0 8H7" />
@@ -719,6 +618,39 @@ export function App() {
           </div>
         )}
           <Canvas ed={ed} tool={tool} setTool={setTool} sel={sel} setSel={setSel} step={step} centerSnap={centerSnap} showGaps={showGaps} preset={preset} ink={root.shapes} inGroup={!!group} keylines={keylines} mirror={mirrorOn ? { sym, guessed: symGuessed } : null} setSymPoint={setSymPoint} sym={symGuide} selectMode={selectMode} onEnterGroup={enterGroup} onExitGroup={exitGroup} />
+          <div className="stage-bar" role="toolbar" aria-label="Canvas">
+              <div className="hseg" role="group" aria-label="Guides">
+                <Toggle
+                  on={centerSnap}
+                  set={setCenterSnap}
+                  label="Center"
+                  title="Gently pull a moving selection to the center of the canvas. Hold ⌘ to ignore it."
+                  icon={<HIcon d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3" solid="M8 6a2 2 0 1 1 0 4a2 2 0 1 1 0-4z" />}
+                />
+                <Toggle
+                  on={keylines}
+                  set={setKeylines}
+                  label="Keylines"
+                  title="Draw Material's keyline shapes: circle, square and the two rectangles that look the same size"
+                  icon={<HIcon d="M2.5 2.5h11v11h-11zM8 3a5 5 0 1 1 0 10a5 5 0 1 1 0-10z" />}
+                />
+                <Toggle
+                  on={showGaps}
+                  set={setShowGaps}
+                  label="Spacing"
+                  title="Show the space around a selection, to the nearest shape or the canvas edge."
+                  icon={<HIcon d="M2 3v10M14 3v10M4.5 8h7M6 6.5L4.5 8 6 9.5M10 6.5l1.5 1.5L10 9.5" />}
+                />
+              </div>
+              <div className="hseg" role="radiogroup" aria-label="Snap to grid">
+                <span className="hseg-label">Snap</span>
+                {STEPS.map((st) => (
+                  <button key={st.value} role="radio" aria-checked={step === st.value} className={step === st.value ? 'hseg-btn on' : 'hseg-btn'} title={st.title} onClick={() => setStep(st.value)}>
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+          </div>
         </main>
 
         <Inspector ed={ed} sel={sel} setSel={setSel} step={step} say={say} sym={symControls} onEnterGroup={enterGroup} />
