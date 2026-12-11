@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { checkTheme, defaultRoleSizes, isColor, isStretched, nearestMaster, starterTheme, themeFromText, themesOf } from './theme'
+import { checkTheme, defaultRoleSizes, isColor, isStretched, nearestMaster, starterTheme, themesOf } from './theme'
+import { themeFromText } from './themeImport'
 
 describe('themes', () => {
   it('starts every library with a starter that it does not store', () => {

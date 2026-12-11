@@ -139,6 +139,31 @@ describe('MCP themes and style', () => {
     expect(call(store, 'set_look', {}).isError).toBe(true)
   })
 
+  it('makes a theme from code files and reports what it found', () => {
+    const store = memory({ icons: [], name: 'My icons' })
+    const tpl = JSON.parse(textOf(call(store, 'theme_template', {})).split('\nColours')[0])
+    expect(tpl.format).toBe('icon-legend-theme/1')
+    tpl.name = 'Acme'
+    tpl.light.accent = '#e11d48'
+    tpl.radius = 10
+    const out = textOf(call(store, 'import_theme', { files: [{ name: 'theme.json', text: JSON.stringify(tpl) }, { name: 'globals.css', text: '.dark { --background: #0b0b0c; }' }] }))
+    expect(out).toMatch(/^Added Acme \(/)
+    expect(out).toContain('Read theme.json: theme file; globals.css: CSS.')
+    expect(out).toContain('Not found, kept')
+    const saved = store.lib.style!.themes![0]
+    expect(saved).toMatchObject({ name: 'Acme', radius: 10 })
+    expect(saved.light.accent).toBe('#e11d48')
+    expect(saved.dark.background).toBe('#0b0b0c')
+    const again = textOf(call(store, 'import_theme', { id: saved.id, files: [{ text: ':root { --primary: #0ea5e9; }' }] }))
+    expect(again).toMatch(/^Updated Acme/)
+    expect(store.lib.style!.themes).toHaveLength(1)
+    expect(store.lib.style!.themes![0]).toMatchObject({ radius: 10, light: { accent: '#0ea5e9' } })
+    const bad = call(store, 'import_theme', { files: [{ name: 'theme.json', text: JSON.stringify({ ...tpl, light: { accent: 'var(--x)' } }) }] })
+    expect(bad.isError).toBe(true)
+    expect(textOf(bad)).toContain('light.accent is "var(--x)"')
+    expect(call(store, 'import_theme', { files: [] }).isError).toBe(true)
+  })
+
   it('keeps a locked style and reports style fit', () => {
     const store = memory({ icons: [], style: { sizes: [24], strokes: { 24: 1.5 }, locked: true } })
     call(store, 'create_icon', { name: 'Card', size: 24, ops: [{ op: 'add', shape: { kind: 'rect', x: 4, y: 4, w: 16, h: 16 } }] })
