@@ -68,6 +68,7 @@ A library is a set of icons that belong together, like everything for one app. T
 - **Import…** adds libraries from a file. If one is already here, you choose to keep both or replace it.
 - **Export…** downloads one, several or all libraries, either as a **library file** (everything, to load back later or on another computer) or as **SVGs** in a ZIP, a folder per library.
 - Inside a library, the menu next to its name renames, duplicates or deletes it, and sets the sizes new icons start with.
+- **Style…** in that menu sets the library's look: stroke at each size, corner radius, line ends and joins, outline or filled, clear space at the edge, and how much detail Claude draws. A grid shows a dozen icons before and after. **Apply to library** brings every icon in line as one undo step and lists any worth a look; **New icons only** leaves them as they are. After **Refine my sketch**, you can take the refined icon's look for the whole library the same way.
 
 ### Drawing an icon
 
@@ -188,7 +189,7 @@ mkdir -p .claude/skills && cp -r /path/to/icon-legend/skills/icon-theme-setup .c
 
 For Codex, add a line to your `AGENTS.md`: "To set up icons, follow /path/to/icon-legend/skills/icon-theme-setup/SKILL.md".
 
-Tools it offers: `list_libraries`, `create_library`, `copy_theme`, `list_icons`, `get_icon`, `view_icon`, `create_icon`, `edit_icon`, `set_icon_info`, `check_icon`, `export_svgs`, `list_recipes`, `get_theme`, `set_theme`, `set_style` and `render_theme`.
+Tools it offers: `list_libraries`, `create_library`, `copy_theme`, `list_icons`, `get_icon`, `view_icon`, `create_icon`, `edit_icon`, `set_icon_info`, `check_icon`, `export_svgs`, `list_recipes`, `get_theme`, `set_theme`, `set_style`, `set_look` and `render_theme`.
 
 </details>
 

@@ -7,7 +7,7 @@ import { STARTER_KEY } from './core/starters'
 import { isBlank, svgsFor } from './core/export'
 import { save } from './download'
 import { libraryToFile, parseLibraryFile } from './core/libraryFile'
-import { onTagColor, sizesOf, tagColor, TAG_COLORS, type Icon } from './core/model'
+import { onTagColor, sizesOf, tagColor, TAG_COLORS, type Icon, type LibraryStyle } from './core/model'
 import { LibraryMenu, type LibraryControls } from './LibraryMenu'
 import { Glyph } from './ProofStrip'
 import type { Editor } from './store'
@@ -15,9 +15,9 @@ import type { Editor } from './store'
 type Props = { ed: Editor; libraries: LibraryControls; onOpen: (id: string) => void; onNew: () => void; onDelete: (id: string) => void; dbVersion: number }
 
 /** The bytes the exported SVGs of every size take up together. */
-export function fileBytes(icon: Icon): number {
+export function fileBytes(icon: Icon, style?: LibraryStyle): number {
   const enc = new TextEncoder()
-  return Object.values(svgsFor(icon)).reduce((n, svg) => n + enc.encode(svg).length, 0)
+  return Object.values(svgsFor(icon, style)).reduce((n, svg) => n + enc.encode(svg).length, 0)
 }
 
 /** 812 B, 1.4 KB, 2.1 MB. */
@@ -116,7 +116,7 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
   }, [naming])
 
   const all = ed.library.icons
-  const changed = saved ? all.filter((i) => saved.has(i.id) && statusOf(i, saved.get(i.id)) === 'changed') : []
+  const changed = saved ? all.filter((i) => saved.has(i.id) && statusOf(i, saved.get(i.id), ed.library.style) === 'changed') : []
   // Icons whose last sync failed, with why: shown as a red dot on their tile.
   const [failed, setFailed] = useState<Map<string, string>>(new Map())
   const saveChanged = async () => {
@@ -134,7 +134,7 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
       setSaving(false)
     }
   }
-  const bytes = useMemo(() => new Map(all.map((i) => [i.id, fileBytes(i)])), [all])
+  const bytes = useMemo(() => new Map(all.map((i) => [i.id, fileBytes(i, ed.library.style)])), [all, ed.library.style])
   const libraryBytes = useMemo(() => [...bytes.values()].reduce((a, b) => a + b, 0), [bytes])
   /** Each tag with how many icons have it and how big they are together. */
   const allTags = useMemo(() => {
@@ -408,7 +408,7 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
         {icons.map((i) => {
           const blank = isBlank(i)
           const stored = saved?.get(i.id)
-          const db = stored ? statusOf(i, stored) : null
+          const db = stored ? statusOf(i, stored, ed.library.style) : null
           const has = !!tagging && !!i.tags?.includes(tagging)
           const cls = [
             i.id === ed.icon.id && !tagging ? 'current' : '',

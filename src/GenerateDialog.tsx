@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AgentError, askMake, usageText, type Draft, type StyleIcon, type Usage } from './agentClient'
 import { styleSizes, styleStroke } from './core/model'
+import { lookHint } from './core/look'
 import { namesToDraw, STARTER_SETS } from './core/starters'
 import { pickSiblings } from './core/siblings'
 import { parseTitles, pool } from './generate'
@@ -61,7 +62,7 @@ export function GenerateDialog({ ed, initialNames, onClose }: { ed: Editor; init
     setError('')
     stop.current = new AbortController()
     const siblings = guides(list)
-    const hint = [note.trim(), tag.trim() && `These are all "${tag.trim()}" icons.`].filter(Boolean).join(' ') || undefined
+    const hint = [note.trim(), tag.trim() && `These are all "${tag.trim()}" icons.`, lookHint(ed.library.style, size)].filter(Boolean).join(' ') || undefined
     await pool(
       which,
       AT_ONCE,

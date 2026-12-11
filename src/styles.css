@@ -149,8 +149,8 @@ button.danger:hover:not(:disabled) { filter: brightness(1.08); border-color: var
 .grid-minor { stroke: var(--blue); stroke-width: 0.5px; opacity: 0.6; }
 .grid-major { stroke: var(--blue-strong); stroke-width: 0.75px; opacity: 0.7; }
 .crop { stroke: var(--ink); stroke-width: 1px; vector-effect: non-scaling-stroke; fill: none; pointer-events: none; }
-.ink { stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
-.hit { stroke: transparent; stroke-linecap: round; stroke-linejoin: round; cursor: move; }
+.ink { stroke-linecap: var(--cap, round); stroke-linejoin: var(--join, round); pointer-events: none; }
+.hit { stroke: transparent; stroke-linecap: var(--cap, round); stroke-linejoin: var(--join, round); cursor: move; }
 .tool-node .hit { cursor: pointer; }
 .tool-rect .hit, .tool-ellipse .hit, .tool-triangle .hit, .tool-diamond .hit, .tool-polygon .hit, .tool-star .hit, .tool-line .hit, .tool-pen .hit { cursor: crosshair; }
 .outline { fill: none; stroke: var(--magenta); stroke-width: 1px; vector-effect: non-scaling-stroke; pointer-events: none; }
@@ -1192,3 +1192,30 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .starter.on:hover:not(:disabled) { background: var(--ink); }
 .starter-names { list-style: none; margin: 0; padding: 8px 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 2px 10px; max-height: 240px; overflow: auto; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--sheet); }
 .starter-names label { display: flex; align-items: center; gap: 6px; padding: 3px 0; font-size: 13px; color: var(--ink); cursor: pointer; }
+
+/* Icon art follows the library's line ends and joins (set as --cap and --join on the app). */
+.thumb, .glyph, .thumb path, .glyph path { stroke-linecap: var(--cap, round); stroke-linejoin: var(--join, round); }
+
+/* Style panel: settings on the left, before and after on the right. */
+.style-panel { width: min(920px, calc(100vw - 32px)); max-height: min(820px, calc(100dvh - 32px)); }
+.style-panel .ex-body { display: flex; flex-direction: column; gap: 14px; width: 100%; }
+.style-cols { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 20px; min-height: 0; }
+.style-controls { display: flex; flex-direction: column; gap: 12px; }
+.style-controls fieldset { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px; }
+.style-controls legend { padding: 0; margin-bottom: 4px; font: 600 12px/1.2 var(--body); color: var(--ink); }
+.style-slider { display: grid; grid-template-columns: 56px 1fr 40px; align-items: center; gap: 8px; font-size: 12px; color: var(--graphite); }
+.style-slider output { font: 500 11px/1 var(--data); color: var(--ink); text-align: right; }
+.style-note { margin: 0; font-size: 11.5px; line-height: 1.4; color: var(--graphite); }
+.style-preview { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.style-preview-head { display: flex; align-items: center; justify-content: space-between; font: 600 12px/1 var(--body); color: var(--ink); }
+.style-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.style-grid li { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px 8px; border-radius: var(--r-md); background: var(--sheet); border: 1px solid var(--hairline); }
+.style-grid li.flag { border-color: #d39a00; }
+.style-grid small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--graphite); }
+.style-pair { display: flex; align-items: center; gap: 8px; color: var(--ink); }
+.style-pair > span[aria-hidden] { color: var(--graphite); font-size: 12px; }
+.style-check { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--graphite); max-height: 320px; overflow: auto; }
+.style-check b { color: var(--ink); font-weight: 600; }
+@media (max-width: 720px) { .style-cols { grid-template-columns: 1fr; } }
+.style-offer .link { border: 0; background: none; padding: 0; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; font: inherit; cursor: pointer; }
+.style-offer .link:hover:not(:disabled) { background: none; }

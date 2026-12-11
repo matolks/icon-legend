@@ -125,6 +125,20 @@ describe('MCP themes and style', () => {
     expect(call(store, 'set_style', { sizes: [16], strokes: { 16: 9 } }).isError).toBe(true)
   })
 
+  it('sets the look and brings icons in line when asked', () => {
+    const store = memory({ icons: [], style: { sizes: [24] } })
+    call(store, 'create_icon', { name: 'Card', size: 24, ops: [{ op: 'add', shape: { kind: 'rect', x: 4, y: 4, w: 16, h: 16, r: 1 } }] })
+    const r = call(store, 'set_look', { corner: 3, ends: 'square', detail: 'low', update_icons: true })
+    expect(r.isError).toBeFalsy()
+    expect(store.lib.style).toMatchObject({ corner: 3, ends: 'square', detail: 'low' })
+    expect(store.lib.icons[0].variants[24].shapes![0].contours[0].nodes[0].r).toBe(3)
+    expect(textOf(call(store, 'export_svgs', {}))).toContain('stroke-linecap="square"')
+    call(store, 'set_look', { ends: null })
+    expect(store.lib.style!.ends).toBeUndefined()
+    expect(call(store, 'set_look', { paint: 'stripy' }).isError).toBe(true)
+    expect(call(store, 'set_look', {}).isError).toBe(true)
+  })
+
   it('renders an icon in a theme as a colour PNG', () => {
     const store = memory({ icons: [], style: { sizes: [16, 24] } })
     call(store, 'create_icon', { name: 'Dot', size: 24, ops: [{ op: 'add', shape: { kind: 'ellipse', x: 6, y: 6, w: 12, h: 12 } }] })

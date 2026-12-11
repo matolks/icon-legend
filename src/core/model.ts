@@ -41,7 +41,24 @@ export type Icon = { id: string; name: string; source: number; variants: Record<
  * How a library draws: which sizes every icon gets and the stroke at each. Missing values
  * fall back to DEFAULT_SIZES and defaultStroke.
  */
-export type LibraryStyle = { sizes?: number[]; strokes?: Record<string, number>; themes?: Theme[] }
+export type LibraryStyle = {
+  sizes?: number[]
+  strokes?: Record<string, number>
+  themes?: Theme[]
+  /** Radius of rounded corners at 24 px, scaled for other sizes. Sharp corners stay sharp. */
+  corner?: number
+  /** How open line ends and corners are drawn. Missing means round. */
+  ends?: LineEnd
+  joins?: LineJoin
+  /** Closed shapes drawn as outlines or filled. Missing means as drawn. */
+  paint?: 'outline' | 'filled'
+  /** Clear space kept at each edge, at 24 px, scaled for other sizes. */
+  padding?: number
+  /** How much detail Claude aims for when drawing. Changes no existing icon. */
+  detail?: 'low' | 'medium' | 'high'
+}
+export type LineEnd = 'round' | 'square' | 'butt'
+export type LineJoin = 'round' | 'miter' | 'bevel'
 
 export type Library = {
   icons: Icon[]

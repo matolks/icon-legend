@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { svgsFor } from './core/export'
-import type { Icon, Library } from './core/model'
+import type { Icon, Library, LibraryStyle } from './core/model'
 import { DEFAULT_ID } from './libraries'
 import { pickSource, problemWith, readDbSettings } from './dbSettings'
 
@@ -26,12 +26,12 @@ function connect(): SupabaseClient | null {
 const client = connect()
 export const databaseReady = client !== null
 
-export function toRow(icon: Icon) {
+export function toRow(icon: Icon, style?: LibraryStyle) {
   return {
     id: icon.id,
     name: icon.name,
     source_size: icon.source,
-    svgs: svgsFor(icon),
+    svgs: svgsFor(icon, style),
     data: icon,
     updated_at: new Date().toISOString(),
   }
@@ -45,9 +45,9 @@ function sameTags(a: string[] | undefined, b: string[] | null | undefined): bool
   return x.length === y.length && x.every((t, i) => t === y[i])
 }
 
-export function statusOf(icon: Icon, saved: SavedIcon | undefined): DbStatus {
+export function statusOf(icon: Icon, saved: SavedIcon | undefined, style?: LibraryStyle): DbStatus {
   if (!saved) return 'new'
-  const now = svgsFor(icon)
+  const now = svgsFor(icon, style)
   const same =
     saved.name === icon.name &&
     sameTags(icon.tags, saved.tags) &&
@@ -97,7 +97,7 @@ export async function saveIcons(icons: Icon[], library: Library): Promise<void> 
   const split = await hasLibraries()
   if (!split) {
     if (libraryId !== DEFAULT_ID) throw new Error(NEEDS_LIBRARIES_SQL)
-    const { error } = await client.from('icons').upsert(icons.map(toRow), { onConflict: 'id' })
+    const { error } = await client.from('icons').upsert(icons.map((i) => toRow(i, library.style)), { onConflict: 'id' })
     if (error) throw new Error(error.message)
     return
   }
@@ -112,7 +112,7 @@ export async function saveIcons(icons: Icon[], library: Library): Promise<void> 
     const names = elsewhere.map((r) => r.name || r.id).slice(0, 3).join(', ')
     throw new Error(`${names}${elsewhere.length > 3 ? ' and others' : ''} ${elsewhere.length === 1 ? 'is' : 'are'} saved in another library. Duplicate the icon to keep a copy here.`)
   }
-  const { error } = await client.from('icons').upsert(icons.map((i) => ({ ...toRow(i), library_id: libraryId })), { onConflict: 'id' })
+  const { error } = await client.from('icons').upsert(icons.map((i) => ({ ...toRow(i, library.style), library_id: libraryId })), { onConflict: 'id' })
   if (error) throw new Error(error.message)
 }
 

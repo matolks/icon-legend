@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Canvas, EMPTY, parseKey, type Selection, type SelectMode, type SymGuide, type Tool } from './Canvas'
 import { databaseReady, getSaved, loadSaved, saveIcons, statusOf, type SavedIcon } from './database'
 import { DeleteDialog } from './DeleteDialog'
 import { isBlank } from './core/export'
+import { endsVars } from './core/look'
 import { ExportDialog } from './ExportDialog'
 import { boundsOf, isAxisLine, mapPoints, removeSides, symAt, symCenter, type SymMode } from './core/geometry'
 import { connectSelection, Inspector, type SymControls } from './Inspector'
@@ -228,7 +229,7 @@ function Studio({ libraryId, libraries, onLibraries, onSettings }: { libraryId: 
       live = false
     }
   }, [root.icon.id, dbVersion])
-  const dbState = savedRow === undefined ? null : savedRow === null ? 'new' : statusOf(root.icon, savedRow)
+  const dbState = savedRow === undefined ? null : savedRow === null ? 'new' : statusOf(root.icon, savedRow, root.library.style)
 
   /** Store the icon being edited, replacing the saved copy if there is one. */
   const saveOver = async () => {
@@ -482,7 +483,7 @@ function Studio({ libraryId, libraries, onLibraries, onSettings }: { libraryId: 
   })
 
   return (
-    <div className={view === 'edit' ? 'app' : 'app full'}>
+    <div className={view === 'edit' ? 'app' : 'app full'} style={endsVars(ed.library.style) as CSSProperties}>
       <header className="top">
         <Brand />
         <nav className="views" aria-label="Views">

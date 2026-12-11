@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Theme } from './core/theme'
 import { copySize, newIcon, shapesFor, styleSizes, styleStroke, uid, withShapes, withStroke, withStyleSizes, type Icon, type Library, type LibraryStyle, type Shape } from './core/model'
+import { mergeLook, restyleLibrary, type LookField } from './core/look'
 import { syncGen } from './core/shapes'
 import { applyTagPlan as planOnto, type TagPlan } from './core/tags'
 import { mergeLibraries } from './core/libraryFile'
@@ -303,6 +304,20 @@ export function useEditor(libraryId: string) {
     [update],
   )
 
+  /**
+   * Set the library's look for the fields given and, with `icons`, bring every icon in line,
+   * as one undo step. Returns how many icons changed and the ones worth checking by eye.
+   */
+  const restyle = useCallback(
+    (next: LibraryStyle, fields: LookField[], icons: boolean) => {
+      const style = mergeLook(libRef.current.style, next, fields)
+      const done = icons ? restyleLibrary({ ...libRef.current, style }, style, fields) : null
+      update((l) => ({ ...l, style, ...(done ? { icons: done.icons } : {}) }))
+      return { changed: done?.changed ?? 0, check: done?.check ?? [] }
+    },
+    [update],
+  )
+
   /** Replace the library's preview themes, as one undo step. */
   const setThemes = useCallback((themes: Theme[]) => update((l) => ({ ...l, style: { ...l.style, themes } })), [update])
 
@@ -348,6 +363,7 @@ export function useEditor(libraryId: string) {
     importLibrary,
     renameLibrary,
     setStyle,
+    restyle,
     setThemes,
     setTags,
     renameTag,
