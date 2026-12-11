@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { fixesFor, issueKey, markedFine, outliers, redrawHint, styleFit, type FitIssue } from './core/fit'
+import { fixesFor, issueKey, markedFine, outliers, redrawHint, styleFit, type FitIssue, type FitKind } from './core/fit'
 import { restyleIcon } from './core/look'
 import { shapesFor, type Icon } from './core/model'
 import { referencesOf, toggleReference } from './core/siblings'
@@ -90,13 +90,28 @@ export function StyleFitPanel({ ed, say }: { ed: Editor; say: (m: string) => voi
  * On Home: every icon that doesn't fit the style, with its issues, a fix for each one that
  * can be fixed automatically, and the reference icons Claude matches.
  */
+const KIND_LABEL: Record<FitKind, string> = { stroke: 'Stroke', padding: 'Clear space', corner: 'Corners', paint: 'Fill or outline', keyline: 'Size', weight: 'Weight', detail: 'Too busy' }
+
+/**
+ * The whole library against its style: how many fit, what's off by kind, and a fix where one
+ * is automatic. Filter by kind to fix one thing at a time; Fix all follows the filter.
+ */
 export function StyleCheck({ ed, onOpen, onClose }: { ed: Editor; onOpen: (id: string) => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [note, setNote] = useState('')
   const [showFine, setShowFine] = useState(false)
+  const [kind, setKind] = useState<FitKind | null>(null)
   const all = useMemo(() => outliers(ed.library, true), [ed.library])
-  const list = showFine ? all : all.filter((x) => !x.fine)
-  const fineCount = all.filter((x) => x.fine).length
+  const open = all.filter((x) => !x.fine)
+  const fineCount = all.length - open.length
+  const drawn = ed.library.icons.filter((i) => shapesFor(i, i.source).length).length
+  const kinds = useMemo(() => {
+    const n = new Map<FitKind, number>()
+    for (const x of open) for (const i of x.issues) n.set(i.kind, (n.get(i.kind) ?? 0) + 1)
+    return [...n.entries()].sort((p, q) => q[1] - p[1])
+  }, [open])
+  const at = kind && kinds.some(([k]) => k === kind) ? kind : null
+  const list = (showFine ? all : open).filter((x) => !at || x.issues.some((i) => i.kind === at))
   // What Fix would make of each icon, shown beside it.
   const afters = useMemo(() => {
     const out = new Map<string, Icon>()
@@ -107,13 +122,14 @@ export function StyleCheck({ ed, onOpen, onClose }: { ed: Editor; onOpen: (id: s
     return out
   }, [list, ed.library.style])
   const refs = referencesOf(ed.library)
+  const fixableAll = open.filter((x) => fixesFor(x.issues).length).length
   const fixable = list.filter((x) => !x.fine && fixesFor(x.issues).length)
 
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal()
   }, [])
 
-  const art = (icon: Icon) => <Thumb shapes={shapesFor(icon, icon.source)} size={icon.source} strokeWidth={icon.variants[icon.source].strokeWidth} px={36} label={icon.name} />
+  const art = (icon: Icon, px = 36) => <Thumb shapes={shapesFor(icon, icon.source)} size={icon.source} strokeWidth={icon.variants[icon.source].strokeWidth} px={px} label={icon.name} />
   const fixAll = () => {
     ed.fixToStyle(fixable.map((x) => ({ id: x.icon.id, fields: fixesFor(x.issues) })))
     setNote(`Fixed ${fixable.length} ${fixable.length === 1 ? 'icon' : 'icons'}. ⌘Z undoes it.`)
@@ -124,16 +140,38 @@ export function StyleCheck({ ed, onOpen, onClose }: { ed: Editor; onOpen: (id: s
       <div className="ex-body">
         <header className="ex-head">
           <h2 id="fit-title">Style check</h2>
-          <button aria-label="Close" className="ex-x" onClick={() => dialog.current?.close()}>×</button>
+          <button aria-label="Close" className="ex-x" onClick={() => dialog.current?.close()}>
+            ×
+          </button>
         </header>
 
+        <div className="fit-stats" role="status">
+          <span>
+            <b>{Math.max(0, drawn - all.length)}</b> fit
+          </span>
+          <span className={open.length ? 'off' : undefined}>
+            <b>{open.length}</b> off
+          </span>
+          <span>
+            <b>{fixableAll}</b> fix themselves
+          </span>
+          {fineCount > 0 && (
+            <button className="pv-link" onClick={() => setShowFine(!showFine)}>
+              {showFine ? 'Hide' : 'Show'} {fineCount} marked fine
+            </button>
+          )}
+        </div>
+
         <section className="fit-refs">
-          <p className="lib-heading">Reference icons</p>
-          {refs.length ? (
+          <div className="fit-refs-head">
+            <b>Claude matches</b>
+            <small>{refs.length ? `${refs.length} of 4 reference icons` : 'Pick 3 or 4 icons you’re happy with. Claude matches them first.'}</small>
+          </div>
+          {refs.length > 0 && (
             <ul className="fit-ref-list">
               {refs.map((i) => (
                 <li key={i.id}>
-                  {art(i)}
+                  {art(i, 28)}
                   <small>{i.name}</small>
                   <button className="tile-x" aria-label={`Stop using ${i.name} as a reference`} onClick={() => ed.setReferences(toggleReference(ed.library, i.id) ?? [])}>
                     ×
@@ -141,10 +179,22 @@ export function StyleCheck({ ed, onOpen, onClose }: { ed: Editor; onOpen: (id: s
                 </li>
               ))}
             </ul>
-          ) : (
-            <p className="hint">None yet. Mark 3 or 4 icons you’re happy with, here or in the editor, and Claude matches them first every time it draws.</p>
           )}
+          <ReferencePicker ed={ed} />
         </section>
+
+        {kinds.length > 1 && (
+          <div className="chips fit-kinds" role="group" aria-label="Show one kind of problem">
+            <button className={at ? 'chip' : 'chip on'} aria-pressed={!at} onClick={() => setKind(null)}>
+              All <small>{open.length}</small>
+            </button>
+            {kinds.map(([k, n]) => (
+              <button key={k} className={at === k ? 'chip on' : 'chip'} aria-pressed={at === k} onClick={() => setKind(at === k ? null : k)}>
+                {KIND_LABEL[k]} <small>{n}</small>
+              </button>
+            ))}
+          </div>
+        )}
 
         {list.length ? (
           <ul className="fit-list">
@@ -154,9 +204,7 @@ export function StyleCheck({ ed, onOpen, onClose }: { ed: Editor; onOpen: (id: s
               return (
                 <li key={icon.id} className={fine ? 'is-fine' : undefined}>
                   <span className="fit-pair">
-                    <button className="fit-open" onClick={() => onOpen(icon.id)} title="Open it">
-                      {art(icon)}
-                    </button>
+                    {art(icon)}
                     {after && (
                       <>
                         <span aria-hidden="true">→</span>
@@ -166,6 +214,13 @@ export function StyleCheck({ ed, onOpen, onClose }: { ed: Editor; onOpen: (id: s
                   </span>
                   <div className="fit-body">
                     <b>{icon.name}</b>
+                    <span className="fit-tags">
+                      {issues.map((i) => (
+                        <span key={i.kind} className={i.fix ? 'fit-tag' : 'fit-tag hand'} title={i.message}>
+                          {KIND_LABEL[i.kind]}
+                        </span>
+                      ))}
+                    </span>
                     <Issues issues={issues} />
                   </div>
                   <div className="fit-acts">
@@ -175,7 +230,18 @@ export function StyleCheck({ ed, onOpen, onClose }: { ed: Editor; onOpen: (id: s
                       </button>
                     ) : (
                       <>
-                        {fixes.length > 0 && <button onClick={() => ed.fixToStyle([{ id: icon.id, fields: fixes }])}>Fix</button>}
+                        {fixes.length > 0 ? (
+                          <button onClick={() => ed.fixToStyle([{ id: icon.id, fields: fixes }])}>Fix</button>
+                        ) : (
+                          <button title="Fix it by hand in the editor" onClick={() => onOpen(icon.id)}>
+                            Open
+                          </button>
+                        )}
+                        {fixes.length > 0 && (
+                          <button className="pv-link" onClick={() => onOpen(icon.id)}>
+                            Open
+                          </button>
+                        )}
                         <button className="pv-link" title="Leave it as it is. It comes back only if something new is off." onClick={() => ed.setFine(icon.id, issueKey(issues))}>
                           Fine as is
                         </button>
@@ -187,27 +253,21 @@ export function StyleCheck({ ed, onOpen, onClose }: { ed: Editor; onOpen: (id: s
             })}
           </ul>
         ) : (
-          <p className="status">Every icon fits the library’s style.</p>
+          <p className="fit-empty">Every icon fits the library’s style.</p>
         )}
-        <ReferencePicker ed={ed} />
-        {note && <p className="hint" role="status">{note}</p>}
+        {note && (
+          <p className="hint" role="status">
+            {note}
+          </p>
+        )}
         <footer className="ex-foot">
-          <small className="gen-usage">
-            {all.length - fineCount > 0 ? `${all.length - fineCount} of ${ed.library.icons.length} don’t fit, worst first; ${fixable.length} can be fixed automatically.` : ''}
-            {fineCount > 0 && (
-              <>
-                {' '}
-                <button className="pv-link" onClick={() => setShowFine(!showFine)}>
-                  {showFine ? 'Hide' : 'Show'} {fineCount} marked fine
-                </button>
-              </>
-            )}
-          </small>
+          <small className="gen-usage">{open.length > 0 ? 'Worst first. Fix changes stroke, clear space, corners or fill; size, weight and busy ones are by hand.' : ''}</small>
           <span className="ex-gap" />
           <button onClick={() => dialog.current?.close()}>Close</button>
           {fixable.length > 0 && (
-            <button className="primary" title="Fix every icon that can be fixed automatically, as one undo step" onClick={fixAll}>
-              Fix all {fixable.length}
+            <button className="primary" title="Fix every icon shown that can be fixed automatically, as one undo step" onClick={fixAll}>
+              Fix {at ? `${KIND_LABEL[at].toLowerCase()} on ` : 'all '}
+              {fixable.length}
             </button>
           )}
         </footer>
@@ -222,8 +282,8 @@ function ReferencePicker({ ed }: { ed: Editor }) {
   const fits = useMemo(() => ed.library.icons.filter((i) => shapesFor(i, i.source).length && !refs.includes(i.id) && !styleFit(i, ed.library).length).slice(0, 24), [ed.library])
   if (refs.length >= 4 || !fits.length) return null
   return (
-    <details className="fit-pick">
-      <summary>Pick references from icons that fit</summary>
+    <details className="fit-pick" open={!refs.length}>
+      <summary>{refs.length ? 'Add more from icons that fit' : 'Pick from icons that fit'}</summary>
       <ul className="fit-ref-list">
         {fits.map((i) => (
           <li key={i.id}>

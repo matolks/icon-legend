@@ -3,7 +3,6 @@ import { isBlank } from './core/export'
 import { databaseProblem, databaseReady, listLibraries, loadLibrary, type RemoteLibrary } from './database'
 import { FirstRun } from './FirstRunCard'
 import { NewLibraryDialog } from './NewLibraryDialog'
-import { AddStartersDialog } from './AddStartersDialog'
 import { DEFAULT_ID, findClashes, importLibraries, readIndex, readLibrary, syncState } from './libraries'
 import { parseLibrariesFile } from './core/libraryFile'
 import { ExportLibraries, ImportClash } from './LibraryTransfer'
@@ -44,7 +43,6 @@ export function Libraries({ onOpen, onSettings }: { onOpen: (id: string, pull?: 
     }
   }
   const [making, setMaking] = useState(false)
-  const [adding, setAdding] = useState(false)
 
   // Moving libraries: one file (or several) in, a file or SVGs out.
   const fileRef = useRef<HTMLInputElement>(null)
@@ -74,9 +72,6 @@ export function Libraries({ onOpen, onSettings }: { onOpen: (id: string, pull?: 
           Libraries <span>{local.length}</span>
         </h1>
         <span className="libs-actions">
-          <button title="Pick icons from starter sets for one of your libraries. Claude draws them in its style." onClick={() => setAdding(true)}>
-            Starter icons…
-          </button>
           <button title="Add libraries from a library file" onClick={() => fileRef.current?.click()}>
             Import…
           </button>
@@ -115,7 +110,6 @@ export function Libraries({ onOpen, onSettings }: { onOpen: (id: string, pull?: 
       {pending && (
         <ImportClash names={pending.names} total={pending.libs.length} onPick={(how) => finishImport(pending.libs, how)} onClose={() => setPending(null)} />
       )}
-      {adding && <AddStartersDialog entries={local.map((l) => l.entry)} start={readIndex(localStorage).open} onOpen={(id) => onOpen(id)} onClose={() => setAdding(false)} />}
       {making && <NewLibraryDialog defaultName={`Library ${local.length + 1}`} onOpen={(id) => onOpen(id)} onClose={() => setMaking(false)} />}
       <FirstRun onSettings={onSettings} />
       {note && <p className="hint" role="status">{note}</p>}

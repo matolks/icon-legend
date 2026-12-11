@@ -73,7 +73,12 @@ export function parseLibrariesFile(text: string): Library[] {
  * file's copy, new ones go on top, and the empty starter icon a fresh library opens with is
  * dropped. Tag colours from the file fill in, without overriding ones picked here.
  */
-export function mergeLibraries(current: Library, incoming: Library): { library: Library; added: number; replaced: number } {
+export function mergeLibraries(current: Library, incoming: Library, replace = true): { library: Library; added: number; replaced: number } {
+  if (!replace) {
+    // Only bring in icons that aren't here yet; the ones already here stay as they are.
+    const have = new Set(current.icons.map((i) => i.id))
+    incoming = { ...incoming, icons: incoming.icons.filter((i) => !have.has(i.id)) }
+  }
   const inIds = new Set(incoming.icons.map((i) => i.id))
   const kept = current.icons.filter((i) => !inIds.has(i.id) && !isBlank(i))
   const replaced = current.icons.filter((i) => inIds.has(i.id)).length

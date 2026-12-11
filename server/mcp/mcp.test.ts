@@ -160,6 +160,24 @@ describe('MCP themes and style', () => {
     expect(call(store, 'set_style', { sizes: [16], strokes: { 16: 9 } }).isError).toBe(true)
   })
 
+  it('refuses repeats and makes variations on purpose', () => {
+    const store = memory({ icons: [], style: { sizes: [24] } })
+    const box = [{ op: 'add', shape: { kind: 'rect', x: 4, y: 4, w: 16, h: 16, r: 1 } }]
+    call(store, 'create_icon', { name: 'Gear', size: 24, ops: box })
+    const gear = store.lib.icons[0].id
+    const near = call(store, 'create_icon', { name: 'Settings', size: 24, ops: [{ op: 'add', shape: { kind: 'ellipse', x: 6, y: 6, w: 12, h: 12 } }] })
+    expect(near.isError).toBe(true)
+    expect(textOf(near)).toContain('Gear is already here')
+    const twin = call(store, 'create_icon', { name: 'Box', size: 24, ops: box })
+    expect(textOf(twin)).toContain('Looks almost the same as Gear')
+    expect(call(store, 'create_icon', { name: 'Box', size: 24, ops: box, make_anyway: true }).isError).toBeFalsy()
+    const off = call(store, 'create_icon', { name: 'Gear off', size: 24, ops: [{ op: 'add', shape: { kind: 'ellipse', x: 5, y: 5, w: 14, h: 14 } }], variant_of: 'Gear' })
+    expect(textOf(off)).toContain('a variation of Gear')
+    expect(store.lib.icons.find((i) => i.name === 'Gear off')?.variantOf).toBe(gear)
+    expect(textOf(call(store, 'list_icons', {}))).toContain(`variation of ${gear}`)
+    expect(textOf(call(store, 'check_names', { names: ['Cog', 'Rocket'] }))).toMatch(/1 of 2 already here[\s\S]*Cog: already here as Gear/)
+  })
+
   it('sets the look and brings icons in line when asked', () => {
     const store = memory({ icons: [], style: { sizes: [24] } })
     call(store, 'create_icon', { name: 'Card', size: 24, ops: [{ op: 'add', shape: { kind: 'rect', x: 4, y: 4, w: 16, h: 16, r: 1 } }] })

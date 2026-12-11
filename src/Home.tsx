@@ -4,9 +4,11 @@ import { databaseReady, listSaved, saveIcons, statusOf, type SavedIcon } from '.
 import { TagHelp } from './TagHelp'
 import { GenerateDialog } from './GenerateDialog'
 import { StyleCheck } from './StyleFit'
+import { LoadDialog } from './LoadDialog'
+import { outliers } from './core/fit'
+import { grouped } from './core/repeats'
 import { STARTER_KEY } from './core/starters'
 import { isBlank, svgsFor } from './core/export'
-import { parseLibraryFile } from './core/libraryFile'
 import { onTagColor, sizesOf, tagColor, TAG_COLORS, type Icon, type LibraryStyle } from './core/model'
 import { LibraryMenu, type LibraryControls } from './LibraryMenu'
 import { Glyph } from './ProofStrip'
@@ -172,6 +174,8 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
   if (sort === 'big') icons.sort((a, b) => (bytes.get(b.id) ?? 0) - (bytes.get(a.id) ?? 0))
   if (sort === 'small') icons.sort((a, b) => (bytes.get(a.id) ?? 0) - (bytes.get(b.id) ?? 0))
   const filtered = !!(q || activeTags.length)
+  // Variations sit right after their original.
+  const shown = grouped(icons, ed.library)
   const totalBytes = icons.reduce((n, i) => n + (bytes.get(i.id) ?? 0), 0)
 
   /** Clicking a tag turns it on or off, so several can be picked. Alt-click shows only that one. */
@@ -198,24 +202,17 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
 
   // Moving the library: a file out, a file in. Browsers keep saved work per address, so this is
   // how it follows the app to a new port or another machine.
-  const fileRef = useRef<HTMLInputElement>(null)
+  const [loading, setLoading] = useState(false)
   const [fileNote, setFileNote] = useState('')
-  const importFile = async (f: File | undefined) => {
-    if (!f) return
-    try {
-      const { added, replaced } = ed.importLibrary(parseLibraryFile(await f.text()))
-      setFileNote(`Loaded ${added} new${replaced ? `, updated ${replaced}` : ''}. ⌘Z undoes it.`)
-    } catch (e) {
-      setFileNote((e as Error).message)
-    }
-    if (fileRef.current) fileRef.current.value = ''
-  }
+  // How many icons the style check would show, on its button.
+  const off = useMemo(() => outliers(ed.library).length, [ed.library])
 
   const toggleOn = (id: string, t: string) => ed.setTags([id], (now) => (now.includes(t) ? now.filter((x) => x !== t) : [...now, t]))
 
   return (
     <main className={tagging ? 'home tagging' : 'home'}>
       {checking && <StyleCheck ed={ed} onOpen={onOpen} onClose={() => setChecking(false)} />}
+      {loading && <LoadDialog ed={ed} onClose={() => setLoading(false)} onDone={setFileNote} />}
       {generating && (
         <GenerateDialog
           ed={ed}
@@ -275,16 +272,15 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
               </span>
             )
           )}
-          <button title="Claude draws a set of icons from a list of names, in this library's style. You pick which to keep." onClick={() => setGenerating(true)}>
-            Make from names…
+          <button title="Load icons from a library file" onClick={() => setLoading(true)}>
+            Load file…
           </button>
-          <button title="Find icons that don't match the library's style, fix them, and pick the reference icons Claude matches" onClick={() => setChecking(true)}>
-            Style check…
+          <button title="What doesn't match the library's style, and the icons Claude matches" onClick={() => setChecking(true)}>
+            Style check{off > 0 && <span className="count-pill">{off}</span>}
           </button>
-          <button title="Load icons from a library file. Same icons are updated, new ones are added." onClick={() => fileRef.current?.click()}>
-            Load…
+          <button className="primary" title="Pick names from starter sets or type your own. Claude draws them in this library's style." onClick={() => setGenerating(true)}>
+            Add icons…
           </button>
-          <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => importFile(e.target.files?.[0])} />
         </div>
       </div>
 
@@ -431,7 +427,7 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
             </button>
           </li>
         )}
-        {icons.map((i) => {
+        {shown.map((i) => {
           const blank = isBlank(i)
           const stored = saved?.get(i.id)
           const db = stored ? statusOf(i, stored, ed.library.style) : null
@@ -439,6 +435,7 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
           const cls = [
             i.id === ed.icon.id && !tagging ? 'current' : '',
             has ? 'ticked' : '',
+            i.variantOf && all.some((x) => x.id === i.variantOf) ? 'variant' : '',
           ]
             .filter(Boolean)
             .join(' ')
