@@ -1233,6 +1233,7 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .starter-head { display: flex; align-items: center; gap: 10px; }
 .starter-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; white-space: nowrap; }
 .starter-pick small { font: 500 11px/1 var(--data); color: var(--graphite); }
+.starter-tag { flex: none; padding: 2px 6px; border-radius: 999px; font: 500 10.5px/1.2 var(--body); color: var(--ink); background: var(--vellum); }
 .starter-blurb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--graphite); }
 .starter-set .starter-names { margin-top: 8px; max-height: none; border: 0; padding: 0 0 0 22px; background: none; }
 .starter-names li.have label { color: var(--graphite); text-decoration: line-through; cursor: default; }

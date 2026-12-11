@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { health } from './agentClient'
 import { STARTER_KEY } from './core/starters'
 import { useStarterPick } from './StarterPicker'
-import { createLibrary } from './libraries'
+import { createLibrary, readLibrary, writeLibrary } from './libraries'
 
 const NONE: string[] = []
 
@@ -14,7 +14,8 @@ const NONE: string[] = []
 export function NewLibraryDialog({ defaultName, onOpen, onClose }: { defaultName: string; onOpen: (id: string) => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [name, setName] = useState(defaultName)
-  const starters = useStarterPick(NONE)
+  const [about, setAbout] = useState('')
+  const starters = useStarterPick(NONE, about)
   const names = starters.names
   const [helper, setHelper] = useState<boolean | null>(null)
 
@@ -28,6 +29,11 @@ export function NewLibraryDialog({ defaultName, onOpen, onClose }: { defaultName
 
   const create = (withNames: boolean) => {
     const id = createLibrary(localStorage, name.trim() || defaultName)
+    // What it's for goes to Claude with every drawing, as the library's notes.
+    if (about.trim()) {
+      const lib = readLibrary(localStorage, id)
+      writeLibrary(localStorage, { ...lib, style: { ...lib.style, about: about.trim() } })
+    }
     if (withNames && names.length) sessionStorage.setItem(STARTER_KEY, JSON.stringify({ id, names }))
     dialog.current?.close()
     onOpen(id)
@@ -54,11 +60,16 @@ export function NewLibraryDialog({ defaultName, onOpen, onClose }: { defaultName
           <input value={name} onChange={(e) => setName(e.target.value)} autoFocus onFocus={(e) => e.target.select()} />
         </label>
 
+        <label className="gen-field">
+          <span>What's it for? (optional)</span>
+          <input value={about} placeholder="A budgeting app for couples" onChange={(e) => setAbout(e.target.value)} />
+        </label>
+
         {starters.view}
 
         {names.length > 0 && (
           <p className="status">
-            Claude draws these in the new library: the first 4 alone so you can settle the look, then the rest to match. Nothing is added until you keep it.
+            Claude draws these in the new library: the first 4 alone so you can settle the look, then the rest to match, 12 at a time. Nothing is added until you keep it.
             {helper === false && ' The Claude helper isn’t running, so set it up in Settings first, or create the library empty.'}
           </p>
         )}

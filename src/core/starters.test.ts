@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { namesToDraw, STARTER_SETS, starterNames } from './starters'
+import { missingPartners, namesToDraw, STARTER_SETS, starterNames, suggestSets } from './starters'
 
 describe('starter sets', () => {
   it('has an essentials set of about 60 names, each once', () => {
@@ -22,5 +22,21 @@ describe('starter sets', () => {
 
   it('skips names the library already has, ignoring case and blanks', () => {
     expect(namesToDraw(['Home', 'Search', ' '], ['search', 'Invoice '], ['home'])).toEqual(['Search', 'Invoice'])
+  })
+
+  it("suggests sets from what the library is for", () => {
+    expect(suggestSets('A budgeting app for couples')).toEqual(['essentials', 'commerce', 'charts'])
+    expect(suggestSets('Podcast player', 40)).toEqual(['media'])
+    expect(suggestSets('', 40)).toEqual([])
+    // Whole words only: "mapping" isn't "map".
+    expect(suggestSets('Data mapping', 40)).toEqual(['charts'])
+  })
+
+  it('finds the partners an icon usually comes with', () => {
+    expect(missingPartners(['play', 'Lock', 'Unlock', 'Cat'])).toEqual([
+      { name: 'Pause', because: 'play' },
+      { name: 'Stop', because: 'play' },
+    ])
+    expect(missingPartners([])).toEqual([])
   })
 })

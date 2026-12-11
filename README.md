@@ -66,6 +66,7 @@ A library is a set of icons that belong together, like everything for one app. T
 
 - **New library** starts an empty one, or from starter sets: lists of names like Essentials (about 60 everyday icons), Media or Files. **Show names** opens a set so you can see what's in it; untick what you don't need, add your own, and Claude draws them in the new library's style. "My icons" is always there and can't be deleted.
 - **Starter icons…** does the same for a library you already have, skipping names it has.
+- Tell a new library what it's for ("a budgeting app") and the sets that fit are marked **Suggested** and listed first. **Fill the gaps** lists icons that usually come with ones you have, like Pause when you have Play. Claude draws the first 4 from your reference icons so you can settle the look, then the rest 12 at a time.
 - **Import…** adds libraries from a file. If one is already here, you choose to keep both or replace it.
 - **Export…** downloads one, several or all libraries, either as a **library file** (everything, to load back later or on another computer) or as **SVGs** in a ZIP, a folder per library.
 - Inside a library, the menu next to its name renames, duplicates or deletes it, and sets the sizes new icons start with.

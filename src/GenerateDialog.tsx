@@ -25,6 +25,8 @@ type Item = {
 
 const SEEDS = 4
 const AT_ONCE = 3
+/** After the first few, the rest come this many at a time, so you can look before going on. */
+const BATCH = 12
 const ZERO: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
 
 const broken = (d: Draft) => d.errors.length > 0 || d.findings.some((f) => f.level === 'error')
@@ -160,7 +162,7 @@ export function GenerateDialog({ ed, initialNames, onClose }: { ed: Editor; init
     setItems(list)
     draw(list, list.slice(0, SEEDS).map((_, i) => i))
   }
-  const rest = () => draw(items, items.map((x, i) => (x.state === 'waiting' ? i : -1)).filter((i) => i >= 0))
+  const rest = () => draw(items, items.map((x, i) => (x.state === 'waiting' ? i : -1)).filter((i) => i >= 0).slice(0, BATCH))
   const retry = (n: number) => draw(items, [n])
 
   const add = () => {
@@ -239,7 +241,7 @@ export function GenerateDialog({ ed, initialNames, onClose }: { ed: Editor; init
             )}
             <p className="status">
               {names.length > SEEDS
-                ? `The first ${SEEDS} are drawn alone so you can settle the look. The ones you keep then guide the other ${names.length - SEEDS}.`
+                ? `The first ${SEEDS} are drawn alone, from your reference icons, so you can settle the look. The ones you keep then guide the other ${names.length - SEEDS}${names.length - SEEDS > BATCH ? `, ${BATCH} at a time` : ''}.`
                 : 'Each one is drawn once. Keep the ones you like.'}{' '}
               Every icon is a separate ask, {AT_ONCE} at a time{everySize ? `, plus one for each other size` : ''}{check ? ', plus one more for any that come out off style' : ''}.
             </p>
@@ -289,7 +291,7 @@ export function GenerateDialog({ ed, initialNames, onClose }: { ed: Editor; init
           )}
           {started && !busy && waiting > 0 && (
             <button className={kept.length ? 'primary' : ''} onClick={rest} title={kept.length ? 'The ones you kept guide these' : 'Keep a few first so the rest match them'}>
-              Draw the other {waiting}
+              {waiting > BATCH ? `Draw the next ${BATCH} of ${waiting}` : `Draw the other ${waiting}`}
             </button>
           )}
           {started && !busy && (waiting === 0 || kept.length > 0) && (
