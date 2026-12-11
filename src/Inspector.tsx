@@ -577,6 +577,95 @@ export function Inspector({ ed, sel, setSel, step, say, sym, onEnterGroup }: Pro
 
   return (
     <aside className="inspector" aria-label="Properties">
+      <AskPanel ed={ed} sel={sel} setSel={setSel} say={say} />
+      {shapes.length > 0 && (
+        <Panel id="layers" title="Layers" meta={[hiddenCount && `${hiddenCount} hidden`, `${shapes.length}`].filter(Boolean).join(' · ')}>
+          <ul className="layers" aria-label="Shapes, front to back">
+            {[...shapes].reverse().map((s) => {
+              const on = sel.shapes.includes(s.id)
+              const touchable = !s.hidden && !s.locked
+              return (
+                <li key={s.id} className={['layer', on && 'on', s.hidden && 'is-hidden', s.locked && 'is-locked'].filter(Boolean).join(' ')}>
+                  <button
+                    className="layer-pick"
+                    disabled={!touchable}
+                    title={touchable ? 'Select (Shift-click to add)' : s.hidden ? 'Hidden: show it to select it' : 'Locked: unlock it to select it'}
+                    onClick={(e) =>
+                      setSel({
+                        shapes: e.shiftKey ? (on ? sel.shapes.filter((id) => id !== s.id) : [...sel.shapes, s.id]) : [s.id],
+                        nodes: [],
+                      })
+                    }
+                  >
+                    <svg viewBox={`0 0 ${size} ${size}`} width="20" height="20" aria-hidden="true">
+                      <path d={shapeD(s)} fill={s.fill ? 'currentColor' : 'none'} stroke={s.stroke ? 'currentColor' : 'none'} strokeWidth={variant.strokeWidth} fillRule="evenodd" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                    <span>{layerName(s)}</span>
+                  </button>
+                  <button className="layer-flag" aria-pressed={!!s.hidden} title={s.hidden ? 'Show' : 'Hide while you work (still exports)'} onClick={() => setFlag('hidden', [s.id], !s.hidden)}>
+                    <EyeGlyph open={!s.hidden} />
+                  </button>
+                  <button className="layer-flag" aria-pressed={!!s.locked} title={s.locked ? 'Unlock' : 'Lock so it can’t be selected or moved'} onClick={() => setFlag('locked', [s.id], !s.locked)}>
+                    <LockGlyph open={!s.locked} />
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+          {hiddenCount > 0 && (
+            <div className="row">
+              <button onClick={() => setFlag('hidden', shapes.filter((s) => s.hidden).map((s) => s.id), false)}>Show all</button>
+              <span className="hint">Hidden shapes still export and show in Preview.</span>
+            </div>
+          )}
+        </Panel>
+      )}
+      <Panel id="size" title={`${size} px`} meta={isSource ? 'Main drawing' : follows ? `Copies ${icon.source} px` : 'Own drawing'}>
+        <Num
+          label="Stroke width"
+          slider
+          value={variant.strokeWidth}
+          min={0.25}
+          max={Math.max(4, size / 8)}
+          step={0.25}
+          onBegin={ed.checkpoint}
+          onChange={(v) => ed.setStroke(v, true)}
+        />
+        {isSource ? (
+          <>
+            <p className="status">The main drawing. Other sizes copy it until you edit them.</p>
+            {sizesOf(icon)
+              .filter((sz) => sz !== icon.source && icon.variants[sz].shapes)
+              .map((sz) => (
+                <div key={sz} className="own">
+                  <span>
+                    <b>{sz} px</b> has its own drawing, so changes here don't reach it.
+                  </span>
+                  <span className="own-actions">
+                    <button title={`Make ${sz} px copy this drawing again`} onClick={() => ed.followSource(sz)}>
+                      Copy this to {sz}
+                    </button>
+                    <button title={`Use the ${sz} px drawing here instead`} onClick={() => ed.copyFrom(sz)}>
+                      Use {sz} here
+                    </button>
+                  </span>
+                </div>
+              ))}
+          </>
+        ) : follows ? (
+          <p className="status">
+            Copies the {icon.source} px drawing, and its stroke in proportion. Editing here gives this size its own drawing; the {icon.source} px won't change.
+          </p>
+        ) : (
+          <div className="own">
+            <span>Own drawing. Changes to the {icon.source} px don't reach it.</span>
+            <span className="own-actions">
+              <button onClick={() => ed.followSource()}>Copy {icon.source} px again</button>
+            </span>
+          </div>
+        )}
+      </Panel>
+
       {selected.length > 0 && box ? (
         <>
           {(sel.segs?.length ?? 0) > 0 && (
@@ -1105,98 +1194,9 @@ export function Inspector({ ed, sel, setSel, step, say, sym, onEnterGroup }: Pro
         </>
       ) : null}
 
-      <AskPanel ed={ed} sel={sel} setSel={setSel} say={say} />
       {!sel.shapes.length && <VersionsPanel ed={ed} say={say} />}
       {!sel.shapes.length && <StyleFitPanel ed={ed} say={say} />}
 
-      <Panel id="size" title={`${size} px`} meta={isSource ? 'Main drawing' : follows ? `Copies ${icon.source} px` : 'Own drawing'}>
-        <Num
-          label="Stroke width"
-          slider
-          value={variant.strokeWidth}
-          min={0.25}
-          max={Math.max(4, size / 8)}
-          step={0.25}
-          onBegin={ed.checkpoint}
-          onChange={(v) => ed.setStroke(v, true)}
-        />
-        {isSource ? (
-          <>
-            <p className="status">The main drawing. Other sizes copy it until you edit them.</p>
-            {sizesOf(icon)
-              .filter((sz) => sz !== icon.source && icon.variants[sz].shapes)
-              .map((sz) => (
-                <div key={sz} className="own">
-                  <span>
-                    <b>{sz} px</b> has its own drawing, so changes here don't reach it.
-                  </span>
-                  <span className="own-actions">
-                    <button title={`Make ${sz} px copy this drawing again`} onClick={() => ed.followSource(sz)}>
-                      Copy this to {sz}
-                    </button>
-                    <button title={`Use the ${sz} px drawing here instead`} onClick={() => ed.copyFrom(sz)}>
-                      Use {sz} here
-                    </button>
-                  </span>
-                </div>
-              ))}
-          </>
-        ) : follows ? (
-          <p className="status">
-            Copies the {icon.source} px drawing, and its stroke in proportion. Editing here gives this size its own drawing; the {icon.source} px won't change.
-          </p>
-        ) : (
-          <div className="own">
-            <span>Own drawing. Changes to the {icon.source} px don't reach it.</span>
-            <span className="own-actions">
-              <button onClick={() => ed.followSource()}>Copy {icon.source} px again</button>
-            </span>
-          </div>
-        )}
-      </Panel>
-
-      {shapes.length > 0 && (
-        <Panel id="layers" title="Layers" meta={[hiddenCount && `${hiddenCount} hidden`, `${shapes.length}`].filter(Boolean).join(' · ')}>
-          <ul className="layers" aria-label="Shapes, front to back">
-            {[...shapes].reverse().map((s) => {
-              const on = sel.shapes.includes(s.id)
-              const touchable = !s.hidden && !s.locked
-              return (
-                <li key={s.id} className={['layer', on && 'on', s.hidden && 'is-hidden', s.locked && 'is-locked'].filter(Boolean).join(' ')}>
-                  <button
-                    className="layer-pick"
-                    disabled={!touchable}
-                    title={touchable ? 'Select (Shift-click to add)' : s.hidden ? 'Hidden: show it to select it' : 'Locked: unlock it to select it'}
-                    onClick={(e) =>
-                      setSel({
-                        shapes: e.shiftKey ? (on ? sel.shapes.filter((id) => id !== s.id) : [...sel.shapes, s.id]) : [s.id],
-                        nodes: [],
-                      })
-                    }
-                  >
-                    <svg viewBox={`0 0 ${size} ${size}`} width="20" height="20" aria-hidden="true">
-                      <path d={shapeD(s)} fill={s.fill ? 'currentColor' : 'none'} stroke={s.stroke ? 'currentColor' : 'none'} strokeWidth={variant.strokeWidth} fillRule="evenodd" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                    <span>{layerName(s)}</span>
-                  </button>
-                  <button className="layer-flag" aria-pressed={!!s.hidden} title={s.hidden ? 'Show' : 'Hide while you work (still exports)'} onClick={() => setFlag('hidden', [s.id], !s.hidden)}>
-                    <EyeGlyph open={!s.hidden} />
-                  </button>
-                  <button className="layer-flag" aria-pressed={!!s.locked} title={s.locked ? 'Unlock' : 'Lock so it can’t be selected or moved'} onClick={() => setFlag('locked', [s.id], !s.locked)}>
-                    <LockGlyph open={!s.locked} />
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-          {hiddenCount > 0 && (
-            <div className="row">
-              <button onClick={() => setFlag('hidden', shapes.filter((s) => s.hidden).map((s) => s.id), false)}>Show all</button>
-              <span className="hint">Hidden shapes still export and show in Preview.</span>
-            </div>
-          )}
-        </Panel>
-      )}
     </aside>
   )
 }

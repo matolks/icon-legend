@@ -566,7 +566,7 @@ input.search { width: 200px; font: 400 12px/1 var(--body); color: var(--ink); ba
 .sym-line .num { flex: 1; }
 
 /* Layers: front to back, with hide and lock per shape. */
-.layers { list-style: none; margin: 0; padding: 4px; display: grid; gap: 1px; max-height: 240px; overflow: auto; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--sheet); }
+.layers { list-style: none; margin: 0; padding: 4px; display: grid; gap: 1px; max-height: 176px; overflow: auto; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--sheet); }
 .layer { display: flex; align-items: center; border-radius: var(--r-sm); }
 .layer:hover { background: var(--vellum); }
 .layer.on { background: var(--ink); color: var(--sheet); }
