@@ -7,14 +7,14 @@ import { ExportDialog } from './ExportDialog'
 import { boundsOf, isAxisLine, mapPoints, removeSides, symAt, symCenter, type SymMode } from './core/geometry'
 import { connectSelection, Inspector, type SymControls } from './Inspector'
 import { liveLabel, relive, unpack } from './core/boolean'
-import { scaleShapes, uid, type Pt, type Shape } from './core/model'
+import { scaleShapes, uid, type Library, type Pt, type Shape } from './core/model'
 import { Home } from './Home'
 import { ShapePicker } from './ShapePicker'
 import { PRESETS, type Preset } from './core/shapes'
 import { Preview } from './Preview'
 import { isMainMode } from './SymPicker'
 import { Glyph, ProofStrip } from './ProofStrip'
-import { DEFAULT_ID, deleteLibrary, setOpen } from './libraries'
+import { DEFAULT_ID, deleteLibrary, pullLibrary, setOpen } from './libraries'
 import { Libraries } from './LibrariesPage'
 import { BACK_TO_SETTINGS, SettingsDialog, type SettingsSection } from './Settings'
 import { Brand, SettingsButton, TopBar } from './TopBar'
@@ -83,11 +83,28 @@ export function App() {
   })
   // Deleting the open library waits until its editor has unmounted and saved for the last time.
   const doomed = useRef<string | null>(null)
+  // Pulling into the open library waits the same way, or its editor's last save would undo it.
+  const pulling = useRef<Library | null>(null)
   useEffect(() => {
     if (doomed.current && !(screen.kind === 'library' && screen.id === doomed.current)) deleteLibrary(localStorage, doomed.current)
     doomed.current = null
+    const pull = pulling.current
+    if (pull && !(screen.kind === 'library' && screen.id === pull.id)) {
+      pulling.current = null
+      pullLibrary(localStorage, pull)
+      setScreen({ kind: 'library', id: setOpen(localStorage, pull.id!).open })
+    }
   }, [screen])
-  const openLibrary = (id: string) => setScreen({ kind: 'library', id: setOpen(localStorage, id).open })
+  /** Open a library, first bringing in a database copy's missing icons when given one. */
+  const openLibrary = (id: string, pull?: Library) => {
+    if (pull && screen.kind === 'library' && screen.id === id) {
+      pulling.current = pull
+      setScreen({ kind: 'libraries' })
+      return
+    }
+    if (pull) pullLibrary(localStorage, pull)
+    setScreen({ kind: 'library', id: setOpen(localStorage, id).open })
+  }
   const libraries: LibraryControls = {
     open: openLibrary,
     remove: (id) => {

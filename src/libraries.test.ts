@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { newIcon } from './core/model'
-import { addLibrary, createLibrary, DEFAULT_ID, deleteLibrary, findClashes, importLibraries, INDEX_KEY, libKey, readIndex, readLibrary, renameLibrary, setOpen, V1_KEY, writeLibrary, type KV } from './libraries'
+import { addLibrary, createLibrary, DEFAULT_ID, deleteLibrary, findClashes, importLibraries, INDEX_KEY, pullLibrary, syncState, libKey, readIndex, readLibrary, renameLibrary, setOpen, V1_KEY, writeLibrary, type KV } from './libraries'
 
 function memory(init: Record<string, string> = {}): KV & { data: Record<string, string> } {
   const data = { ...init }
@@ -112,5 +112,45 @@ describe('importing libraries', () => {
     expect(ids).toEqual(['brand'])
     expect(readLibrary(kv, 'brand').icons[0].id).toBe('fresh')
     expect(readIndex(kv).libs.filter((l) => l.name === 'Brand')).toHaveLength(1)
+  })
+})
+
+describe('database copies', () => {
+  const drawn = (id: string) => {
+    const i = { ...newIcon('Bell'), id }
+    i.variants[i.source] = { shapes: [{ id: `${id}-s`, kind: 'rect', x: 4, y: 4, w: 8, h: 8, r: 0, fill: true, stroke: false }] } as never
+    return i
+  }
+
+  it('says import, pull or open', () => {
+    const kv = memory()
+    readIndex(kv)
+    expect(syncState(kv, { id: 'brand', ids: ['a'] })).toEqual({ kind: 'import' })
+    // My icons here is the empty starter, the database holds two icons under the same id.
+    expect(syncState(kv, { id: DEFAULT_ID, ids: ['a', 'b'] })).toEqual({ kind: 'pull', missing: 2 })
+    pullLibrary(kv, { id: DEFAULT_ID, name: 'My icons', icons: [drawn('a'), drawn('b')] })
+    expect(syncState(kv, { id: DEFAULT_ID, ids: ['a', 'b'] })).toEqual({ kind: 'open' })
+  })
+
+  it('fills an empty My icons from the database and keeps its name', () => {
+    const kv = memory()
+    readIndex(kv)
+    expect(pullLibrary(kv, { id: DEFAULT_ID, name: 'Old name', icons: [drawn('a'), drawn('b')], style: { themes: [] } as never })).toBe(2)
+    const lib = readLibrary(kv, DEFAULT_ID)
+    expect(lib.name).toBe('My icons')
+    expect(lib.icons.map((i) => i.id)).toEqual(['a', 'b'])
+    expect(lib.style).toEqual({ themes: [] })
+  })
+
+  it('only adds what is missing and keeps local edits', () => {
+    const kv = memory()
+    const mine = { ...drawn('a'), name: 'Edited here' }
+    addLibrary(kv, { id: 'brand', name: 'Brand', icons: [mine, drawn('local-only')], tagColors: { ui: '#c9006a' } })
+    const added = pullLibrary(kv, { id: 'brand', name: 'Brand', icons: [drawn('a'), drawn('b')], tagColors: { ui: '#000000', nav: '#2f6fd1' } })
+    expect(added).toBe(1)
+    const lib = readLibrary(kv, 'brand')
+    expect(lib.icons.map((i) => i.id)).toEqual(['a', 'local-only', 'b'])
+    expect(lib.icons[0].name).toBe('Edited here')
+    expect(lib.tagColors).toEqual({ ui: '#c9006a', nav: '#2f6fd1' })
   })
 })
