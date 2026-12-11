@@ -3,7 +3,7 @@ import { svgsFor } from './core/export'
 import type { Icon, Library } from './core/model'
 import { DEFAULT_ID } from './libraries'
 
-export type SavedIcon = { id: string; name: string; svgs: Record<string, string> }
+export type SavedIcon = { id: string; name: string; svgs: Record<string, string>; tags?: string[] | null }
 export type DbStatus = 'new' | 'saved' | 'changed'
 
 /** True for keys that must never reach a browser: new-style secret keys and the service_role JWT. */
@@ -54,11 +54,20 @@ export function toRow(icon: Icon) {
   }
 }
 
+/** Tags count as changed only when the set differs; order doesn't matter. Old rows read with no tags. */
+function sameTags(a: string[] | undefined, b: string[] | null | undefined): boolean {
+  if (b === undefined) return true // a read that didn't fetch tags can't tell
+  const x = [...(a ?? [])].sort()
+  const y = [...(b ?? [])].sort()
+  return x.length === y.length && x.every((t, i) => t === y[i])
+}
+
 export function statusOf(icon: Icon, saved: SavedIcon | undefined): DbStatus {
   if (!saved) return 'new'
   const now = svgsFor(icon)
   const same =
     saved.name === icon.name &&
+    sameTags(icon.tags, saved.tags) &&
     Object.keys(now).length === Object.keys(saved.svgs).length &&
     Object.keys(now).every((s) => now[s] === saved.svgs[s])
   return same ? 'saved' : 'changed'
@@ -87,7 +96,7 @@ export async function listSaved(libraryId: string): Promise<SavedIcon[]> {
   if (!client) return []
   const split = await hasLibraries()
   if (!split && libraryId !== DEFAULT_ID) return []
-  const q = client.from('icons').select('id, name, svgs')
+  const q = client.from('icons').select('id, name, svgs, tags:data->tags')
   const { data, error } = await (split ? q.eq('library_id', libraryId) : q)
   if (error) throw new Error(error.message)
   return data as SavedIcon[]
@@ -148,7 +157,7 @@ export async function savedIds(ids: string[]): Promise<Set<string>> {
 /** One stored icon's finished SVGs, to tell whether the copy being edited has changed. */
 export async function getSaved(id: string): Promise<SavedIcon | null> {
   if (!client) return null
-  const { data, error } = await client.from('icons').select('id, name, svgs').eq('id', id).maybeSingle()
+  const { data, error } = await client.from('icons').select('id, name, svgs, tags:data->tags').eq('id', id).maybeSingle()
   if (error) throw new Error(error.message)
   return (data as SavedIcon | null) ?? null
 }

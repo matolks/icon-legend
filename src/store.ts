@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { copySize, newIcon, shapesFor, styleSizes, styleStroke, uid, withShapes, withStroke, withStyleSizes, type Icon, type Library, type LibraryStyle, type Shape } from './core/model'
 import { syncGen } from './core/shapes'
+import { applyTagPlan as planOnto, type TagPlan } from './core/tags'
 import { mergeLibraries } from './core/libraryFile'
 import { readLibrary, writeLibrary } from './libraries'
 
@@ -218,6 +219,9 @@ export function useEditor(libraryId: string) {
   )
 
   /** Pick a tag's colour, shown as a dot on each icon that has it. Undoable. */
+  /** A reviewed batch of tag changes (see core/tags.ts), as one undo step. */
+  const applyTagPlan = useCallback((plan: TagPlan) => update((l) => planOnto(l, plan)), [update])
+
   const setTagColor = useCallback(
     (tag: string, color: string) => update((l) => ({ ...l, tagColors: { ...l.tagColors, [tag]: color } })),
     [update],
@@ -308,6 +312,7 @@ export function useEditor(libraryId: string) {
     setTags,
     renameTag,
     setTagColor,
+    applyTagPlan,
   }
 }
 

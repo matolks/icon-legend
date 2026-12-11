@@ -1,5 +1,6 @@
 import type { Finding } from './core/checks'
 import type { Shape } from './core/model'
+import type { TagPlan } from './core/tags'
 
 /**
  * Calls to the local agent server (npm run agent), through Vite's /api proxy. The browser
@@ -38,3 +39,7 @@ export const usageText = (u: Usage) => {
   const k = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n))
   return `${k(u.input + u.cacheRead + u.cacheWrite)} in · ${k(u.output)} out`
 }
+
+export type TagAsk = { icons: { id: string; name: string; tags?: string[] }[]; mode: 'suggest' | 'tidy'; ids?: string[]; hint?: string }
+export type TagAnswer = { plan: TagPlan; note: string; usage: Usage }
+export const askTags = (ask: TagAsk, signal?: AbortSignal) => call<TagAnswer>('/api/tags', ask, signal)

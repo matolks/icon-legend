@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { DEFAULT_ID } from './libraries'
-import { databaseReady, listSaved, statusOf, type SavedIcon } from './database'
+import { databaseReady, listSaved, saveIcons, statusOf, type SavedIcon } from './database'
+import { TagHelp } from './TagHelp'
 import { isBlank, svgsFor } from './core/export'
 import { save } from './download'
 import { libraryToFile, parseLibraryFile } from './core/libraryFile'
@@ -79,6 +80,8 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
 
   // What's in the database, so stored icons can be marked. Re-read after saves and deletes.
   const [saved, setSaved] = useState<Map<string, SavedIcon> | null>(null)
+  const [reread, setReread] = useState(0)
+  const [saving, setSaving] = useState(false)
   useEffect(() => {
     if (!databaseReady) return
     let live = true
@@ -88,13 +91,26 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
     return () => {
       live = false
     }
-  }, [dbVersion])
+  }, [dbVersion, reread])
 
   useEffect(() => {
     if (naming) nameRef.current?.focus()
   }, [naming])
 
   const all = ed.library.icons
+  const changed = saved ? all.filter((i) => saved.has(i.id) && statusOf(i, saved.get(i.id)) === 'changed') : []
+  const saveChanged = async () => {
+    setSaving(true)
+    try {
+      await saveIcons(changed, ed.library)
+      setFileNote(`Saved ${changed.length} to the database.`)
+      setReread((n) => n + 1)
+    } catch (e) {
+      setFileNote(`Couldn’t save: ${(e as Error).message}`)
+    } finally {
+      setSaving(false)
+    }
+  }
   const bytes = useMemo(() => new Map(all.map((i) => [i.id, fileBytes(i)])), [all])
   const libraryBytes = useMemo(() => [...bytes.values()].reduce((a, b) => a + b, 0), [bytes])
   /** Each tag with how many icons have it and how big they are together. */
@@ -192,6 +208,11 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
         </div>
         <div className="home-file">
           {fileNote && <span className="home-file-note" role="status">{fileNote}</span>}
+          {changed.length > 0 && (
+            <button className="primary" disabled={saving} title={`Save the ${changed.length} icons changed since they were stored, tags included`} onClick={saveChanged}>
+              {saving ? 'Saving…' : `Save ${changed.length} changed`}
+            </button>
+          )}
           <button title="Download every icon and tag colour as one file, to back up or load somewhere else" onClick={exportLibrary}>
             Save library file
           </button>
@@ -271,6 +292,7 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
           <TextPick label="Sort" value={sort} set={setSort} options={SORTS} />
         </div>
       </div>
+      <TagHelp ed={ed} shown={icons} />
 
       {tagging && (
         <div className="tag-pop" role="dialog" aria-label={`Edit tag ${tagging}`}>

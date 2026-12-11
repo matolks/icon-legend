@@ -881,3 +881,15 @@ input.name:focus { background: var(--sheet); border-color: var(--ink); outline: 
 .style-add input { width: 72px; }
 .style-every { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; color: var(--graphite); }
 .style-every input { margin-top: 2px; }
+
+/* Tag help on Home */
+.tag-help { display: flex; flex-direction: column; gap: 8px; margin: -4px 0 14px; }
+.tag-help-buttons { display: flex; gap: 6px; flex-wrap: wrap; }
+.tag-help-buttons button { font-size: 12px; padding: 5px 10px; }
+.tag-review { max-width: 560px; padding: 10px 12px; background: var(--sheet); border: 1px solid var(--hairline); border-radius: 8px; display: flex; flex-direction: column; gap: 8px; }
+.tag-review ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow: auto; }
+.tag-review label { display: flex; align-items: baseline; gap: 8px; font-size: 13px; padding: 3px 0; }
+.tag-review label span { color: var(--graphite); font-size: 12px; }
+.tag-note { margin: 0; font-size: 13px; }
+.tag-review-foot { display: flex; align-items: center; gap: 6px; }
+.tag-review-foot small { margin-right: auto; font: 10px/1 var(--data); color: var(--graphite); }

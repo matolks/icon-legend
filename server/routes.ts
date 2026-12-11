@@ -1,6 +1,7 @@
 import type { Shape } from '../src/core/model'
 import { draw, type Draft } from './agent'
 import { ModelError, type Model } from './claude'
+import { askTags, type TagIcon } from './tags'
 
 /**
  * The agent's HTTP routes as plain functions, so tests call them without a socket.
@@ -30,10 +31,26 @@ async function edit(body: EditBody, deps: Deps): Promise<Reply> {
   return ok(draft)
 }
 
+type TagBody = { icons?: unknown; mode?: unknown; ids?: unknown; hint?: unknown }
+
+async function tags(body: TagBody, deps: Deps): Promise<Reply> {
+  if (!deps.model) return fail(503, deps.whyNoModel ?? 'No model set up.')
+  const icons = Array.isArray(body.icons)
+    ? body.icons.filter((i): i is TagIcon => !!i && typeof i === 'object' && typeof (i as TagIcon).id === 'string' && typeof (i as TagIcon).name === 'string')
+    : []
+  if (!icons.length) return fail(400, 'Send the icons, with ids and names.')
+  if (icons.length > 1500) return fail(400, 'That is more icons than one ask can take (1500).')
+  const mode = body.mode === 'tidy' ? 'tidy' : 'suggest'
+  const ids = Array.isArray(body.ids) ? body.ids.filter((x): x is string => typeof x === 'string') : undefined
+  const hint = typeof body.hint === 'string' ? body.hint.slice(0, 500) : undefined
+  return ok(await askTags({ icons, mode, ids, hint }, deps.model))
+}
+
 export async function route(method: string, path: string, body: unknown, deps: Deps): Promise<Reply> {
   try {
     if (method === 'GET' && path === '/api/health') return ok({ ok: true, ready: !!deps.model, model: deps.model?.name ?? null, why: deps.model ? undefined : deps.whyNoModel })
     if (method === 'POST' && path === '/api/edit') return await edit((body ?? {}) as EditBody, deps)
+    if (method === 'POST' && path === '/api/tags') return await tags((body ?? {}) as TagBody, deps)
     return fail(404, 'No such route.')
   } catch (e) {
     if (e instanceof ModelError) return fail(e.status === 429 ? 429 : 502, e.message)

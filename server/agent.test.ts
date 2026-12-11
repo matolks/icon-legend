@@ -93,6 +93,33 @@ describe('routes', () => {
   })
 })
 
+describe('tag help', () => {
+  const icons = [
+    { id: 'bell', name: 'Bell', tags: ['alerts'] },
+    { id: 'run', name: 'Run', tags: ['sports', 'sport'] },
+    { id: 'car', name: 'Car' },
+  ]
+  it('suggests tags only for the icons asked about, and only adds', async () => {
+    const model = scriptedModel(['{"note":"Two ideas.","adds":[{"id":"car","tags":["Transport"]},{"id":"bell","tags":["ui"]}],"renames":[{"from":"sports","to":"sport"}]}'])
+    const r = await route('POST', '/api/tags', { icons, mode: 'suggest' }, { model, deflate })
+    expect(r.status).toBe(200)
+    const body = r.body as { plan: { adds: unknown[]; renames?: unknown[] }; note: string }
+    expect(body.plan.adds).toEqual([{ id: 'car', tags: ['transport'] }])
+    expect(body.plan.renames).toEqual([])
+    expect(model.asks[0].messages[0].content[0]).toMatchObject({ text: expect.stringContaining('["car"]') })
+  })
+  it('tidies with renames and removals only', async () => {
+    const model = scriptedModel(['{"renames":[{"from":"sports","to":"sport","why":"plural"}],"removes":[{"tag":"ghost"}],"adds":[{"id":"car","tags":["x"]}]}'])
+    const r = await route('POST', '/api/tags', { icons, mode: 'tidy' }, { model, deflate })
+    expect((r.body as { plan: unknown }).plan).toEqual({ renames: [{ from: 'sports', to: 'sport', why: 'plural' }], removes: [], adds: [] })
+  })
+  it('asks for icons', async () => {
+    expect((await route('POST', '/api/tags', { icons: [] }, deps0())).status).toBe(400)
+  })
+})
+
+const deps0 = (): Deps => ({ model: scriptedModel([]), deflate })
+
 describe('claudeModel', () => {
   type Sent = { url: string; headers: Record<string, string>; body: Record<string, unknown> }
   const fake = (status: number, json: unknown, sent: Sent[]) =>
