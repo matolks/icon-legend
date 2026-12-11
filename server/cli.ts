@@ -130,6 +130,26 @@ export type Picked = { model: Model | null; backend: Backend | null; why?: strin
 export const installed = async (run: Run, bin: string) => (await run(bin, ['--version'], { timeoutMs: 15_000 }).catch(() => ({ code: 1 }) as RunResult)).code === 0
 
 /**
+ * Where a CLI may live when it isn't on the helper's PATH: the usual install folders, and the
+ * Claude Code and Codex installers' own. Checked in order; the first that runs wins.
+ */
+export function binPlaces(name: 'claude' | 'codex', home: string, platform: string): string[] {
+  if (platform === 'win32') return [name]
+  const common = [`${home}/.local/bin/${name}`, `/opt/homebrew/bin/${name}`, `/usr/local/bin/${name}`, `${home}/.npm-global/bin/${name}`, `${home}/.bun/bin/${name}`]
+  const own = name === 'claude' ? [`${home}/.claude/local/claude`] : platform === 'darwin' ? ['/Applications/Codex.app/Contents/Resources/codex'] : []
+  return [name, ...own, ...common]
+}
+
+/** The first of a CLI's places that answers --version, or null. A path set in server/.env is the only place tried. */
+export async function findBin(run: Run, name: 'claude' | 'codex', home: string, platform: string, given?: string): Promise<string | null> {
+  for (const bin of given ? [given] : binPlaces(name, home, platform)) if (await installed(run, bin)) return bin
+  return null
+}
+
+export const BACKENDS = ['auto', 'api', 'claude', 'codex'] as const
+export type Choice = (typeof BACKENDS)[number]
+
+/**
  * Which way the helper reaches a model. ICON_AGENT_BACKEND (api, claude or codex) picks one;
  * otherwise an API key wins, then Claude Code, then Codex, whichever is there.
  */
@@ -151,8 +171,8 @@ export async function pickModel(env: Record<string, string>, run: Run = runComma
   const codex = (): Picked => ({ model: codexCliModel({ run, bin: codexBin, model: env.ICON_AGENT_CODEX_MODEL }), backend: 'codex' })
 
   if (want === 'api') return api()
-  if (want === 'claude') return (await installed(run, claudeBin)) ? claude() : { model: null, backend: null, why: 'ICON_AGENT_BACKEND is claude, but Claude Code isn’t installed or isn’t on your PATH.' }
-  if (want === 'codex') return (await installed(run, codexBin)) ? codex() : { model: null, backend: null, why: 'ICON_AGENT_BACKEND is codex, but Codex isn’t installed or isn’t on your PATH.' }
+  if (want === 'claude') return (await installed(run, claudeBin)) ? claude() : { model: null, backend: null, why: 'Claude Code was picked, but it isn’t installed, or the claude command can’t be found. Install it from claude.com/claude-code, then check again.' }
+  if (want === 'codex') return (await installed(run, codexBin)) ? codex() : { model: null, backend: null, why: 'Codex was picked, but it isn’t installed, or the codex command can’t be found. The Codex app alone isn’t enough: install the CLI with npm i -g @openai/codex, run codex login, then check again.' }
 
   if (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN) return api()
   if (await installed(run, claudeBin)) return claude()

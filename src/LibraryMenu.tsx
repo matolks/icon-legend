@@ -146,7 +146,7 @@ export function LibraryMenu({ ed, libraries }: { ed: Editor; libraries: LibraryC
           )}
           {remoteNote && <p className="hint">{remoteNote}</p>}
           <div className="lib-actions">
-            <button role="menuitem" onClick={startNew}>New library</button>
+            <button role="menuitem" onClick={startNew}>Build library…</button>
             <button
               role="menuitem"
               onClick={() => {

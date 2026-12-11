@@ -1,64 +1,94 @@
 import { useMemo, useState } from 'react'
-import { missingPartners, namesToDraw, STARTER_SETS, starterNames, suggestSets } from './core/starters'
+import { missingPartners, namesToDraw, STARTER_SETS, suggestSets } from './core/starters'
 import { parseTitles } from './generate'
 
 type Row = { id: string; name: string; blurb: string; names: string[]; why?: Record<string, string> }
 const GAPS = 'gaps'
+const key = (n: string) => n.trim().toLowerCase()
 
 /**
- * Starter sets, each with its names in view. Ticking a set picks its names; unticking a name
- * leaves it out. Names the library already has are shown but can't be picked. Sets that the
- * library's description points to come first, and so do icons that usually come with ones it
- * has (Pause with Play).
+ * Starter sets, each with every name in view and its own tick. A set's box picks all of its
+ * names or none, and shows a dash when only some are picked. Names the library already has
+ * are shown but can't be picked. Sets the library's description points to come first and
+ * start open, and so do icons that usually come with ones it has (Pause with Play). Names
+ * passed in start picked; any that aren't in a set go in the box for your own.
  */
-export function useStarterPick(existing: string[], about = '') {
-  const [sets, setSets] = useState<string[]>([])
-  const [off, setOff] = useState<Set<string>>(new Set())
-  const [open, setOpen] = useState<string[]>([])
-  const [own, setOwn] = useState('')
-  const have = useMemo(() => new Set(existing.map((n) => n.trim().toLowerCase())), [existing])
-
+export function useStarterPick(existing: string[], about = '', initial: string[] = []) {
   const suggested = useMemo(() => suggestSets(about, existing.length), [about, existing.length])
   const gaps = useMemo(() => missingPartners(existing), [existing])
+  const have = useMemo(() => new Set(existing.map(key)), [existing])
   const rows: Row[] = [
     ...(gaps.length
       ? [{ id: GAPS, name: 'Fill the gaps', blurb: `Icons that usually come with ones you have, like ${gaps[0].name} with ${gaps[0].because}.`, names: gaps.map((g) => g.name), why: Object.fromEntries(gaps.map((g) => [g.name, `Goes with ${g.because}`])) }]
       : []),
     ...[...STARTER_SETS].sort((a, b) => Number(suggested.includes(b.id)) - Number(suggested.includes(a.id))),
   ]
+  const known = new Set(rows.flatMap((r) => r.names.map(key)))
 
-  const ticked = [...(sets.includes(GAPS) ? gaps.map((g) => g.name) : []), ...starterNames(sets)].filter((n) => !off.has(n))
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(initial.map(key).filter((k) => known.has(k))))
+  const [own, setOwn] = useState(() => initial.filter((n) => !known.has(key(n))).join('\n'))
+  const [open, setOpen] = useState<string[]>(() => rows.filter((r) => r.id === GAPS || r.names.some((n) => picked.has(key(n)))).map((r) => r.id))
+
+  // In the order the sets are listed, each once, then your own.
+  const ticked = rows.flatMap((r) => r.names.filter((n) => picked.has(key(n))))
   const names = namesToDraw(ticked, parseTitles(own), existing)
 
-  const toggleSet = (id: string) => {
-    const on = !sets.includes(id)
-    setSets((now) => (on ? [...now, id] : now.filter((x) => x !== id)))
-    if (on && !open.includes(id)) setOpen((now) => [...now, id])
+  const fresh = (r: Row) => r.names.filter((n) => !have.has(key(n)))
+  const setAll = (r: Row, on: boolean) => {
+    setPicked((now) => {
+      const next = new Set(now)
+      for (const n of fresh(r)) on ? next.add(key(n)) : next.delete(key(n))
+      return next
+    })
+    if (on && !open.includes(r.id)) setOpen((now) => [...now, r.id])
   }
   const toggleName = (n: string) =>
-    setOff((now) => {
+    setPicked((now) => {
       const next = new Set(now)
-      if (!next.delete(n)) next.add(n)
+      if (!next.delete(key(n))) next.add(key(n))
       return next
     })
   const toggleOpen = (id: string) => setOpen((now) => (now.includes(id) ? now.filter((x) => x !== id) : [...now, id]))
+  const allOpen = open.length >= rows.length
 
   const view = (
     <>
       <div className="gen-field">
-        <span>Starter sets {names.length > 0 && <b className="starter-total">{names.length} picked</b>}</span>
+        <span className="starter-bar">
+          <span>Starter sets</span>
+          {names.length > 0 && <b className="starter-total">{names.length} picked</b>}
+          <span className="ex-gap" />
+          <button className="pv-link" onClick={() => setOpen(allOpen ? [] : rows.map((r) => r.id))}>
+            {allOpen ? 'Hide all names' : 'Show all names'}
+          </button>
+          {picked.size > 0 && (
+            <button className="pv-link" onClick={() => setPicked(new Set())}>
+              Clear
+            </button>
+          )}
+        </span>
         <ul className="starter-list" aria-label="Starter sets">
           {rows.map((s) => {
-            const on = sets.includes(s.id)
+            const can = fresh(s)
+            const count = can.filter((n) => picked.has(key(n))).length
+            const all = can.length > 0 && count === can.length
             const shown = open.includes(s.id)
-            const fresh = s.names.filter((n) => !have.has(n.toLowerCase()))
             return (
-              <li key={s.id} className={on ? 'starter-set on' : 'starter-set'}>
+              <li key={s.id} className={count ? 'starter-set on' : 'starter-set'}>
                 <div className="starter-head">
                   <label className="starter-pick">
-                    <input type="checkbox" checked={on} disabled={!fresh.length} onChange={() => toggleSet(s.id)} />
+                    <input
+                      type="checkbox"
+                      checked={all}
+                      ref={(el) => {
+                        if (el) el.indeterminate = count > 0 && !all
+                      }}
+                      disabled={!can.length}
+                      onChange={() => setAll(s, !all)}
+                      aria-label={`All of ${s.name}`}
+                    />
                     <b>{s.name}</b>
-                    <small>{fresh.length < s.names.length ? `${fresh.length} of ${s.names.length} new` : s.names.length}</small>
+                    <small>{count ? `${count} of ${can.length}` : can.length < s.names.length ? `${can.length} of ${s.names.length} new` : s.names.length}</small>
                   </label>
                   {suggested.includes(s.id) && <span className="starter-tag">Suggested</span>}
                   <span className="starter-blurb">{s.blurb}</span>
@@ -67,19 +97,29 @@ export function useStarterPick(existing: string[], about = '') {
                   </button>
                 </div>
                 {shown && (
-                  <ul className="starter-names">
-                    {s.names.map((n) => {
-                      const got = have.has(n.toLowerCase())
-                      return (
-                        <li key={n} className={got ? 'have' : undefined}>
-                          <label title={got ? 'Already in this library' : s.why?.[n]}>
-                            <input type="checkbox" disabled={!on || got} checked={on && !got && !off.has(n)} onChange={() => toggleName(n)} />
-                            {n}
-                          </label>
-                        </li>
-                      )
-                    })}
-                  </ul>
+                  <>
+                    <div className="starter-quick">
+                      <button className="pv-link" disabled={all || !can.length} onClick={() => setAll(s, true)}>
+                        Select all
+                      </button>
+                      <button className="pv-link" disabled={!count} onClick={() => setAll(s, false)}>
+                        Select none
+                      </button>
+                    </div>
+                    <ul className="starter-names">
+                      {s.names.map((n) => {
+                        const got = have.has(key(n))
+                        return (
+                          <li key={n} className={got ? 'have' : undefined}>
+                            <label title={got ? 'Already in this library' : s.why?.[n]}>
+                              <input type="checkbox" disabled={got} checked={!got && picked.has(key(n))} onChange={() => toggleName(n)} />
+                              {n}
+                            </label>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </>
                 )}
               </li>
             )

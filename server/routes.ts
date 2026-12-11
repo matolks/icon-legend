@@ -9,7 +9,10 @@ import { askTags, type TagIcon } from './tags'
  * Every route takes and returns JSON.
  */
 
-export type Deps = { model: Model | null; backend?: 'api' | 'claude' | 'codex' | null; whyNoModel?: string; deflate: (b: Uint8Array) => Uint8Array; agents?: () => Promise<unknown> }
+export type Deps = { model: Model | null; backend?: 'api' | 'claude' | 'codex' | null; whyNoModel?: string; deflate: (b: Uint8Array) => Uint8Array; agents?: () => Promise<unknown>; addAgent?: (id: unknown) => Promise<{ ok: boolean; message: string }>
+  setBackend?: (b: unknown) => Promise<{ ok: boolean; message: string }>
+  choice?: () => { choice: string; fixed: boolean }
+}
 
 export type Reply = { status: number; body: unknown }
 
@@ -76,8 +79,18 @@ async function make(body: MakeBody, deps: Deps): Promise<Reply> {
 
 export async function route(method: string, path: string, body: unknown, deps: Deps): Promise<Reply> {
   try {
-    if (method === 'GET' && path === '/api/health') return ok({ ok: true, ready: !!deps.model, model: deps.model?.name ?? null, backend: deps.model ? (deps.backend ?? null) : null, why: deps.model ? undefined : deps.whyNoModel })
+    if (method === 'GET' && path === '/api/health') return ok({ ok: true, ready: !!deps.model, model: deps.model?.name ?? null, backend: deps.model ? (deps.backend ?? null) : null, why: deps.model ? undefined : deps.whyNoModel, ...deps.choice?.() })
+    if (method === 'POST' && path === '/api/backend') {
+      if (!deps.setBackend) return fail(404, 'No such route.')
+      const r = await deps.setBackend((body as { backend?: unknown } | null)?.backend)
+      return r.ok ? ok(r) : fail(400, r.message)
+    }
     if (method === 'GET' && path === '/api/agents') return deps.agents ? ok(await deps.agents()) : fail(404, 'No such route.')
+    if (method === 'POST' && path === '/api/agents/add') {
+      if (!deps.addAgent) return fail(404, 'No such route.')
+      const r = await deps.addAgent((body as { agent?: unknown } | null)?.agent)
+      return r.ok ? ok(r) : fail(400, r.message)
+    }
     if (method === 'POST' && path === '/api/edit') return await edit((body ?? {}) as EditBody, deps)
     if (method === 'POST' && path === '/api/make') return await make((body ?? {}) as MakeBody, deps)
     if (method === 'POST' && path === '/api/tags') return await tags((body ?? {}) as TagBody, deps)

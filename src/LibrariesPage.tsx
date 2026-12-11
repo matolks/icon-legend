@@ -128,7 +128,8 @@ export function Libraries({ onOpen, onSettings }: { onOpen: (id: string, pull?: 
                 <path d="M12 5v14M5 12h14" />
               </svg>
             </span>
-            <span className="home-name">New library</span>
+            <span className="home-name">Build library</span>
+            <span className="home-meta">From starter sets, or empty</span>
           </button>
         </li>
         {local.map(({ entry, art }) => {

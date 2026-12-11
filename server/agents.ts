@@ -1,7 +1,8 @@
 /**
  * Which coding agents have Icon Legend as an MCP server, read from their own config files, and
- * which of them have actually connected. Read-only: nothing here writes to another app's
- * config. Only the mcpServers part of each file is looked at, and only a yes or no leaves it.
+ * which of them have actually connected. Only the mcpServers part of each file is looked at,
+ * and only a yes or no leaves it. The one write is addAgent, on the person's button press,
+ * and it goes through the agent's own `mcp add` command rather than editing its files.
  */
 
 export type AgentId = 'claude-code' | 'codex' | 'cursor' | 'claude-desktop'
@@ -125,7 +126,8 @@ export type AgentsIo = {
   join: (...p: string[]) => string
   read: (path: string) => string | null
   exists: (path: string) => boolean
-  installed: (bin: string) => Promise<boolean>
+  /** Whether the CLI runs, wherever it is installed. */
+  installed: (name: 'claude' | 'codex') => Promise<boolean>
 }
 
 /** Everything Settings > Agents shows: which agents have Icon Legend, who connected, and what the helper can use. */
@@ -137,11 +139,51 @@ export async function collectAgents(io: AgentsIo, using: Helper['using']): Promi
     texts[f.id] = io.read(p)
   }
   const seen = readSeen(io.read(io.join(io.folder, '.icon-legend', 'agents-seen.json')))
-  const [claude, codex] = await Promise.all([io.installed(io.env.ICON_AGENT_CLAUDE_BIN || 'claude'), io.installed(io.env.ICON_AGENT_CODEX_BIN || 'codex')])
+  const [claude, codex] = await Promise.all([io.installed('claude'), io.installed('codex')])
   return {
     folder: io.folder,
     built: io.exists(io.join(io.folder, 'server', 'dist', 'mcp.mjs')),
     agents: agentReport(files, texts, seen),
     helper: { using, key: !!(io.env.ANTHROPIC_API_KEY || io.env.ANTHROPIC_AUTH_TOKEN), claude, codex },
   }
+}
+
+/** The MCP server line for this copy of icon-legend: node, the built server and the library file. */
+export function mcpArgs(folder: string, join: (...p: string[]) => string = (...p) => p.join('/')): string[] {
+  return [join(folder, 'server', 'dist', 'mcp.mjs'), '--library', join(folder, 'my-icons.json')]
+}
+
+export type AddIo = {
+  folder: string
+  join: (...p: string[]) => string
+  exists: (path: string) => boolean
+  env: Record<string, string | undefined>
+  run: (cmd: string, args: string[], opts: { cwd?: string; timeoutMs?: number }) => Promise<{ code: number; stdout: string; stderr: string }>
+}
+
+/**
+ * Add Icon Legend to Claude Code (for every project) or Codex with their own `mcp add`
+ * command, building the MCP server first if needed. Only on a button press in Settings.
+ */
+export async function addAgent(id: unknown, io: AddIo): Promise<{ ok: boolean; message: string }> {
+  if (id !== 'claude-code' && id !== 'codex') return { ok: false, message: 'Only Claude Code and Codex can be added from here.' }
+  const mcp = io.join(io.folder, 'server', 'dist', 'mcp.mjs')
+  if (!io.exists(mcp)) {
+    // Under npm, npm_execpath is npm's own script, which runs on any system; else plain npm.
+    const npm = io.env.npm_execpath ? [io.env.npm_node_execpath || 'node', io.env.npm_execpath] : ['npm']
+    const built = await io.run(npm[0], [...npm.slice(1), 'run', 'mcp:build'], { cwd: io.folder, timeoutMs: 120_000 })
+    if (built.code !== 0 || !io.exists(mcp)) return { ok: false, message: `Couldn't build the MCP server. Run npm run mcp:build in ${io.folder} and try again.` }
+  }
+  const args = ['node', ...mcpArgs(io.folder, io.join)]
+  const bin = id === 'claude-code' ? io.env.ICON_AGENT_CLAUDE_BIN || 'claude' : io.env.ICON_AGENT_CODEX_BIN || 'codex'
+  const cmd = id === 'claude-code' ? ['mcp', 'add', '--scope', 'user', 'icon-legend', '--', ...args] : ['mcp', 'add', 'icon-legend', '--', ...args]
+  const r = await io.run(bin, cmd, { cwd: io.folder, timeoutMs: 60_000 })
+  const name = id === 'claude-code' ? 'Claude Code' : 'Codex'
+  if (r.code === 127) return { ok: false, message: `${name} isn't installed here.` }
+  const said = `${r.stdout}\n${r.stderr}`
+  if (r.code !== 0) {
+    if (/already exists/i.test(said)) return { ok: true, message: `${name} already has Icon Legend. Start a new ${name} session to use it.` }
+    return { ok: false, message: `${name} said: ${said.trim().split('\n').slice(-2).join(' ').slice(0, 300) || `exit ${r.code}`}` }
+  }
+  return { ok: true, message: `Added to ${name}. Start a new ${name} session and ask it to list Icon Legend's tools.` }
 }

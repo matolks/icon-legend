@@ -9,7 +9,7 @@ import type { TagPlan } from './core/tags'
 
 export type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number }
 export type Draft = { shapes: Shape[]; note: string; errors: string[]; findings: Finding[]; rounds: number; usage: Usage }
-export type Health = { ready: boolean; model: string | null; backend?: 'api' | 'claude' | 'codex' | null; why?: string }
+export type Health = { ready: boolean; model: string | null; backend?: 'api' | 'claude' | 'codex' | null; why?: string; choice?: 'auto' | 'api' | 'claude' | 'codex'; fixed?: boolean }
 
 export const START_HINT = 'Start the helper with npm run agent, or run the app with npm run dev, which starts it too.'
 
@@ -33,6 +33,10 @@ async function call<T>(path: string, body?: unknown, signal?: AbortSignal): Prom
 export const health = () => call<Health>('/api/health')
 export type { AgentsAnswer, AgentStatus } from '../server/agents'
 export const agentsStatus = () => call<import('../server/agents').AgentsAnswer>('/api/agents')
+/** Pick how the app's buttons draw: auto, api, claude or codex. Remembered by the helper. */
+export const setBackend = (backend: string) => call<{ ok: boolean; message: string }>('/api/backend', { backend })
+/** Add Icon Legend to Claude Code or Codex with their own mcp add command. */
+export const addToAgent = (agent: 'claude-code' | 'codex') => call<{ ok: boolean; message: string }>('/api/agents/add', { agent })
 
 export type EditAsk = { shapes: Shape[]; size: number; strokeWidth: number; selection: string[]; prompt: string }
 export const askEdit = (ask: EditAsk, signal?: AbortSignal) => call<Draft>('/api/edit', ask, signal)

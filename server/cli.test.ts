@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { makeRect } from '../src/core/geometry'
 import { draw } from './agent'
 import { completeJson, ModelError, scriptedModel } from './claude'
-import { claudeCliModel, cliEnv, codexCliModel, flatten, pickModel, runCommand, type Run, type RunResult } from './cli'
+import { binPlaces, claudeCliModel, cliEnv, codexCliModel, findBin, flatten, pickModel, runCommand, type Run, type RunResult } from './cli'
 import { route } from './routes'
 import { askTags } from './tags'
 
@@ -151,5 +151,40 @@ describe('runCommand', () => {
   })
   it('reports a missing command as 127', async () => {
     expect((await runCommand('icon-legend-no-such-tool', [], {})).code).toBe(127)
+  })
+})
+
+describe('finding a CLI', () => {
+  it('looks on PATH first, then where installers put it', () => {
+    const mac = binPlaces('codex', '/Users/v', 'darwin')
+    expect(mac[0]).toBe('codex')
+    expect(mac).toContain('/Applications/Codex.app/Contents/Resources/codex')
+    expect(mac).toContain('/opt/homebrew/bin/codex')
+    expect(binPlaces('claude', '/home/v', 'linux')).toContain('/home/v/.claude/local/claude')
+    expect(binPlaces('codex', 'C:/Users/v', 'win32')).toEqual(['codex'])
+  })
+
+  it('returns the first place that answers, and only tries a path set in .env', async () => {
+    const { run, calls } = fakeRun((cmd) => ({ code: cmd === '/opt/homebrew/bin/codex' ? 0 : 127 }))
+    expect(await findBin(run, 'codex', '/Users/v', 'darwin')).toBe('/opt/homebrew/bin/codex')
+    expect(calls[0].cmd).toBe('codex')
+    expect(await findBin(run, 'codex', '/Users/v', 'darwin', '/x/codex')).toBeNull()
+    expect(calls.at(-1)?.cmd).toBe('/x/codex')
+  })
+})
+
+describe('choosing the backend from the app', () => {
+  it('passes the pick to the helper and its reason back', async () => {
+    const deps = { model: null, deflate: (b: Uint8Array) => b, setBackend: async (b: unknown) => (b === 'codex' ? { ok: true, message: 'Drawing with Codex.' } : { ok: false, message: 'Codex was picked, but it isn’t installed.' }) }
+    expect((await route('POST', '/api/backend', { backend: 'codex' }, deps)).body).toMatchObject({ message: 'Drawing with Codex.' })
+    const bad = await route('POST', '/api/backend', { backend: 'claude' }, deps)
+    expect(bad.status).toBe(400)
+    expect((await route('POST', '/api/backend', { backend: 'codex' }, { model: null, deflate: (b) => b })).status).toBe(404)
+  })
+
+  it('adds to an agent only through the helper', async () => {
+    const deps = { model: null, deflate: (b: Uint8Array) => b, addAgent: async (a: unknown) => ({ ok: a === 'claude-code', message: a === 'claude-code' ? 'Added.' : 'No.' }) }
+    expect((await route('POST', '/api/agents/add', { agent: 'claude-code' }, deps)).status).toBe(200)
+    expect((await route('POST', '/api/agents/add', { agent: 'cursor' }, deps)).status).toBe(400)
   })
 })
