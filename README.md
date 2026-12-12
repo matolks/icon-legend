@@ -292,7 +292,7 @@ The panel on the right changes with what's selected. It can **combine** shapes, 
 
 **Ask Claude** has three modes: **Refine** cleans up what's there (or just the selected shapes), **Generate new** draws it fresh from its name, and **Style tips** says what's off against the library and can redraw it to fit. A direction ("make it rounder") is optional.
 
-**Refine** on a whole icon goes as far as you pick: **Tidy** keeps every shape and only snaps it to the grid and fixes padding and size, **Clean up** keeps the silhouette but traces messy paths more simply and fixes thin bits and gaps, and **Redraw** draws the idea again. Tidy and Clean up are checked against your drawing, and a version that loses its shape is sent back, then left out. Parts drawn as separate shapes keep the gaps between them, so a 16 px icon built from stacked layers keeps its layers.
+**Refine** on a whole icon goes as far as you pick: **Tidy** keeps every shape and only snaps it to the grid and fixes padding and size, **Clean up** keeps the silhouette but traces messy paths more simply and fixes thin bits and gaps, and **Redraw** draws the idea again. Tidy and Clean up are checked against your drawing, and a version that loses its shape is sent back, then left out. Parts drawn as separate shapes keep the gaps between them, so a 16 px icon built from stacked layers keeps its layers. Under the levels, **Parts** lets you refine some parts one at a time while the rest stay put: pick the parts, or press **Name parts** first and Claude names each one by what it draws (top bun, lettuce). After each draft, Claude looks at it enlarged beside your drawing, names up to three things that are off and fixes only those; a fix that breaks a check is dropped. Models that can't take pictures skip that look. Every make and refine also shows Claude two of your own icons (`src/core/fixtures`) as the bar for how much detail a small icon carries.
 
 The three options show under the preview. **Keep this one** puts the picked option in your drawing (⌘Z undoes it), **Try again** draws new options in place of the ones you haven't pinned, **Save as new icon** adds it as a variation, and **Close without saving** leaves the drawing as it was.
 
@@ -485,7 +485,7 @@ scripts/        dev runner and one-off tools
 docs/mark/      the app mark as SVG and as a library file
 ```
 
-Claude's answers are lists of JSON edit ops (`src/core/ops.ts`), applied with the editor's own geometry and checked before you see them. The MCP tools use the same ops. People come from the `figure` shape, filled or as a stick figure, in poses like walk, push and sit, and the `separate` op cuts a gap round a part that sits in front of another.
+Claude's answers are lists of JSON edit ops (`src/core/ops.ts`), applied with the editor's own geometry and checked before you see them. The MCP tools use the same ops. People come from the `figure` shape, filled or as a stick figure, in poses like walk, push and sit, the `separate` op cuts a gap round a part that sits in front of another, `wave` makes an edge wavy, `offset` grows or shrinks a part by a set amount, `knockout` cuts one shape out of another with a gap, and `label` names a part.
 
 ## License
 

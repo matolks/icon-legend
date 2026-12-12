@@ -4,6 +4,7 @@ import { ModelError, type Model } from './claude'
 import { makeVersions, refineSet, refineVersions, type SetIcon, type StyleIcon } from './regen'
 import type { IconPaint, RefineLevel } from '../src/core/paint'
 import { askTags, type TagIcon } from './tags'
+import { nameParts } from './parts'
 
 /**
  * The agent's HTTP routes as plain functions, so tests call them without a socket.
@@ -84,7 +85,9 @@ async function make(body: MakeBody, deps: Deps): Promise<Reply> {
 const siblingsOf = (v: unknown): StyleIcon[] =>
   Array.isArray(v) ? v.filter((s): s is StyleIcon => !!s && typeof s === 'object' && typeof (s as StyleIcon).name === 'string' && isShapes((s as StyleIcon).shapes)).slice(0, 4) : []
 
-type RefineBody = MakeBody & { shapes?: unknown; level?: unknown }
+type RefineBody = MakeBody & { shapes?: unknown; level?: unknown; parts?: unknown }
+
+const idsOf = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 30) : undefined)
 
 async function refine(body: RefineBody, deps: Deps): Promise<Reply> {
   if (!deps.model) return fail(503, deps.whyNoModel ?? 'No model set up.')
@@ -101,11 +104,22 @@ async function refine(body: RefineBody, deps: Deps): Promise<Reply> {
       ask: typeof body.ask === 'string' ? body.ask.slice(0, 1000) : undefined,
       siblings: siblingsOf(body.siblings),
       count: isNum(body.count) ? body.count : 3,
+      parts: idsOf(body.parts),
     },
     deps.model,
     deps.deflate,
   )
   return ok(refined)
+}
+
+type PartsBody = { name?: unknown; shapes?: unknown; size?: unknown; strokeWidth?: unknown }
+
+/** Plain names for each shape of an icon, so it can be refined part by part. */
+async function parts(body: PartsBody, deps: Deps): Promise<Reply> {
+  if (!deps.model) return fail(503, deps.whyNoModel ?? 'No model set up.')
+  if (!isShapes(body.shapes) || !body.shapes.length || !isNum(body.size) || !isNum(body.strokeWidth)) return fail(400, 'Send shapes, size and strokeWidth.')
+  const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 120) : 'Untitled'
+  return ok(await nameParts({ name, shapes: body.shapes, size: body.size, strokeWidth: body.strokeWidth }, deps.model, deps.deflate))
 }
 
 type SetBody = { icons?: unknown; size?: unknown; strokeWidth?: unknown; level?: unknown; ask?: unknown; siblings?: unknown; count?: unknown }
@@ -162,6 +176,7 @@ export async function route(method: string, path: string, body: unknown, deps: D
     if (method === 'POST' && path === '/api/edit') return await edit((body ?? {}) as EditBody, deps)
     if (method === 'POST' && path === '/api/make') return await make((body ?? {}) as MakeBody, deps)
     if (method === 'POST' && path === '/api/refine') return await refine((body ?? {}) as RefineBody, deps)
+    if (method === 'POST' && path === '/api/parts') return await parts((body ?? {}) as PartsBody, deps)
     if (method === 'POST' && path === '/api/refine-many') return await refineMany((body ?? {}) as SetBody, deps)
     if (method === 'POST' && path === '/api/tags') return await tags((body ?? {}) as TagBody, deps)
     return fail(404, 'No such route.')

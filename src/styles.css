@@ -1553,7 +1553,7 @@ button.ask-tab:hover:not(:disabled) { background: var(--sheet); border-color: va
 .xfer-notes { margin: 10px 0 0; padding-left: 18px; }
 
 /* Ask Claude: outline or filled for this icon, and how far Refine goes. */
-.ask-paint, .ask-level { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ask-paint, .ask-level, .ask-parts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .ask-paint .hint { margin: 0 4px 0 0; }
 .ask-paint .link, .ask-paint .hint:last-child { margin-left: 4px; font-size: 11.5px; }
 

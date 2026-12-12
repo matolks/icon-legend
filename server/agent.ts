@@ -1,6 +1,6 @@
 import { checkShapes, type Finding } from '../src/core/checks'
 import type { Shape } from '../src/core/model'
-import { applyOps, describeShapes, type Op } from '../src/core/ops'
+import { applyOps, describeShapes, withStroke, type Op } from '../src/core/ops'
 import { rasterize, textGrid, toPng } from '../src/core/render'
 import { svgFor } from '../src/core/export'
 import { blobCheck } from '../src/core/filled'
@@ -32,9 +32,15 @@ export type DrawJob = {
   keep?: { shapes: Shape[]; min: number }
   /** The drawing this one comes from, when it isn't `shapes`: a filled draft must keep its detail as cut-outs. */
   source?: Shape[]
+  /**
+   * Look-and-fix rounds after the draft is through its checks (0 to 2): the model sees its draft
+   * enlarged beside the drawing it started from, names what's off and fixes only that. Only for
+   * models that take pictures; a fix that breaks a check is dropped.
+   */
+  review?: number
 }
 
-type Deflate = (b: Uint8Array) => Uint8Array
+export type Deflate = (b: Uint8Array) => Uint8Array
 
 /** Pull the first JSON object out of a reply, even if it came wrapped in prose or a code fence. */
 export function parseReply(text: string): { note: string; ops: Op[] } {
@@ -60,6 +66,29 @@ export function picture(shapes: Shape[], size: number, strokeWidth: number, defl
   const png = toPng(rasterize(shapes.filter((s) => !s.hidden), size, strokeWidth, scale), deflate, scale)
   return { type: 'image', source: { type: 'base64', media_type: 'image/png', data: toBase64(png) } }
 }
+
+/**
+ * Two drawings side by side in one PNG, at the same enlarged scale with the pixel grid: the one
+ * it started from on the left, the draft on the right. With nothing to start from, the draft alone.
+ */
+export function compare(before: Shape[], after: Shape[], size: number, strokeWidth: number, deflate: Deflate): Block {
+  if (!before.length) return picture(after, size, strokeWidth, deflate)
+  const scale = size <= 24 ? 12 : Math.max(2, Math.round(288 / size))
+  const a = rasterize(before.filter((s) => !s.hidden), size, strokeWidth, scale)
+  const b = rasterize(after.filter((s) => !s.hidden), size, strokeWidth, scale)
+  // A blank column one pixel cell wide between them keeps the grid lined up on both.
+  const w = a.w * 2 + scale
+  const ink = new Uint8Array(w * a.h)
+  for (let y = 0; y < a.h; y++) {
+    ink.set(a.ink.subarray(y * a.w, (y + 1) * a.w), y * w)
+    ink.set(b.ink.subarray(y * b.w, (y + 1) * b.w), y * w + a.w + scale)
+  }
+  const png = toPng({ w, h: a.h, ink }, deflate, scale)
+  return { type: 'image', source: { type: 'base64', media_type: 'image/png', data: toBase64(png) } }
+}
+
+const REVIEW = (size: number, side: boolean) =>
+  `${side ? `Left: the drawing you started from. Right: your draft. Both are ${size} px, enlarged on the pixel grid.` : `Your draft, ${size} px, enlarged on the pixel grid.`} Look hard at it against the ask${side ? ' and the original' : ''}: name up to three things that are off (in "note", a few words each), like a lumpy curve, a gap that closed, a part that lost its detail, a weight that doesn't match. Then fix only those, with ops on top of the current shapes. Leave everything else exactly as it is. If nothing is off, reply with "ops": [].`
 
 /** The drawing as an SVG file, the way it exports. */
 export const svgText = (shapes: Shape[], size: number, strokeWidth: number) =>
@@ -136,7 +165,7 @@ export async function draw(job: DrawJob, model: Model, deflate: Deflate): Promis
     // An empty list after a fix request means "it's right as it is": keep the earlier report.
     if (ops.length) {
       // The grid and separate ops need the stroke to find the ink's edges; the model needn't know to send it.
-      ops = ops.map((o) => ((o.op === 'grid' || o.op === 'separate') && o.stroke === undefined ? { ...o, stroke: strokeWidth } : o))
+      ops = withStroke(ops, strokeWidth)
       const res = applyOps(shapes, ops, size, only)
       shapes = res.shapes
       errors = res.errors
@@ -165,6 +194,48 @@ export async function draw(job: DrawJob, model: Model, deflate: Deflate): Promis
     const problems = [...errors, ...findings.map((f) => `${f.level}: ${f.message}${f.ids ? ` (${f.ids.join(', ')})` : ''}`)]
     fix.push({ type: 'text', text: `Problems:\n- ${problems.join('\n- ')}\nReply with more ops that fix them, applied on top of the current shapes. Reply with "ops": [] if it's right as it is.` })
     messages.push({ role: 'user', content: fix })
+  }
+
+  // Look and fix: the draft beside where it started, enlarged; fix only what's named.
+  const reviews = look ? Math.max(0, Math.min(2, job.review ?? 0)) : 0
+  const clean = () => errors.length === 0 && !findings.some((f) => f.level === 'error')
+  for (let r = 0; r < reviews && clean(); r++) {
+    const start = job.keep?.shapes ?? job.shapes
+    messages.push({ role: 'user', content: [{ type: 'text', text: `That was applied. ${stateText(shapes, size, strokeWidth, only, false)}` }, compare(start, shapes, size, strokeWidth, deflate), { type: 'text', text: REVIEW(size, start.length > 0) }] })
+    // A look that fails costs the look, not the draft.
+    let reply: Awaited<ReturnType<Model['complete']>>
+    try {
+      reply = await model.complete({ system: SYSTEM, messages, effort: job.effort ?? 'low' })
+    } catch {
+      messages.pop()
+      break
+    }
+    usage = addUsage(usage, reply.usage)
+    messages.push({ role: 'assistant', content: reply.text })
+    round++
+    let parsed: { note: string; ops: Op[] }
+    try {
+      parsed = parseReply(reply.text)
+    } catch {
+      break
+    }
+    if (!parsed.ops.length) break
+    const res = applyOps(shapes, withStroke(parsed.ops, strokeWidth), size, only)
+    if (res.errors.length) break
+    let next = checkShapes(res.shapes, size, strokeWidth)
+    let nextKept = kept
+    if (job.keep) {
+      nextKept = overlap(job.keep.shapes, res.shapes, size, strokeWidth)
+      if (nextKept < job.keep.min) next = [...next, { level: 'error', message: 'strayed' }]
+    }
+    if (job.paint === 'filled' && blobCheck(source, res.shapes, size, strokeWidth)) next = [...next, { level: 'error', message: 'blob' }]
+    // A fix that breaks a check isn't a fix: keep the draft as it was.
+    if (next.some((f) => f.level === 'error')) break
+    shapes = res.shapes
+    findings = next
+    kept = nextKept
+    if (only) only.push(...res.added.filter((id) => !only.includes(id)))
+    if (parsed.note) note = note ? `${note} Then: ${parsed.note}` : parsed.note
   }
 
   return { shapes, note, errors, findings, rounds: round, usage, ...(kept === undefined ? {} : { overlap: kept }) }

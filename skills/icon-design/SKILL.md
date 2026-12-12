@@ -33,6 +33,7 @@ Use `create_icon` with add ops, at the library's main size. Then:
 - **Stay inside the clear space.** Nothing crosses the library's edge padding.
 - **People.** Use the `figure` shape, never freehand paths. Outline libraries get `"style": "stick"`: single strokes at the library width and a round head about a quarter of the height. Filled libraries get `"style": "filled"`, with the far arm and leg cut apart from the body. Pick a named pose (stand, walk, run, push, sit, wave) or give clear joint angles, bends of 30° or more. Draw the figure first, then props beside it.
 - **Filled means cut-outs, not blobs.** A filled icon is a solid silhouette with the inner detail cut out of it, never an outline filled in. Where two filled parts touch or overlap (a hand on a boulder, one person in front of another), keep at least 1 px of gap at 24 between them with the `separate` op, so each part reads.
+- **Detail with ops, not hand-typed numbers.** For fine detail use the ops the app carries out exactly: `wave` for a wavy edge (lettuce, water, a torn edge), `offset` to grow or shrink a part by a set amount, `knockout` to cut one shape out of another with a gap, `separate` for a gap where parts touch, plus `radius`, `mirror` and `grid`. `label` names a part ("top bun") so later edits can say which part they mean. Work on one part at a time with the others left alone when only one part is off.
 - **No new flourishes.** If the library has a signature detail, use it the same way. Don't invent one.
 
 ## 4. Check at real size
