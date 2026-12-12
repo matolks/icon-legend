@@ -72,6 +72,34 @@ describe('screens', () => {
     expect(JSON.parse(s.json).mcpServers['icon-legend'].args[0]).toBe('/u/icon-legend/server/dist/mcp.mjs')
   })
 
+  it('gives each setup card one state and only the steps left', async () => {
+    const { buttonsPlan, agentsPlan } = await import('./Settings')
+    const agents = (over: Partial<import('./agentClient').AgentsAnswer['helper']>, claude: boolean | null, seen?: string) => ({
+      folder: '/u/icon-legend',
+      built: true,
+      helper: { using: null, key: false, claude: true, codex: false, ...over },
+      agents: [
+        { id: 'claude-code' as const, name: 'Claude Code', configured: claude, seen },
+        { id: 'codex' as const, name: 'Codex', configured: null },
+      ],
+    })
+    expect(buttonsPlan(null, null).pill).toBe('Checking…')
+    expect(buttonsPlan('down', null)).toMatchObject({ state: 'off', pill: 'Off', steps: [{ id: 'start' }] })
+    expect(buttonsPlan({ ready: true, model: 'sonnet', backend: 'claude' }, null)).toMatchObject({ state: 'ready', pill: 'Ready', line: 'Drawing with Claude Code, with your sign-in · sonnet.' })
+    const off = buttonsPlan({ ready: false, model: '', why: 'Codex was picked.' }, agents({}, false))
+    expect(off).toMatchObject({ state: 'step', pill: 'Needs one step', line: 'Codex was picked.' })
+    expect(off.steps.map((s) => [s.id, s.done])).toEqual([['running', true], ['use-claude', false]])
+    expect(buttonsPlan({ ready: false, model: '' }, agents({ claude: false }, null)).steps[1].id).toBe('install-claude')
+
+    expect(agentsPlan('down')).toMatchObject({ state: 'off', pill: 'Not checked' })
+    const add = agentsPlan(agents({}, false))
+    expect(add).toMatchObject({ state: 'step', pill: 'Needs 2 steps' })
+    expect(add.steps.map((s) => s.id)).toEqual(['installed', 'add', 'session'])
+    expect(agentsPlan(agents({}, true))).toMatchObject({ state: 'ready', line: 'Added to Claude Code. Open a new Claude Code session to load it.' })
+    expect(agentsPlan(agents({}, true, new Date().toISOString())).line).toMatch(/is using your libraries/)
+    expect(agentsPlan(agents({ claude: false }, null)).steps[0]).toMatchObject({ id: 'install', done: false })
+  })
+
   it('shows what new icons will match before drawing', async () => {
     const { GenerateDialog } = await import('./GenerateDialog')
     const { makeRect } = await import('./core/geometry')
@@ -156,7 +184,8 @@ describe('screens', () => {
     expect(html).toContain('No key needed')
     expect(html).toContain('Coding agents')
     expect(html).toContain('App buttons')
-    expect(html).toContain('Who draws when you press Ask Claude')
+    expect(html).toContain('Lets Ask Claude and Add icons draw icons for you.')
+    expect(html).toContain('How this works')
     expect(html).toContain('Checking…')
     expect(html).toContain('server/.env')
     expect(html).toContain('npm run agent')

@@ -1437,3 +1437,33 @@ button.ask-tab:hover:not(:disabled) { background: var(--sheet); border-color: va
 .gen-repeats .seg button + button { border-left: 1px solid var(--hairline); }
 .gen-repeats .seg button.on, .gen-repeats .seg button.on:hover:not(:disabled) { background: var(--ink); color: var(--sheet); }
 .gen-twin { color: var(--magenta) !important; }
+
+/* Settings: the two setup cards share one frame. Outcome, one state line, the steps left, then the details. */
+.set-setup { display: grid; gap: 0; }
+.set-outcome { margin: 6px 0 0; font-size: 13.5px; line-height: 1.45; color: var(--ink); }
+.set-state { margin: 12px 0 0; padding: 9px 12px; border-radius: var(--r-md); font-size: 12.5px; line-height: 1.45; background: rgb(20 24 27 / 0.05); color: var(--graphite); }
+.set-state.ready { background: rgb(46 157 95 / 0.1); color: #1f6e43; font-weight: 500; }
+.set-state.step { background: rgb(201 138 30 / 0.1); color: #7a520c; }
+.set-state.off { background: rgb(201 0 106 / 0.06); color: var(--magenta); }
+.set-pill.todo { background: rgb(201 138 30 / 0.14); color: #8a5c0d; }
+.set-flash { margin: 8px 0 0; padding: 7px 12px; border-radius: var(--r-md); font-size: 12px; line-height: 1.45; background: rgb(46 157 95 / 0.1); color: #1f6e43; animation: drop-in var(--mid) var(--ease); }
+.set-plan { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 2px; counter-reset: none; }
+.set-plan li { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; }
+.set-plan-n { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font: 600 11px/1 var(--body); background: rgb(20 24 27 / 0.07); color: var(--graphite); }
+.set-plan-body { flex: 1; min-width: 0; padding-top: 2px; }
+.set-plan-body > b { display: block; font-size: 13px; font-weight: 500; }
+.set-plan li.done .set-plan-n { background: rgb(46 157 95 / 0.15); color: #1f6e43; }
+.set-plan li.done b { color: var(--graphite); font-weight: 400; }
+.set-plan li.now .set-plan-n { background: var(--ink); color: var(--sheet); }
+.set-plan li.now b { font-weight: 600; }
+.set-plan li.later { opacity: 0.55; }
+.set-plan .hint { margin: 4px 0 0; }
+.set-plan .set-cmd { margin-top: 8px; }
+.set-plan .set-actions { display: flex; gap: 8px; margin-top: 10px; justify-content: flex-start; }
+.set-setup .set-more { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--hairline); }
+.set-setup .set-more + .set-more { margin-top: 0; }
+.set-more-body { margin-top: 8px; animation: drop-in var(--mid) var(--ease); }
+.set-more-body > .set-agent-list { margin-top: 0; }
+.set-more-body .hint:first-child { margin-top: 0; }
+.set-setup .set-pick .set-agent-head b { flex: none; }
+.set-setup .set-pick .set-agent-head .set-pill, .set-setup .set-pick .set-agent-head .set-how { margin: 0 0 0 auto; }
