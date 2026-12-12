@@ -83,28 +83,32 @@ export function overlap(a: Shape[], b: Shape[], size: number, strokeWidth: numbe
   const w = ra.w
   const h = ra.h
   const r = Math.max(1, Math.round(scale / 2))
-  const near = (ink: Uint8Array | Uint8ClampedArray | number[], x: number, y: number) => {
-    for (let dy = -r; dy <= r; dy++)
-      for (let dx = -r; dx <= r; dx++) {
-        if (dx * dx + dy * dy > r * r) continue
-        const X = x + dx
-        const Y = y + dy
-        if (X >= 0 && Y >= 0 && X < w && Y < h && ink[Y * w + X] > 127) return true
+  // Each drawing's ink grown by the half pixel, once.
+  const grow = (ink: ArrayLike<number>) => {
+    const out = new Uint8Array(w * h)
+    const disc: number[] = []
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (dx * dx + dy * dy <= r * r) disc.push(dx, dy)
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        if (ink[y * w + x] <= 127) continue
+        for (let k = 0; k < disc.length; k += 2) {
+          const X = x + disc[k]
+          const Y = y + disc[k + 1]
+          if (X >= 0 && Y >= 0 && X < w && Y < h) out[Y * w + X] = 1
+        }
       }
-    return false
+    return out
   }
+  const nearA = grow(ra.ink)
+  const nearB = grow(rb.ink)
   // Shared ink over all ink, as before, but a pixel counts as shared when both drawings have ink
   // within the half pixel of it.
   let any = 0
   let both = 0
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      const i = y * w + x
-      const inA = ra.ink[i] > 127
-      const inB = rb.ink[i] > 127
-      if (!inA && !inB) continue
-      any++
-      if ((inA || near(ra.ink, x, y)) && (inB || near(rb.ink, x, y))) both++
-    }
+  for (let i = 0; i < w * h; i++) {
+    if (ra.ink[i] <= 127 && rb.ink[i] <= 127) continue
+    any++
+    if (nearA[i] && nearB[i]) both++
+  }
   return any ? both / any : 1
 }

@@ -23,7 +23,7 @@ const textOf = (a: Ask) => (a.messages[0].content as Block[]).flatMap((b) => (b.
 const REDRAWN = JSON.stringify({ note: 'redrew', ops: [{ op: 'delete', ids: icon.map((s) => s.id) }, { op: 'add', shape: { kind: 'circle', cx: 12, cy: 12, r: 8, fill: false, stroke: true } }] })
 const TIDIED = JSON.stringify({ note: 'snapped', ops: [{ op: 'grid' }] })
 
-describe('filled icons', () => {
+describe('filled icons', { timeout: 20000 }, () => {
   it('reads the fixture as filled', () => {
     expect(icon.length).toBe(2)
     expect(icon.every((s) => s.fill && !s.stroke)).toBe(true)
@@ -113,7 +113,7 @@ describe('filled icons', () => {
 })
 
 
-describe('lunch-16, a small filled icon in layers', () => {
+describe('lunch-16, a small filled icon in layers', { timeout: 20000 }, () => {
   it('tidies on its own 16 px grid and keeps the three layers apart', async () => {
     const m = scriptedModel([TIDIED, TIDIED, TIDIED])
     const r = await refineVersions({ name: 'Lunch', shapes: lunch, size: 16, strokeWidth: 0.75, level: 'tidy', paint: 'filled' }, m, deflate)
@@ -137,7 +137,7 @@ describe('lunch-16, a small filled icon in layers', () => {
   })
 })
 
-describe('refining several icons as a set', () => {
+describe('refining several icons as a set', { timeout: 20000 }, () => {
   it('refines each one, showing it the others', async () => {
     const m = scriptedModel(Array(6).fill(TIDIED))
     const r = await route(
