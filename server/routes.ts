@@ -5,6 +5,8 @@ import { makeVersions, refineSet, refineVersions, type SetIcon, type StyleIcon }
 import type { IconPaint, RefineLevel } from '../src/core/paint'
 import { askTags, type TagIcon } from './tags'
 import { nameParts } from './parts'
+import type { StyleBar } from './gate'
+import { MEASURES, type Measure } from '../src/core/fingerprint'
 
 /**
  * The agent's HTTP routes as plain functions, so tests call them without a socket.
@@ -54,16 +56,39 @@ async function tags(body: TagBody, deps: Deps): Promise<Reply> {
   return ok(await askTags({ icons, mode, ids, hint }, deps.model))
 }
 
-type MakeBody = { name?: unknown; size?: unknown; strokeWidth?: unknown; ask?: unknown; current?: unknown; siblings?: unknown; count?: unknown; sketch?: unknown; paint?: unknown }
+type MakeBody = { name?: unknown; size?: unknown; strokeWidth?: unknown; ask?: unknown; current?: unknown; siblings?: unknown; count?: unknown; sketch?: unknown; paint?: unknown; style?: unknown }
+
+const numbers = (v: unknown, lo: number, hi: number): Record<string, number> | undefined => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined
+  const out: Record<string, number> = {}
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) if (MEASURES.includes(k as Measure) && isNum(x)) out[k] = Math.max(lo, Math.min(hi, x))
+  return out
+}
+
+/** The library's fingerprint and bar, and what the person's picks taught, as the app sends them. Anything malformed is dropped. */
+export function styleBarOf(v: unknown): StyleBar | undefined {
+  if (!v || typeof v !== 'object') return undefined
+  const o = v as Record<string, unknown>
+  const f = o.fingerprint as Record<string, unknown> | undefined
+  const mid = numbers(f?.mid, -1e6, 1e6)
+  const spread = numbers(f?.spread, 1e-6, 1e6)
+  const out: StyleBar = {}
+  if (f && isNum(f.n) && mid && spread) out.fingerprint = { n: f.n, mid, spread }
+  if (isNum(o.bar)) out.bar = Math.max(0, Math.min(100, o.bar))
+  const weights = numbers(o.weights, 0, 3)
+  if (weights) out.weights = weights
+  if (typeof o.taste === 'string' && o.taste.trim()) out.taste = o.taste.trim().slice(0, 400)
+  const near = Array.isArray(o.closest) ? o.closest.filter((s): s is StyleIcon => !!s && typeof s === 'object' && typeof (s as StyleIcon).name === 'string' && isShapes((s as StyleIcon).shapes)).slice(0, 3) : []
+  if (near.length) out.closest = near.map((s) => ({ name: s.name, shapes: s.shapes, ...(isNum(s.strokeWidth) ? { strokeWidth: s.strokeWidth } : {}) }))
+  return Object.keys(out).length ? out : undefined
+}
 
 async function make(body: MakeBody, deps: Deps): Promise<Reply> {
   if (!deps.model) return fail(503, deps.whyNoModel ?? 'No model set up.')
   const name = typeof body.name === 'string' ? body.name.trim().slice(0, 120) : ''
   if (!name) return fail(400, 'Say what the icon is.')
   if (!isNum(body.size) || !isNum(body.strokeWidth)) return fail(400, 'Send size and strokeWidth.')
-  const siblings = Array.isArray(body.siblings)
-    ? body.siblings.filter((s): s is StyleIcon => !!s && typeof s === 'object' && typeof (s as StyleIcon).name === 'string' && isShapes((s as StyleIcon).shapes)).slice(0, 4)
-    : []
+  const siblings = siblingsOf(body.siblings)
   const made = await makeVersions(
     {
       name,
@@ -75,6 +100,7 @@ async function make(body: MakeBody, deps: Deps): Promise<Reply> {
       count: isNum(body.count) ? body.count : 3,
       sketch: body.sketch === true,
       paint: paintOf(body.paint),
+      style: styleBarOf(body.style),
     },
     deps.model,
     deps.deflate,
@@ -83,7 +109,12 @@ async function make(body: MakeBody, deps: Deps): Promise<Reply> {
 }
 
 const siblingsOf = (v: unknown): StyleIcon[] =>
-  Array.isArray(v) ? v.filter((s): s is StyleIcon => !!s && typeof s === 'object' && typeof (s as StyleIcon).name === 'string' && isShapes((s as StyleIcon).shapes)).slice(0, 4) : []
+  Array.isArray(v)
+    ? v
+        .filter((s): s is StyleIcon => !!s && typeof s === 'object' && typeof (s as StyleIcon).name === 'string' && isShapes((s as StyleIcon).shapes))
+        .slice(0, 4)
+        .map((s) => ({ name: s.name, shapes: s.shapes, ...(isNum(s.strokeWidth) ? { strokeWidth: s.strokeWidth } : {}) }))
+    : []
 
 type RefineBody = MakeBody & { shapes?: unknown; level?: unknown; parts?: unknown }
 
@@ -105,6 +136,7 @@ async function refine(body: RefineBody, deps: Deps): Promise<Reply> {
       siblings: siblingsOf(body.siblings),
       count: isNum(body.count) ? body.count : 3,
       parts: idsOf(body.parts),
+      style: styleBarOf(body.style),
     },
     deps.model,
     deps.deflate,
@@ -122,7 +154,7 @@ async function parts(body: PartsBody, deps: Deps): Promise<Reply> {
   return ok(await nameParts({ name, shapes: body.shapes, size: body.size, strokeWidth: body.strokeWidth }, deps.model, deps.deflate))
 }
 
-type SetBody = { icons?: unknown; size?: unknown; strokeWidth?: unknown; level?: unknown; ask?: unknown; siblings?: unknown; count?: unknown }
+type SetBody = { icons?: unknown; size?: unknown; strokeWidth?: unknown; level?: unknown; ask?: unknown; siblings?: unknown; count?: unknown; style?: unknown }
 
 async function refineMany(body: SetBody, deps: Deps): Promise<Reply> {
   if (!deps.model) return fail(503, deps.whyNoModel ?? 'No model set up.')
@@ -145,6 +177,7 @@ async function refineMany(body: SetBody, deps: Deps): Promise<Reply> {
         ask: typeof body.ask === 'string' ? body.ask.slice(0, 1000) : undefined,
         siblings: siblingsOf(body.siblings),
         count: isNum(body.count) ? body.count : 3,
+        style: styleBarOf(body.style),
       },
       deps.model,
       deps.deflate,

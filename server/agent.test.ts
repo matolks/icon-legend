@@ -9,6 +9,9 @@ import { route, type Deps } from './routes'
 const deflate = (b: Uint8Array) => deflateSync(b)
 const box = (id: string, x: number, y: number, w: number, h: number) => ({ ...makeRect({ x, y, w, h }, 0), id })
 
+// The asks that draw, leaving out the judge that weighs the versions afterwards.
+const drawing = <T extends { system?: string }>(asks: T[]) => asks.filter((a) => !a.system?.startsWith('You judge'))
+
 describe('parseReply', () => {
   it('reads JSON wrapped in prose or a fence', () => {
     const r = parseReply('Sure:\n```json\n{"note":"moved","ops":[{"op":"move","ids":["a"],"dx":1,"dy":0}]}\n```')
@@ -132,7 +135,7 @@ describe('new versions', () => {
     const body = r.body as { versions: { shapes: unknown[] }[]; failed: string[] }
     expect(body.versions).toHaveLength(3)
     expect(body.versions.every((v) => v.shapes.length === 1)).toBe(true)
-    const texts = model.asks.map((a) => JSON.stringify(a.messages[0].content))
+    const texts = drawing(model.asks).map((a) => JSON.stringify(a.messages[0].content))
     expect(texts.every((t) => t.includes('Bell') && t.includes('Car'))).toBe(true)
     expect(new Set(texts.map((t) => t.match(/version (\d) of 3/)?.[1])).size).toBe(3)
   })
@@ -141,7 +144,7 @@ describe('new versions', () => {
     const sketch = [{ ...makeRect({ x: 2, y: 3, w: 11, h: 9 }), id: 'k' }]
     const r = await route('POST', '/api/make', { name: 'Car', size: 16, strokeWidth: 1, current: sketch, sketch: true }, { model, deflate })
     expect(r.status).toBe(200)
-    const texts = model.asks.map((a) => JSON.stringify(a.messages[0].content))
+    const texts = drawing(model.asks).map((a) => JSON.stringify(a.messages[0].content))
     expect(texts.every((t) => t.includes('rough sketch') && !t.includes('ideas only'))).toBe(true)
     expect(texts.some((t) => t.includes('Stay as close to the sketch'))).toBe(true)
   })

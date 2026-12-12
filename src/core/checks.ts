@@ -1,3 +1,4 @@
+import { craftChecks } from './craft'
 import { boundsOf, offGridEdges } from './geometry'
 import { edgePadding } from './guideRules'
 import { shapesFor, type Icon, type Shape } from './model'
@@ -44,6 +45,8 @@ export function checkShapes(shapes: Shape[], size: number, strokeWidth: number):
   const invisible = visible.filter((s) => !s.fill && !s.stroke)
   if (invisible.length) out.push({ level: 'error', message: 'Some shapes have neither fill nor stroke.', ids: invisible.map((s) => s.id) })
 
+  // The craft a designer applies by eye: keylines, overshoot, smooth curves, balance.
+  out.push(...craftChecks(visible, size, strokeWidth))
   return out
 }
 

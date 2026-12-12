@@ -15,6 +15,7 @@ import { cleanUsage, PLACE_LABEL, PLACES, SELECTED, usageMarkdown, usageOf, usag
 import { renderThemePng } from '../../src/core/themeRender'
 import SETUP_SKILL from '../../skills/icon-theme-setup/SKILL.md?raw'
 import DESIGN_SKILL from '../../skills/icon-design/SKILL.md?raw'
+import GUIDE_SKILL from '../../skills/icon-guidelines/SKILL.md?raw'
 import { SYSTEM } from '../prompt'
 import { pickLibrary, type Store } from './store'
 
@@ -41,7 +42,7 @@ function base64(bytes: Uint8Array): string {
 const section = (title: string) => SYSTEM.split('\n# ').find((s) => s.startsWith(title))?.slice(title.length).trim() ?? ''
 export const INSTRUCTIONS = `Icon Legend keeps libraries of small UI icons as editable vector shapes in JSON files. There can be several libraries, each with its own icons, style and themes: list_libraries shows them, and every other tool takes an optional library (id or name). Read icons with list_icons and get_icon, look at an icon with view_icon, and change it with edit_icon, which takes the same JSON edit ops as the app. Never write SVG by hand; export_svgs produces it.
 
-The library also has an icon style (its drawing sizes and strokes, set_style; its corner radius, line ends, outline or filled, clear space and detail, set_look) and themes for the preview (colours, radius, font and icon size per role; get_theme, set_theme, render_theme). To match a project's own UI, follow the setup_theme prompt: read the project, fill theme_template, show the user, and once they agree save it with import_theme. A locked style can only be changed in the app. Once the person is set up, open_app starts the app and gives its address. When you draw, follow the draw_icons prompt: match the reference icons that list_icons names, keep to the design rules below, check each icon at real size with view_icon, and fix what check_icon reports under Style fit. Before a batch, run check_names and skip what the library already has; create_icon refuses repeats, and variant_of makes a variation on purpose (Bell off of Bell). Follow the person's notes on the library (About this library, Style notes) that come with the style; only they change them, in the app.
+The library also has an icon style (its drawing sizes and strokes, set_style; its corner radius, line ends, outline or filled, clear space and detail, set_look) and themes for the preview (colours, radius, font and icon size per role; get_theme, set_theme, render_theme). To match a project's own UI, follow the setup_theme prompt: read the project, fill theme_template, show the user, and once they agree save it with import_theme. A locked style can only be changed in the app. Once the person is set up, open_app starts the app and gives its address. When you draw, follow the draw_icons prompt: match the reference icons that list_icons names, keep to the design rules below, check each icon at real size with view_icon, and fix what check_icon reports under Style fit. The icon_guidelines prompt explains the craft rules behind those checks. Before a batch, run check_names and skip what the library already has; create_icon refuses repeats, and variant_of makes a variation on purpose (Bell off of Bell). Follow the person's notes on the library (About this library, Style notes) that come with the style; only they change them, in the app.
 
 When you place an icon in an app's code, call get_usage with the place (button, nav, list and so on) and use the size it gives, with its rules on tap area, label gap, colour and accessible names. Never pick a size by eye or scale an icon to an in-between size.
 
@@ -62,6 +63,11 @@ export const PROMPTS = [
     name: 'draw_icons',
     description: 'Draw new icons, or fix old ones, so they match the library: learn its style and references, plan, draw, check at real size, fix.',
     text: DESIGN_SKILL.replace(/^---[\s\S]*?---\s*/, ''),
+  },
+  {
+    name: 'icon_guidelines',
+    description: 'The craft rules well-made icon sets share (keylines, overshoot, stroke and corners, gaps, grid, balance), and which check catches each.',
+    text: GUIDE_SKILL.replace(/^---[\s\S]*?---\s*/, ''),
   },
 ]
 

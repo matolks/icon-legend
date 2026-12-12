@@ -88,7 +88,7 @@ describe('MCP themes and style', () => {
     const store = memory()
     expect(rpc(store, 'initialize').result).toMatchObject({ capabilities: { prompts: {} } })
     const list = rpc(store, 'prompts/list').result as { prompts: { name: string }[] }
-    expect(list.prompts.map((p) => p.name)).toEqual(['setup_theme', 'draw_icons'])
+    expect(list.prompts.map((p) => p.name)).toEqual(['setup_theme', 'draw_icons', 'icon_guidelines'])
     const got = rpc(store, 'prompts/get', { name: 'setup_theme' }).result as { messages: { content: { text: string } }[] }
     const body = got.messages[0].content.text
     expect(body).toMatch(/^# Set up Icon Legend/)
@@ -97,6 +97,9 @@ describe('MCP themes and style', () => {
     const draw = rpc(store, 'prompts/get', { name: 'draw_icons' }).result as { messages: { content: { text: string } }[] }
     expect(draw.messages[0].content.text).toMatch(/^# Draw icons that match the library/)
     expect(INSTRUCTIONS).toMatch(/Design rules:\n- One idea per icon/)
+    const guide = rpc(store, 'prompts/get', { name: 'icon_guidelines' }).result as { messages: { content: { text: string } }[] }
+    expect(guide.messages[0].content.text).toMatch(/^# Icon craft guidelines/)
+    expect(guide.messages[0].content.text).toMatch(/Apache-2.0/)
   })
 
   it('tells the server which client connected and when it listed the tools', () => {

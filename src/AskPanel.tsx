@@ -5,6 +5,7 @@ import { lookHint, lookOfIcon, notesHint } from './core/look'
 import type { Shape } from './core/model'
 import { detectPaint, paintOf, paintRules, REFINE_LEVELS, type IconPaint, type RefineLevel } from './core/paint'
 import { pickSiblings } from './core/siblings'
+import { readPicks, recordPick, styleBarFor } from './core/taste'
 import { Panel } from './Panel'
 import { StylePanel } from './StylePanel'
 import { StyleTips } from './StyleFit'
@@ -14,7 +15,7 @@ import { Thumb } from './Thumb'
 type Mode = 'refine' | 'new' | 'fit'
 /** One option tile. Kept ones stay when you ask again; the rest are drawn again in place. */
 export type Slot = { draft: Draft | null; kept: boolean; state: 'ready' | 'drawing' | 'failed' }
-type Options = { mode: Mode; slots: Slot[]; usage: Usage }
+type Options = { mode: Mode; slots: Slot[]; usage: Usage; held?: Draft[]; bar?: number }
 
 /** Asking again: kept options stay where they are, the rest become placeholders to redraw. */
 export function planRedraw(before: Slot[], count = COUNT): { slots: Slot[]; redo: number[] } {
@@ -33,6 +34,13 @@ export function fillSlots(slots: Slot[], redo: number[], versions: Draft[]): Slo
 }
 
 const COUNT = 3
+const storage = () => (typeof localStorage === 'undefined' ? null : localStorage)
+
+/** Held-back versions into the tiles that came back empty, so they can be looked at anyway. */
+export function showHeld(slots: Slot[], held: Draft[]): Slot[] {
+  let n = 0
+  return slots.map((x) => (x.state === 'failed' && n < held.length ? { draft: held[n++], kept: false, state: 'ready' } : x))
+}
 const WORKING: Record<Mode, string> = { refine: 'Refining…', new: 'Drawing new versions…', fit: 'Redrawing to fit…' }
 
 /**
@@ -120,6 +128,10 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
     const signal = abort.current.signal
     const said = [hint, direction.trim()].filter(Boolean).join(' ')
     const count = redo.length
+    // The library's style bar: new versions have to beat it, and the drawing, to be shown.
+    const style = styleBarFor(ed.library, size, { target: shapes, strokeWidth: variant.strokeWidth, not: icon.id, picks: readPicks(storage(), ed.library) })
+    let held: Draft[] = []
+    let bar: number | undefined
     try {
       let versions: Draft[] = []
       let usage = NO_USAGE
@@ -140,24 +152,28 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
         const siblings = pickSiblings(ed.library, size, icon.id, icon.tags)
         const ask = [said, lookHint({ ...ed.library.style, paint: undefined }, size)].filter(Boolean).join(' ')
         const byPart = level !== 'redraw' && picked.length ? picked : undefined
-        const m = await askRefine({ name: icon.name || 'Untitled', shapes, size, strokeWidth: variant.strokeWidth, level, paint, ask: ask || undefined, siblings, count, parts: byPart }, signal)
+        const m = await askRefine({ name: icon.name || 'Untitled', shapes, size, strokeWidth: variant.strokeWidth, level, paint, ask: ask || undefined, siblings, count, parts: byPart, style }, signal)
         versions = m.versions
+        held = m.held ?? []
+        bar = m.bar
         usage = m.usage
         if (m.strayed) say(m.strayed === 1 ? 'One version lost the icon’s shape, so it was left out.' : `${m.strayed} versions lost the icon’s shape, so they were left out.`)
-        if (!versions.length) throw new AgentError('Every version drifted too far from your drawing. Try again, or pick Redraw to let it change the shape.')
+        if (!versions.length && !held.length) throw new AgentError('Every version drifted too far from your drawing. Try again, or pick Redraw to let it change the shape.')
       } else {
         const siblings = pickSiblings(ed.library, size, icon.id, icon.tags)
         // This icon's own paint wins over the library's, so a filled icon in an outline library stays filled.
         const ask = [said, lookHint({ ...ed.library.style, paint: undefined }, size)].filter(Boolean).join(' ')
         const m = await askMake(
-          { name: icon.name || 'Untitled', size, strokeWidth: variant.strokeWidth, ask: ask || undefined, current: shapes.length ? shapes : undefined, siblings, sketch: mode !== 'new', count, paint },
+          { name: icon.name || 'Untitled', size, strokeWidth: variant.strokeWidth, ask: ask || undefined, current: shapes.length ? shapes : undefined, siblings, sketch: mode !== 'new', count, paint, style },
           signal,
         )
         versions = m.versions
+        held = m.held ?? []
+        bar = m.bar
         usage = m.usage
       }
       const next = fillSlots(slots, redo, versions)
-      setOptions({ mode, slots: next, usage: addUsage(options?.usage ?? NO_USAGE, usage) })
+      setOptions({ mode, slots: next, usage: addUsage(options?.usage ?? NO_USAGE, usage), ...(held.length ? { held, bar } : {}) })
       const first = redo.find((n) => next[n].draft) ?? null
       const to = was ?? first
       setPick(to)
@@ -177,9 +193,19 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
   const chosen = pick === null ? undefined : (slots[pick]?.draft ?? undefined)
   const stale = () => !base.current || base.current.iconId !== icon.id || base.current.size !== size || base.current.shapes !== shapes
 
+  /** Teach the style score what they keep: the chosen version against the others, or all turned down. */
+  const learn = (kept: Draft | null, passed: Draft[]) => recordPick(storage(), ed.library, kept?.shapes ?? null, passed.map((d) => d.shapes), size, variant.strokeWidth)
+  const others = () => slots.map((x) => x.draft).filter((d): d is Draft => !!d && d !== chosen)
+  const tryAgain = () => {
+    if (!options) return
+    learn(null, slots.filter((x) => x.draft && !x.kept).map((x) => x.draft!))
+    run(options.mode, lastHint.current)
+  }
+
   const useIt = () => {
     if (!chosen || !options) return
     if (stale()) return setError('The drawing changed while Claude was working. Ask again for options on the new one.')
+    learn(chosen, others())
     ed.editShapes(() => chosen.shapes)
     const ids = new Set(chosen.shapes.map((s) => s.id))
     setSel({ shapes: sel.shapes.filter((id) => ids.has(id)), nodes: [] })
@@ -189,6 +215,7 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
   }
   const keepNew = () => {
     if (!chosen) return
+    learn(chosen, others())
     // Another take on the same icon: kept as a variation, grouped under it.
     ed.makeVariation(icon.id, `${icon.name || 'Untitled'} ${(pick ?? 0) + 1}`, { size, shapes: chosen.shapes })
     say('Kept as a variation, grouped under this icon and opened here. The original is unchanged.')
@@ -342,7 +369,7 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
                     tabIndex={pick === n ? 0 : -1}
                     className={`ask-tab${pick === n ? ' on' : ''}${x.kept ? ' kept' : ''}`}
                     onClick={() => setPick(n)}
-                    title={v.note}
+                    title={[v.score !== undefined ? `Style score ${v.score}` : '', v.why ? `Held back: ${v.why}` : '', v.note].filter(Boolean).join('. ')}
                   >
                     <span className="ask-tab-art">
                       <Thumb shapes={v.shapes} size={size} strokeWidth={variant.strokeWidth} px={40} label={`Option ${n + 1}${x.kept ? ', kept' : ''}`} />
@@ -372,6 +399,15 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
             <p className="hint ask-help">
               <b>Keep this one</b> puts the option you picked in your drawing (⌘Z undoes it). <b>Try again</b> draws new options in place of the ones you haven’t pinned. <b>Close without saving</b> leaves your drawing as it was. ← → steps through them.
             </p>
+            {options.held?.length ? (
+              <p className="hint ask-held">
+                {options.held.length === 1 ? 'One version was held back' : `${options.held.length} versions were held back`} for not beating {base.current?.shapes.length ? 'your drawing or ' : ''}the library{options.bar ? ` (its bar is a style score of ${options.bar})` : ''}: {[...new Set(options.held.map((d) => d.why).filter(Boolean))].join('; ')}.{' '}
+                <button className="link" onClick={() => setOptions({ ...options, slots: showHeld(slots, options.held!), held: undefined })}>
+                  Show them anyway
+                </button>
+              </p>
+            ) : null}
+            {chosen?.why && <p className="hint warn">Held back: {chosen.why}</p>}
             {chosen?.note && <p className="ask-note">{chosen.note}</p>}
             {problems.map((p) => (
               <p key={p} className="hint warn">{p}</p>
@@ -382,7 +418,7 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
                 Close without saving
               </button>
               {!busy && redoCount > 0 && (
-                <button onClick={() => run(options.mode, lastHint.current)} title="New options in place of the ones you haven’t pinned">
+                <button onClick={tryAgain} title="New options in place of the ones you haven’t pinned">
                   Try again{redoCount < slots.length ? ` (${redoCount})` : ''}
                 </button>
               )}

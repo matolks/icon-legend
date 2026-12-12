@@ -8,6 +8,7 @@ import { svgToShapes } from './core/svgImport'
 import { checkNames, lookAlike } from './core/repeats'
 import { lookHint } from './core/look'
 import { pickSiblings, referencesOf, referenceSiblings } from './core/siblings'
+import { readPicks, styleBarFor } from './core/taste'
 import { pool } from './generate'
 import { useStarterPick } from './StarterPicker'
 import type { Editor } from './store'
@@ -149,9 +150,13 @@ export function GenerateDialog({ ed, initialNames, onClose }: { ed: Editor; init
     const one = async (name: string, s: number, ask: string, guide: StyleIcon[]) => {
       // Filled or outline: the library's setting, else what most of the reference icons are.
       const paint = ed.library.style?.paint ?? paintOfSet(guide.map((g) => g.shapes))
-      const m = await askMake({ name, size: s, strokeWidth: styleStroke(ed.library.style, s), ask: ask || undefined, siblings: guide, count: 1, paint }, signal)
+      const style = styleBarFor(ed.library, s, { picks: readPicks(typeof localStorage === 'undefined' ? null : localStorage, ed.library) })
+      const m = await askMake({ name, size: s, strokeWidth: styleStroke(ed.library.style, s), ask: ask || undefined, siblings: guide, count: 1, paint, style }, signal)
       addUsage(m)
-      return m.versions[0]
+      // A version held back by the style bar still comes back, with why, so one more try can beat it.
+      const d = m.versions[0] ?? m.held?.[0]
+      if (!d) throw new AgentError(m.failed[0] ?? 'Nothing came back.')
+      return d
     }
     await pool(
       which,
@@ -164,12 +169,12 @@ export function GenerateDialog({ ed, initialNames, onClose }: { ed: Editor; init
           let issues = check ? draftFit(d.shapes, size, ed.library, typical) : []
           let redrawn = false
           // Off-style: one more try with what was off, and keep whichever fits better.
-          if (issues.length && !broken(d) && !signal.aborted) {
+          if ((issues.length || d.why) && !broken(d) && !signal.aborted) {
             patch(n, { draft: d, doing: 'Off style, drawing again' })
             try {
-              const again = await one(name, size, `${hintAt(size)} ${redrawHint(issues)}`, siblings)
+              const again = await one(name, size, `${hintAt(size)} ${redrawHint(issues)}${d.why ? ` The last try was held back: ${d.why}.` : ''}`, siblings)
               const after = draftFit(again.shapes, size, ed.library, typical)
-              if (!broken(again) && fitScore(after) < fitScore(issues)) {
+              if (!broken(again) && (fitScore(after) < fitScore(issues) || (d.why && !again.why && fitScore(after) <= fitScore(issues)))) {
                 d = again
                 issues = after
                 redrawn = true
@@ -248,6 +253,7 @@ export function GenerateDialog({ ed, initialNames, onClose }: { ed: Editor; init
           {it.draft && broken(it.draft) && <small>has problems</small>}
           {it.state === 'ready' && it.redrawn && <small>drawn again to match</small>}
           {it.draft && <LooksLike shapes={it.draft.shapes} size={size} strokeWidth={strokeWidth} lib={drawnLib} />}
+          {it.state === 'ready' && it.draft?.why && <small title={it.draft.why}>below the library’s bar</small>}
           {it.state === 'ready' && !!it.issues?.length && <small title={it.issues.map((x) => x.message).join('\n')}>still off: {it.issues.map((x) => x.kind).join(', ')}</small>}
         </span>
       </label>

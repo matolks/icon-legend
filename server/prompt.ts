@@ -68,6 +68,7 @@ Use the detail ops instead of writing fine detail as path numbers: wave for wavy
 - Size and center by eye: a circle or triangle needs to be a little bigger than a square to look the same size, and a play triangle sits slightly right of the middle.
 - Prefer straight lines, whole arcs and angles in 15° steps. Keep lines in one piece unless a break helps it read.
 - Match the other icons: same stroke, corner radius, line ends and fill, and about as much ink and as many parts.
+- Craft: keep 2 px clear space at 24; size the main shape to its keyline (circle 20 across, square 18, boxes 20 by 16); let round edges pass a flat edge's line by about half a pixel; keep curves smooth through their points; center the ink's weight, not its box.
 
 # Rules
 - When some shapes are selected, change only those (and shapes you add). Leave the rest exactly as they are.

@@ -97,9 +97,12 @@ describe('filled icons', { timeout: 20000 }, () => {
   it('redraw may change the shape', async () => {
     const m = scriptedModel([JSON.stringify({ ops: [{ op: 'add', shape: { kind: 'circle', cx: 12, cy: 12, r: 8, fill: true, stroke: false } }] }), JSON.stringify({ ops: [] })])
     const r = await refineVersions({ name: 'Challenge', shapes: icon, size: 24, strokeWidth: 2.47, level: 'redraw', paint: 'filled', count: 1 }, m, deflate)
-    expect(r.versions).toHaveLength(1)
-    // A plain disc lost his figure's cut-outs, so it was sent back once and comes flagged.
-    expect(r.versions[0].findings.some((f) => /filled blob/.test(f.message))).toBe(true)
+    // A plain disc lost his figure's cut-outs, so it was sent back once and comes flagged, and
+    // it's further from the look of his icons than his own drawing, so the gate holds it back.
+    expect(r.versions).toHaveLength(0)
+    expect(r.held).toHaveLength(1)
+    expect(r.held![0].findings.some((f) => /filled blob/.test(f.message))).toBe(true)
+    expect(r.verdicts![0].why).toMatch(/below the drawing/)
     // Redraw gets the drawing with its paint, and the filled rules.
     expect(textOf(m.asks[0])).toMatch(/"fill":true[^]*FILLED|FILLED[^]*"fill":true/)
   })

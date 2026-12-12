@@ -5,11 +5,14 @@ import { lookHint } from './core/look'
 import { shapesFor, styleSizes, type Icon, type Shape } from './core/model'
 import { paintOf, REFINE_LEVELS, type RefineLevel } from './core/paint'
 import { pickSiblings } from './core/siblings'
+import { readPicks, recordPick, styleBarFor } from './core/taste'
 import type { Editor } from './store'
 import { Thumb } from './Thumb'
 
 /** Up to this many icons go in one set: each is three asks, and they all see each other. */
 export const MAX_SET = 12
+
+const storage = () => (typeof localStorage === 'undefined' ? null : localStorage)
 
 type Row = { id: string; versions: Draft[]; pick: number | null; note: string; busy: boolean }
 
@@ -81,6 +84,8 @@ export function RefineManyDialog({ ed, onClose, start }: { ed: Editor; onClose: 
           ask: [direction.trim(), lookHint({ ...ed.library.style, paint: undefined }, size)].filter(Boolean).join(' ') || undefined,
           siblings: [...others, ...pickSiblings(ed.library, size, undefined, firstTags ?? [])].filter((s, n, a) => a.findIndex((x) => x.name === s.name) === n).slice(0, 4),
           count: 3,
+          // The library's bar for the set; the server finds each icon's closest neighbours itself.
+          style: styleBarFor(ed.library, size, { picks: readPicks(storage(), ed.library) }),
         },
         stop.current.signal,
       )
@@ -90,8 +95,18 @@ export function RefineManyDialog({ ed, onClose, start }: { ed: Editor; onClose: 
         base.map((r) => {
           const got = byId.get(r.id)
           if (!ids.includes(r.id) || !got) return { ...r, busy: false }
-          const note = got.error ?? (got.versions.length ? (got.strayed ? `${got.strayed} lost the icon’s shape and were left out.` : '') : 'Nothing came back that kept the icon’s shape. Try again, or use Redraw.')
-          return { id: r.id, versions: got.versions, pick: null, note, busy: false }
+          const held = got.held ?? []
+          const why = [...new Set(held.map((d) => d.why).filter(Boolean))].join('; ')
+          // Nothing beat the bar: show what was held back, with why, rather than an empty row.
+          const versions = got.versions.length ? got.versions : held
+          const note =
+            got.error ??
+            (got.versions.length
+              ? [got.strayed ? `${got.strayed} lost the icon’s shape and were left out.` : '', held.length ? `${held.length} held back: ${why}.` : ''].filter(Boolean).join(' ')
+              : held.length
+                ? `None beat the drawing and the library (${why}). These are shown anyway.`
+                : 'Nothing came back that kept the icon’s shape. Try again, or use Redraw.')
+          return { id: r.id, versions, pick: null, note, busy: false }
         }),
       )
     } catch (e) {
@@ -106,10 +121,15 @@ export function RefineManyDialog({ ed, onClose, start }: { ed: Editor; onClose: 
   const picks = (rows ?? []).filter((r) => r.pick !== null)
   const keep = () => {
     if (!picks.length) return
+    // Teach the style score: each pick against the options passed over.
+    for (const r of picks) recordPick(storage(), ed.library, r.versions[r.pick!].shapes, r.versions.filter((_, n) => n !== r.pick).map((v) => v.shapes), size, strokeOf(iconOf(r.id)!))
     ed.setManyShapes(picks.map((r) => ({ id: r.id, size, shapes: r.versions[r.pick!].shapes })))
     dialog.current?.close()
   }
-  const again = (ids: string[]) => ask(ids, rows)
+  const again = (ids: string[]) => {
+    for (const r of rows ?? []) if (ids.includes(r.id) && r.versions.length) recordPick(storage(), ed.library, null, r.versions.map((v) => v.shapes), size, strokeOf(iconOf(r.id)!))
+    return ask(ids, rows)
+  }
   const left = (rows ?? []).filter((r) => r.pick === null && !r.busy).map((r) => r.id)
   const setPick = (id: string, pick: number | null) => setRows((now) => now && now.map((r) => (r.id === id ? { ...r, pick } : r)))
 
@@ -206,7 +226,7 @@ export function RefineManyDialog({ ed, onClose, start }: { ed: Editor; onClose: 
                         : r.versions.map((v, n) => {
                             const bad = v.errors.length + v.findings.filter((f) => f.level === 'error').length
                             return (
-                              <button key={n} role="radio" aria-checked={r.pick === n} className={r.pick === n ? 'ask-tab on' : 'ask-tab'} onClick={() => setPick(r.id, n)} title={[v.note, ...v.findings.filter((f) => f.level === 'error').map((f) => f.message)].filter(Boolean).join('\n')}>
+                              <button key={n} role="radio" aria-checked={r.pick === n} className={r.pick === n ? 'ask-tab on' : 'ask-tab'} onClick={() => setPick(r.id, n)} title={[v.score !== undefined ? `Style score ${v.score}` : '', v.why ? `Held back: ${v.why}` : '', v.note, ...v.findings.filter((f) => f.level === 'error').map((f) => f.message)].filter(Boolean).join('\n')}>
                                 <span className="ask-tab-art">
                                   <Thumb shapes={v.shapes} size={size} strokeWidth={sw} px={44} label={`${icon.name}, option ${n + 1}`} />
                                 </span>
