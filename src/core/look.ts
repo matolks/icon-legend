@@ -1,3 +1,4 @@
+import { blobCheck, toFilled } from './filled'
 import { boundsOf, inkSpread, mapPoints, scaleAbout } from './geometry'
 import { shapesFor, sizesOf, styleSizes, styleStroke, withStyleSizes, type Icon, type Library, type LibraryStyle, type LineEnd, type LineJoin, type Shape } from './model'
 
@@ -46,12 +47,6 @@ const isDot = (s: Shape, stroke: number) => {
   const b = boundsOf([s])
   return !!b && Math.max(b.w, b.h) <= stroke * DOT
 }
-const inside = (a: Shape, b: Shape) => {
-  const x = boundsOf([a])
-  const y = boundsOf([b])
-  return !!x && !!y && y.x >= x.x && y.y >= x.y && y.x + y.w <= x.x + x.w && y.y + y.h <= x.y + x.h
-}
-
 function withCorner(s: Shape, r: number): Shape {
   return { ...s, contours: s.contours.map((c) => ({ ...c, nodes: c.nodes.map((n) => (n.r > 0 ? { ...n, r } : n)) })) }
 }
@@ -100,11 +95,17 @@ export function restyleIcon(icon: Icon, style: LibraryStyle, fields: LookField[]
     if (!v.shapes) continue // follows the main drawing, which is restyled itself
     let shapes = v.shapes
     if (paint === 'filled') {
-      shapes = shapes.map((s) => {
-        if (s.fill || !closed(s)) return s
-        if (shapes.some((o) => o !== s && inside(s, o))) notes.add('Filling may cover the details inside a shape.')
-        return { ...s, fill: true, stroke: true }
-      })
+      // Outlines become one solid silhouette with the lines inside cut out as gaps, so the
+      // detail stays as negative space instead of filling in to a blob.
+      const before = shapes
+      const made = toFilled(shapes, size, v.strokeWidth)
+      if (made.changed) {
+        shapes = made.shapes
+        notes.add('Turned the outlines into a filled shape with the inner lines cut out. Worth a look.')
+        if (before.some((s) => s.gen || s.bool)) notes.add('Its shapes were merged into one filled path.')
+        if (blobCheck(before, shapes, size, v.strokeWidth)) notes.add('Came out as a solid with no cut-outs.')
+        if (made.plain) notes.add('Filled in a shape that had nothing inside it; check it still reads (a lens may need to stay a ring).')
+      }
     } else if (paint === 'outline') {
       shapes = shapes.map((s) => {
         if (!s.fill || !closed(s) || isDot(s, v.strokeWidth)) return s
@@ -232,7 +233,7 @@ export function lookHint(style: LibraryStyle | undefined, size: number, withNote
   if (style.joins === 'miter') out.push('Corners of lines are sharp (mitred).')
   if (style.joins === 'bevel') out.push('Corners of lines are bevelled.')
   if (style.paint === 'outline') out.push('Draw in outlines; fill only small dots.')
-  if (style.paint === 'filled') out.push('Draw with filled shapes.')
+  if (style.paint === 'filled') out.push('Draw filled: a solid silhouette with the inner detail cut out of it as gaps, not a filled blob.')
   if (style.padding !== undefined) out.push(`Leave ${atSize(style.padding, size)} px clear at each edge.`)
   if (style.detail === 'low') out.push('Keep it simple: as few shapes as read clearly.')
   if (style.detail === 'high') out.push('More detail is fine where it helps.')

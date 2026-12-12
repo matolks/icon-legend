@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { makeEllipse, makeRect } from './geometry'
+import { holesOf, makeEllipse, makeRect } from './geometry'
 import { lineEnds, lookHint, notesHint, lookOfIcon, lookOfLibrary, mergeLook, restyleIcon, restyleLibrary } from './look'
 import { newIcon, withShapes, type Icon, type Shape } from './model'
 import { svgFor } from './export'
@@ -39,8 +39,12 @@ describe('library look', () => {
 
   it('flags filling a shape that has details inside it', () => {
     const r = restyleIcon(iconWith([line(makeRect({ x: 4, y: 4, w: 16, h: 16 })), line(makeRect({ x: 9, y: 9, w: 6, h: 6 }))]), { paint: 'filled' }, ['paint'])
-    expect(r.icon.variants[24].shapes![0].fill).toBe(true)
-    expect(r.notes.join(' ')).toMatch(/cover the details/)
+    const shapes = r.icon.variants[24].shapes!
+    // One solid frame with the inner square cut out as a hole, not covered over.
+    expect(shapes).toHaveLength(1)
+    expect(shapes[0].fill).toBe(true)
+    expect(holesOf(shapes[0]).some(Boolean)).toBe(true)
+    expect(r.notes.join(' ')).toMatch(/inner lines cut out/)
   })
 
   it('shrinks drawings that run into the clear space, and leaves the rest', () => {

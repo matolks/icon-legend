@@ -1,5 +1,7 @@
+import { combine, outlineStroke } from './boolean'
+import { cutWidth } from './filled'
 import { restyleIcon, type LookField } from './look'
-import { styleSizes, styleStroke, uid, type Icon, type LibraryStyle } from './model'
+import { styleSizes, styleStroke, uid, type Icon, type LibraryStyle, type Shape } from './model'
 import { svgToShapes } from './svgImport'
 
 /** The look a library starts with: stroke and corners at 24 px, line ends, paint and detail. */
@@ -59,8 +61,47 @@ export function inLook(icon: Icon, look: Look): Icon {
   return restyleIcon(at24, style, ['corner', 'paint']).icon
 }
 
-/** The built-in samples in a look. */
+const solids = (body: string) => svgToShapes(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" stroke="none">${body}</svg>`, 24)
+const r2 = (n: number) => Math.round(n * 100) / 100
+
+/** Solids united, then the cuts taken out: one filled shape. */
+function carve(keep: Shape[], cuts: Shape[]): Shape[] {
+  const body = keep.length > 1 ? combine(keep, 'unite') : keep[0]
+  const out = body && cuts.length ? combine([body, ...cuts], 'subtract') : body
+  return out ? [{ ...out, fill: true, stroke: false }] : []
+}
+
+/**
+ * The same four icons drawn filled the way a designer would: a solid silhouette with the
+ * detail cut out of it (the door, the lens, the date grid, the dots in the bubble), not the
+ * outlines filled in. Corners and cut widths follow the look.
+ */
+function filledSamples(look: Look): [string, Shape[]][] {
+  const g = cutWidth(24, look.stroke)
+  const rc = Math.min(look.corner, 3)
+  const ring = Math.max(2.5, look.stroke + 1)
+  const lens = 7.25
+  const handle = outlineStroke({ id: 'h', fill: false, stroke: true, contours: [{ closed: false, nodes: [{ x: 15.6, y: 15.6, r: 0 }, { x: 20.4, y: 20.4, r: 0 }] }] }, ring + 0.5)
+  return [
+    ['Home', carve(solids(`<polygon points="12,2.5 22.5,11.5 1.5,11.5"/><rect x="4" y="10" width="16" height="11.5" rx="${rc}"/>`), solids(`<rect x="${r2(12 - g - 0.75)}" y="14.5" width="${r2(2 * g + 1.5)}" height="9" rx="${Math.min(rc, 1)}"/>`))],
+    ['Search', carve([...solids(`<circle cx="10.5" cy="10.5" r="${lens}"/>`), ...(handle ? [handle] : [])], solids(`<circle cx="10.5" cy="10.5" r="${r2(lens - ring)}"/>`))],
+    [
+      'Calendar',
+      carve(
+        solids(`<rect x="3" y="4.5" width="18" height="17" rx="${rc}"/><rect x="6.75" y="2" width="2.5" height="5" rx="1.25"/><rect x="14.75" y="2" width="2.5" height="5" rx="1.25"/>`),
+        solids(
+          `<rect x="2" y="${r2(9.5 - g / 2)}" width="20" height="${g}"/>` +
+            [7, 11, 15].flatMap((x) => [13, 17].map((y) => `<rect x="${x}" y="${y}" width="2" height="2" rx="0.5"/>`)).join(''),
+        ),
+      ),
+    ],
+    ['Chat', carve(solids(`<rect x="3" y="4" width="18" height="13" rx="${rc}"/><polygon points="7,16 7,21.5 13,16"/>`), solids([8, 12, 16].map((x) => `<circle cx="${x}" cy="10.5" r="${r2(Math.min(1.5, Math.max(1.25, g / 2 + 0.25)))}"/>`).join('')))],
+  ]
+}
+
+/** The built-in samples in a look. Filled looks get properly filled drawings, not filled outlines. */
 export function samplesIn(look: Look): Icon[] {
+  if (look.paint === 'filled') return filledSamples(look).map(([name, shapes]) => inLook(sampleIcon(name, shapes, look), look))
   return SAMPLE_SVGS.map(([name, body]) =>
     inLook(sampleIcon(name, svgToShapes(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${body}</svg>`, 24), look), look),
   )

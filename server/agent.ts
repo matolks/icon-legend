@@ -3,6 +3,7 @@ import type { Shape } from '../src/core/model'
 import { applyOps, describeShapes, type Op } from '../src/core/ops'
 import { rasterize, textGrid, toPng } from '../src/core/render'
 import { svgFor } from '../src/core/export'
+import { blobCheck } from '../src/core/filled'
 import { overlap, paintRules, type IconPaint } from '../src/core/paint'
 import { addUsage, NO_USAGE, ONLY_JSON, type Block, type Effort, type Model, type Msg, type Usage } from './claude'
 import { SYSTEM } from './prompt'
@@ -29,6 +30,8 @@ export type DrawJob = {
   paint?: IconPaint
   /** Keep this silhouette: a draft whose ink overlaps it less than `min` (0 to 1) is sent back to fix. */
   keep?: { shapes: Shape[]; min: number }
+  /** The drawing this one comes from, when it isn't `shapes`: a filled draft must keep its detail as cut-outs. */
+  source?: Shape[]
 }
 
 type Deflate = (b: Uint8Array) => Uint8Array
@@ -107,6 +110,8 @@ export async function draw(job: DrawJob, model: Model, deflate: Deflate): Promis
   let usage = NO_USAGE
   let round = 0
   let kept: number | undefined
+  // What a filled draft is checked against: blobCheck has nothing to do if it had no detail.
+  const source = job.paint === 'filled' ? (job.source ?? job.keep?.shapes ?? job.shapes) : []
 
   while (round < rounds) {
     round++
@@ -144,6 +149,12 @@ export async function draw(job: DrawJob, model: Model, deflate: Deflate): Promis
       kept = overlap(job.keep.shapes, shapes, size, strokeWidth)
       if (kept < job.keep.min)
         findings = [...findings, { level: 'error', message: `The silhouette strayed from the original: only ${pct(kept)} of the ink still overlaps (keep at least ${pct(job.keep.min)}). Keep each part's outline where it was, and clean it up instead of redrawing it.` }]
+    }
+
+    // Filled isn't an outline filled in: a solid that lost the source's detail goes back.
+    if (job.paint === 'filled') {
+      const blob = blobCheck(source, shapes, size, strokeWidth)
+      if (blob) findings = [...findings, { level: 'error', message: blob }]
     }
 
     const bad = errors.length > 0 || findings.some((f) => f.level === 'error')

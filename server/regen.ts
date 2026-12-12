@@ -1,5 +1,6 @@
 import type { Shape } from '../src/core/model'
 import { describeShapes } from '../src/core/ops'
+import { toFilled } from '../src/core/filled'
 import { KEEP, type IconPaint, type RefineLevel } from '../src/core/paint'
 import { draw, type Draft } from './agent'
 import { addUsage, NO_USAGE, type Model, type Usage } from './claude'
@@ -52,7 +53,7 @@ export function styleContext(siblings: StyleIcon[] = [], current?: Shape[], sket
   }
   if (current?.length && sketch)
     parts.push(
-      `The current drawing. Follow its idea and composition, but rebuild it cleanly: use the recipe shapes (rect, ellipse, star, polygon…) where they fit instead of freehand paths, snap to whole or half pixels, and keep ${paint === 'filled' ? 'it filled, as solid silhouettes' : "strokes and corners in the library's style"}: ${JSON.stringify(describeShapes(current).map(({ kind, fill, stroke, d }) => ({ kind, fill, stroke, d })))}`,
+      `The current drawing. Follow its idea and composition, but rebuild it cleanly: use the recipe shapes (rect, ellipse, star, polygon…) where they fit instead of freehand paths, snap to whole or half pixels, and keep ${paint === 'filled' ? 'it filled: the outer edge as one solid silhouette and the lines inside it cut out as gaps, never a filled-in blob' : "strokes and corners in the library's style"}: ${JSON.stringify(describeShapes(current).map(({ kind, fill, stroke, d }) => ({ kind, fill, stroke, d })))}`,
     )
   else if (current?.length) parts.push(`The drawing being replaced (ideas only; don't copy it): ${JSON.stringify(describeShapes(current).map(({ fill, stroke, d }) => ({ fill, stroke, d })))}`)
   return parts.join('\n')
@@ -77,6 +78,7 @@ export async function makeVersions(job: MakeJob, model: Model, deflate: (b: Uint
           effort: 'medium',
           rounds: 2,
           paint: job.paint,
+          ...(sketch ? { source: job.current } : {}),
         },
         model,
         deflate,
@@ -131,6 +133,8 @@ export async function refineVersions(job: RefineJob, model: Model, deflate: (b: 
     return { ...made, strayed: 0 }
   }
   const min = KEEP[job.level]
+  // Going from outlines to filled, the silhouette to keep is the filled one, not the thin lines.
+  const target = job.paint === 'filled' ? toFilled(job.shapes, job.size, job.strokeWidth).shapes : job.shapes
   const base = job.level === 'tidy' ? TIDY : CLEAN
   const context = styleContext(job.siblings, undefined, false, job.paint)
   const runs = await Promise.allSettled(
@@ -145,7 +149,8 @@ export async function refineVersions(job: RefineJob, model: Model, deflate: (b: 
           effort: 'medium',
           rounds: 3,
           paint: job.paint,
-          keep: { shapes: job.shapes, min },
+          keep: { shapes: target, min },
+          source: job.shapes,
         },
         model,
         deflate,

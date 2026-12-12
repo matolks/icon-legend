@@ -52,7 +52,8 @@ export function paintRules(paint: IconPaint | undefined, size: number): string {
     return [
       'This icon is FILLED: solid silhouettes, like a glyph. Every shape has "fill": true and "stroke": false. No strokes, no open lines.',
       'Draw the silhouette first: it has to read as a black shape at real size.',
-      `Show inner detail by cutting it out of the solid (combine with "subtract"), never by drawing lines on top. Cut-outs (counters) and gaps between parts are at least ${gap} px wide, or they close up.`,
+      'Filled is NOT an outline icon filled in: that makes a blob and throws the detail away. Use the negative space instead: the outline drawing\'s outer edge becomes the solid, and every line or shape that sat inside it becomes a cut-out in that solid (a door, a lens, a divider line, dots).',
+      `Cut inner detail out of the solid (combine with "subtract"), never draw lines on top. Cut-outs (counters) and gaps between parts are at least ${gap} px wide, or they close up. If yours has no cut-outs at all, make sure the idea really is that plain (a heart, a dot); most icons aren't.`,
       'Keep parts that touch joined into one solid, and parts that should stay apart clearly apart.',
     ].join(' ')
   }

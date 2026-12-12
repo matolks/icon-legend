@@ -6,6 +6,7 @@ import { svgToShapes } from '../src/core/svgImport'
 import { draw } from './agent'
 import { scriptedModel, type Ask, type Block } from './claude'
 import { refineVersions } from './regen'
+import { samplesIn } from '../src/core/stylePresets'
 import { route } from './routes'
 
 // Vince's filled icon, as the app exports it: solid paths, no strokes.
@@ -72,10 +73,26 @@ describe('filled icons', () => {
     expect(JSON.stringify(m.asks.map((a) => a.messages))).toMatch(/silhouette strayed/)
   })
 
+  it('sends a filled blob back when the drawing it came from had detail', async () => {
+    const calendar = samplesIn({ stroke: 2, corner: 2, paint: 'outline' })[2].variants[24].shapes!
+    // Fills the outline in: one solid disc where the calendar had a header line.
+    const blob = JSON.stringify({ note: 'filled', ops: [{ op: 'delete', ids: calendar.map((s) => s.id) }, { op: 'add', shape: { kind: 'circle', cx: 12, cy: 12, r: 9, fill: true, stroke: false } }] })
+    const m = scriptedModel([blob, JSON.stringify({ ops: [] })])
+    const d = await draw({ shapes: calendar, size: 24, strokeWidth: 2, ask: 'make it filled', paint: 'filled', rounds: 2 }, m, deflate)
+    expect(m.asks).toHaveLength(2)
+    expect(JSON.stringify(m.asks[1].messages)).toMatch(/filled blob/)
+    expect(d.findings.some((f) => f.level === 'error' && /filled blob/.test(f.message))).toBe(true)
+    // His own filled icon has its detail, so tidying it raises nothing.
+    const ok = await draw({ shapes: icon, size: 24, strokeWidth: 2.47, ask: 'tidy', paint: 'filled', rounds: 1 }, scriptedModel([TIDIED]), deflate)
+    expect(ok.findings.some((f) => /blob/.test(f.message))).toBe(false)
+  })
+
   it('redraw may change the shape', async () => {
-    const m = scriptedModel([JSON.stringify({ ops: [{ op: 'add', shape: { kind: 'circle', cx: 12, cy: 12, r: 8, fill: true, stroke: false } }] })])
+    const m = scriptedModel([JSON.stringify({ ops: [{ op: 'add', shape: { kind: 'circle', cx: 12, cy: 12, r: 8, fill: true, stroke: false } }] }), JSON.stringify({ ops: [] })])
     const r = await refineVersions({ name: 'Challenge', shapes: icon, size: 24, strokeWidth: 2.47, level: 'redraw', paint: 'filled', count: 1 }, m, deflate)
     expect(r.versions).toHaveLength(1)
+    // A plain disc lost his figure's cut-outs, so it was sent back once and comes flagged.
+    expect(r.versions[0].findings.some((f) => /filled blob/.test(f.message))).toBe(true)
     // Redraw gets the drawing with its paint, and the filled rules.
     expect(textOf(m.asks[0])).toMatch(/"fill":true[^]*FILLED|FILLED[^]*"fill":true/)
   })
