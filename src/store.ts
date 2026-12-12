@@ -239,6 +239,17 @@ export function useEditor(libraryId: string) {
     [update],
   )
 
+  /** Icons brought in from a paste or another library, ready as they are, at the top in one undo step. Opens the first. */
+  const addPasted = useCallback(
+    (icons: Icon[]) => {
+      if (!icons.length) return
+      update((l) => ({ ...l, icons: [...icons, ...l.icons] }))
+      setActiveId(icons[0].id)
+      setSize(icons[0].source)
+    },
+    [update],
+  )
+
   /** Swap in another version of an icon (say, the one saved in the database). Undoable. */
   const replaceIcon = useCallback(
     (icon: Icon) => update((l) => ({ ...l, icons: l.icons.map((i) => (i.id === icon.id ? icon : i)) })),
@@ -417,6 +428,7 @@ export function useEditor(libraryId: string) {
     makeVariation,
     addIconWith,
     addIcons,
+    addPasted,
     removeIcon,
     replaceIcon,
     importLibrary,

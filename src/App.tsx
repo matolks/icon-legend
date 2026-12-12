@@ -3,6 +3,10 @@ import { Canvas, EMPTY, parseKey, type Selection, type SelectMode, type SymGuide
 import { databaseReady, getSaved, loadSaved, saveIcons, statusOf, type SavedIcon } from './database'
 import { DeleteDialog } from './DeleteDialog'
 import { VariationDialog } from './VariationDialog'
+import { TransferDialog, type TransferVerb } from './TransferDialog'
+import { IconMenu, type IconMenuItem } from './IconMenu'
+import { readClip, toSystem, writeClip } from './clipboard'
+import { duplicates, type Incoming } from './core/transfer'
 import { grouped } from './core/repeats'
 import { isBlank } from './core/export'
 import { endsVars } from './core/look'
@@ -10,14 +14,14 @@ import { ExportDialog } from './ExportDialog'
 import { boundsOf, isAxisLine, mapPoints, removeSides, symAt, symCenter, type SymMode } from './core/geometry'
 import { connectSelection, Inspector, type SymControls } from './Inspector'
 import { liveLabel, relive, unpack } from './core/boolean'
-import { scaleShapes, uid, type Library, type Pt, type Shape } from './core/model'
+import { scaleShapes, uid, type Icon, type Library, type Pt } from './core/model'
 import { Home } from './Home'
 import { ShapePicker } from './ShapePicker'
 import { PRESETS, type Preset } from './core/shapes'
 import { Preview } from './Preview'
 import { isMainMode } from './SymPicker'
 import { Glyph, ProofStrip } from './ProofStrip'
-import { DEFAULT_ID, deleteLibrary, pullLibrary, setOpen } from './libraries'
+import { DEFAULT_ID, deleteLibrary, pullLibrary, setOpen, writeLibrary } from './libraries'
 import { Libraries } from './LibrariesPage'
 import { BACK_TO_SETTINGS, SettingsDialog, type SettingsSection } from './Settings'
 import { Brand, SettingsButton, TopBar } from './TopBar'
@@ -206,13 +210,50 @@ function Studio({ libraryId, libraries, onLibraries, onSettings }: { libraryId: 
   const [view, setView] = useState<View>('home')
   const [preset, setPreset] = useState<Preset>(PRESETS[3])
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const clip = useRef<{ shapes: Shape[]; iconId: string; size: number; pastes: number }>(undefined)
+  /** Icons on their way into another library: a paste from elsewhere, or Copy/Move to library. */
+  const [transfer, setTransfer] = useState<{ incoming: Incoming; target?: Library; verb: TransferVerb; moveId?: string } | null>(null)
 
   const say = (m: string) => {
     setMessage(m)
     clearTimeout(timer.current)
     timer.current = setTimeout(() => setMessage(''), 4000)
   }
+
+  const fromHere = () => ({ id: libraryId, name: root.library.name || 'My icons', style: root.library.style })
+  /** Put icons on the app's clipboard, and on the system one as SVG. */
+  const copyIcons = (icons: Icon[]) => {
+    const c = { kind: 'icons' as const, icons, from: fromHere() }
+    writeClip(c)
+    toSystem(c)
+    say(`Copied ${icons.length === 1 ? icons[0].name || 'Untitled' : `${icons.length} icons`}. Paste it into any library with ⌘V.`)
+  }
+  /** Icons that came through the transfer dialog land here or in the library picked. */
+  const landed = (icons: Icon[], target: Library) => {
+    const t = transfer
+    setTransfer(null)
+    if (!t) return
+    const what = icons.length === 1 ? icons[0].name || 'Untitled' : `${icons.length} icons`
+    if (target.id === libraryId || !target.id) {
+      root.addPasted(icons)
+      say(`Pasted ${what} into ${target.name || 'My icons'}.`)
+      return
+    }
+    // The other library isn't open, so it is written straight to its store. A brand-new one
+    // holds a single blank icon, which the arrivals replace.
+    const kept = target.icons.length === 1 && isBlank(target.icons[0]) ? [] : target.icons
+    writeLibrary(localStorage, { ...target, icons: [...icons, ...kept] })
+    if (t.moveId && root.library.icons.some((i) => i.id === t.moveId)) {
+      root.removeIcon(t.moveId)
+      say(`Moved ${what} to ${target.name}. ⌘Z brings it back here; the copy there stays.`)
+    } else say(`Copied ${what} to ${target.name}.`)
+  }
+  const menuFor = (i: Icon): IconMenuItem[] => [
+    { label: 'Copy', keys: '⌘C', onClick: () => copyIcons([i]) },
+    { label: 'Copy to library…', onClick: () => setTransfer({ incoming: { icons: [i], from: fromHere() }, verb: 'Copy' }) },
+    { label: 'Move to library…', onClick: () => setTransfer({ incoming: { icons: [i], from: fromHere() }, verb: 'Move', moveId: i.id }) },
+    { label: 'Make variation…', title: 'Like off or filled, grouped under this one', onClick: () => setVarying(i.id) },
+    { label: 'Delete…', danger: true, onClick: () => setDeleting(i.id) },
+  ]
 
   // Keep the open icon in sight in the side list, e.g. after New adds one at the bottom.
   const libRef = useRef<HTMLElement>(null)
@@ -357,7 +398,7 @@ function Studio({ libraryId, libraries, onLibraries, onSettings }: { libraryId: 
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (exportOpen) return
+      if (exportOpen || transfer || document.querySelector('dialog[open]')) return
       const t = e.target as HTMLElement
       if (t.matches('input:not([type=range]):not([type=checkbox]), textarea')) return
       const mod = e.metaKey || e.ctrlKey
@@ -368,38 +409,52 @@ function Studio({ libraryId, libraries, onLibraries, onSettings }: { libraryId: 
         else ed.undo()
         return
       }
-      // Everything else edits the canvas, so it only applies in the editor.
-      if (view !== 'edit') return
-      if (mod && k === 'a') {
-        e.preventDefault()
-        selectAll()
-        return
-      }
+      // Copy and paste work in every view and across libraries: the clipboard lives outside this library.
       if (mod && (k === 'c' || k === 'x')) {
-        if (!sel.shapes.length || window.getSelection()?.toString()) return
+        if (window.getSelection()?.toString()) return
+        if (view === 'edit' && sel.shapes.length) {
+          e.preventDefault()
+          const shapes = ed.shapes.filter((s) => sel.shapes.includes(s.id))
+          const c = { kind: 'shapes' as const, shapes, iconId: ed.icon.id, libraryId, size: ed.size, strokeWidth: ed.variant.strokeWidth, style: ed.library.style, pastes: 0 }
+          if (k === 'x') {
+            ed.editShapes((all) => all.filter((s) => !sel.shapes.includes(s.id)))
+            setSel(EMPTY)
+            // A cut leaves nothing behind, so the first paste goes back in place.
+            c.pastes = -1
+          }
+          writeClip(c)
+          toSystem(c)
+          return
+        }
+        if (k === 'x') return
         e.preventDefault()
-        clip.current = {
-          shapes: ed.shapes.filter((s) => sel.shapes.includes(s.id)),
-          iconId: ed.icon.id,
-          size: ed.size,
-          pastes: 0,
-        }
-        if (k === 'x') {
-          ed.editShapes((all) => all.filter((s) => !sel.shapes.includes(s.id)))
-          setSel(EMPTY)
-          // A cut leaves nothing behind, so the first paste goes back in place.
-          clip.current.pastes = -1
-        }
+        copyIcons([ed.icon])
         return
       }
       if (mod && k === 'v') {
-        const c = clip.current
+        const c = readClip()
         if (!c) return
         e.preventDefault()
+        if (c.kind === 'icons') {
+          if (c.from.id === libraryId) {
+            const copies = duplicates(c.icons, ed.library)
+            ed.addPasted(copies)
+            say(copies.length === 1 ? `Pasted ${copies[0].name}.` : `Pasted ${copies.length} icons.`)
+          } else setTransfer({ incoming: c, target: { ...ed.library, id: libraryId }, verb: 'Paste' })
+          return
+        }
+        if (view !== 'edit') {
+          // Shapes pasted outside the editor become a new icon.
+          ed.addIconWith('Pasted shapes', c.size, c.shapes.map((s) => ({ ...s, id: uid() })))
+          setView('edit')
+          say('Pasted the shapes as a new icon.')
+          return
+        }
         // Pasting where the originals still sit nudges each copy so it is visible;
-        // pasting into another icon or size keeps the original position.
-        const here = c.iconId === ed.icon.id && c.size === ed.size
+        // pasting into another icon, size or library keeps the original position.
+        const here = c.libraryId === libraryId && c.iconId === ed.icon.id && c.size === ed.size
         c.pastes += 1
+        writeClip(c)
         const k2 = ed.size / c.size
         const off = here ? Math.max(0, c.pastes) : 0
         const copies = scaleShapes(c.shapes, k2).map((s) => ({
@@ -409,6 +464,13 @@ function Studio({ libraryId, libraries, onLibraries, onSettings }: { libraryId: 
         setTool('select')
         ed.editShapes((all) => [...all, ...copies])
         setSel({ shapes: copies.map((s) => s.id), nodes: [] })
+        return
+      }
+      // Everything else edits the canvas, so it only applies in the editor.
+      if (view !== 'edit') return
+      if (mod && k === 'a') {
+        e.preventDefault()
+        selectAll()
         return
       }
       if (mod && k === 'd') {
@@ -601,8 +663,9 @@ function Studio({ libraryId, libraries, onLibraries, onSettings }: { libraryId: 
         />
       )}
 
+      {transfer && <TransferDialog incoming={transfer.incoming} target={transfer.target} verb={transfer.verb} onDone={landed} onClose={() => setTransfer(null)} />}
       {varying && ed.library.icons.some((i) => i.id === varying) && <VariationDialog ed={ed} icon={ed.library.icons.find((i) => i.id === varying)!} say={say} onClose={() => setVarying(null)} />}
-      {view === 'home' ? <Home ed={ed} libraries={libraries} onOpen={open} onNew={newIcon} onDelete={setDeleting} dbVersion={dbVersion} /> : view === 'preview' ? <Preview ed={ed} onOpen={open} /> : <>
+      {view === 'home' ? <Home ed={ed} libraries={libraries} onOpen={open} onNew={newIcon} onDelete={setDeleting} iconMenu={(i) => <IconMenu name={i.name || 'Untitled'} items={menuFor(i)} className="home-more" />} dbVersion={dbVersion} /> : view === 'preview' ? <Preview ed={ed} onOpen={open} /> : <>
         <nav className="library" aria-label="Icons" ref={libRef}>
           <div className="lib-head">
             <h2>Icons</h2>
@@ -615,15 +678,7 @@ function Studio({ libraryId, libraries, onLibraries, onSettings }: { libraryId: 
                   <Glyph icon={i} size={i.source} display={24} />
                   <span>{i.name || 'Untitled'}</span>
                 </button>
-                <button className="lib-x" title="Make a variation, like off or filled, grouped under this one" aria-label={`Make a variation of ${i.name}`} onClick={() => setVarying(i.id)}>
-                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden="true">
-                    <circle cx="4" cy="3.5" r="1.5" />
-                    <circle cx="4" cy="12.5" r="1.5" />
-                    <circle cx="12" cy="6" r="1.5" />
-                    <path d="M4 5v6M12 7.5c0 2.5-3 3-6.5 4" />
-                  </svg>
-                </button>
-                <button className="lib-x" aria-label={`Delete ${i.name}`} onClick={() => setDeleting(i.id)}>×</button>
+                <IconMenu name={i.name || 'Untitled'} items={menuFor(i)} className="lib-x" />
               </li>
             ))}
           </ul>

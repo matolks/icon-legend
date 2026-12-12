@@ -1520,3 +1520,34 @@ button.ask-tab:hover:not(:disabled) { background: var(--sheet); border-color: va
 .newlib-keep { display: flex; gap: 8px; align-items: center; font-size: 13px; }
 .style-look-presets { margin-bottom: 4px; }
 .style-samples-note { font-size: 12px; color: var(--graphite); }
+
+/* An icon's ⋯ menu: copy, copy or move to another library, variation, delete. */
+.icon-menu { display: contents; }
+.home-more { position: absolute; top: 4px; right: 4px; padding: 4px 6px; border: 0; background: transparent; color: var(--graphite); opacity: 0; }
+.home-grid li:hover .home-more, .home-more:focus-visible, .icon-menu.open .home-more { opacity: 1; }
+.icon-menu.open .lib-x { opacity: 1; }
+.icon-pop {
+  position: fixed; z-index: 40; width: 200px;
+  display: flex; flex-direction: column; gap: 1px; padding: 5px;
+  background: var(--sheet); border: 1px solid var(--hairline); border-radius: var(--r-md);
+  box-shadow: 0 8px 24px rgb(20 24 27 / 0.14);
+}
+.icon-pop button { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 9px; border: 0; border-radius: var(--r-sm); background: transparent; text-align: left; font: 13px/1.2 var(--body); }
+.icon-pop button:hover:not(:disabled) { background: var(--vellum); }
+.icon-pop button.danger { color: var(--magenta); }
+.icon-pop kbd { font: 10px/1 var(--data); color: var(--graphite); }
+
+/* Bringing icons into another library. */
+.xfer-libs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow: auto; }
+.xfer-libs button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; text-align: left; }
+.xfer-libs small { font: 10px/1 var(--data); color: var(--graphite); }
+.xfer-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 300px; overflow: auto; }
+.xfer-rows li { display: flex; align-items: center; gap: 10px; padding: 6px 8px; background: var(--vellum); border-radius: var(--r-sm); }
+.xfer-rows li.off { opacity: 0.55; }
+.xfer-keep { display: grid; place-items: center; }
+.xfer-art { display: grid; place-items: center; flex: none; width: 40px; height: 40px; background: var(--sheet); border-radius: var(--r-sm); color: var(--ink); }
+.xfer-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.xfer-main input { width: 100%; font: 500 13px/1.2 var(--body); padding: 5px 7px; border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--sheet); color: var(--ink); }
+.xfer-why { font-size: 11.5px; color: var(--graphite); }
+.xfer-look { display: flex; gap: 6px; margin-top: 12px; }
+.xfer-notes { margin: 10px 0 0; padding-left: 18px; }
