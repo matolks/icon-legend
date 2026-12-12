@@ -64,15 +64,18 @@ Then open **http://localhost:5391** in your browser. You'll land on the Librarie
 
 A library is a set of icons that belong together, like everything for one app. The first screen lists them.
 
-- **Build library** starts an empty one, or from starter sets: 19 lists of names like Essentials (about 60 everyday icons), Media, Files, Travel, Health or Status, most with 30 to 45 names. Every name has its own tick. A set's box picks all of it or none (a dash means some), **Show all names** opens every set at once, and you can add your own. Claude draws them in the new library's style. "My icons" is always there and can't be deleted.
-- **Starter icons…** does the same for a library you already have, skipping names it has.
+- **Build library** takes two steps: name it and say what it's for, then pick starting icons from starter sets, or none. There are 19 sets of names like Essentials (about 60 everyday icons), Media, Files, Travel, Health or Status, most with 30 to 45 names. Every name has its own tick. A set's box picks all of it or none (a dash means some), **Show all names** opens every set at once, and you can add your own. Claude draws them in the new library's style. "My icons" is always there and can't be deleted.
+- **Add icons…** inside a library does the same for the one you have, in four steps: **Names**, **Look**, **First 4**, **The rest**.
 - Tell a new library what it's for ("a budgeting app") and the sets that fit are marked **Suggested** and listed first. **Fill the gaps** lists icons that usually come with ones you have, like Pause when you have Play. Claude draws the first 4 from your reference icons so you can settle the look, then the rest 12 at a time.
 - **Import…** adds libraries from a file. If one is already here, you choose to keep both or replace it.
 - **Export…** downloads one, several or all libraries, either as a **library file** (everything, to load back later or on another computer) or as **SVGs** in a ZIP, a folder per library.
 - Inside a library, the menu next to its name renames, duplicates or deletes it, and sets the sizes new icons start with.
 - **Style…** in that menu sets the library's look: stroke at each size, corner radius, line ends and joins, outline or filled, clear space at the edge, and how much detail Claude draws. **Notes for Claude** holds what the library is for and your own words on the look ("friendly, no text inside icons"); Claude gets them with every drawing, here and over MCP. A grid shows a dozen icons before and after. **Apply to library** brings every icon in line as one undo step and lists any worth a look; **New icons only** leaves them as they are. After **Refine** or **Style tips** in Ask Claude, you can take the new icon's look for the whole library the same way.
 - **Lock style** in the Style panel keeps the look as it is once you're happy with it. While it's locked, changes go only through the Style panel, with its before and after preview, and agents can't change it over MCP.
-- **Style check…** next to **Make from names…** lists the icons that don't fit the library, furthest off first: a different stroke, too close to the edge, other corners, filled in an outline set, off the keyline, much heavier or lighter than your reference icons (or the typical icon, before you've marked any), or far busier than the rest. Each fixable one shows how it looks after **Fix**, and **Fix all** does them in one undo step; keyline, weight and detail need a redraw. **Fine as is** takes an icon off the list until something new about it is off. The same check shows for the open icon in the panel on the right, with **Fix to style**.
+- **Style check** next to **Add icons…** shows how many icons fit and how many are off (the count is on its button), and lists the ones that don't fit, furthest off first. Filter by kind of problem to fix one thing at a time: a different stroke, too close to the edge, other corners, filled in an outline set, off the keyline, much heavier or lighter than your reference icons (or the typical icon, before you've marked any), or far busier than the rest. Each fixable one shows how it looks after **Fix**, and **Fix all** does the ones shown in one undo step; size, weight and busy ones need a redraw, and **Open** takes you there. **Fine as is** takes an icon off the list until something new about it is off. The same check shows for the open icon in the panel on the right, with **Fix to style**.
+- **Load file…** brings icons in from a library file: drop it in, see what's in it and which are already here, and choose whether those get replaced. One undo step.
+- **No repeats.** Before anything is drawn, Add icons checks each name against the library: the same name, a near one (trash and delete, settings and gear, a typo) or, once drawn, a drawing that looks almost the same. You see what you already have, with **Skip** or **Make anyway**. Agents get the same check over MCP.
+- **Variations** on purpose: the branch button next to an icon in the editor's list makes one, like Bell off or Bell filled. Claude draws three to pick from, or it starts as a copy. Variations are grouped under the original and the repeat check leaves them alone.
 - **Reference icons**: mark up to four icons that show the style best, from the Style check or with **★ Reference** on an icon. Claude sees them with every new drawing, refine and redraw, so new icons match them.
 
 ### Drawing an icon
@@ -161,7 +164,7 @@ Claude draws the same way whether you use the buttons in the app or a coding age
    - Straight lines, whole arcs and angles in 15° steps.
    - The same stroke, corners, line ends and fill as the rest of the set.
 3. **Each new drawing is checked** against the library's style: weight, clear space, corners, outline or filled, keyline and how busy it is. If it's off, Claude draws it once more with what was off, and the better one is kept. Anything still off shows on the icon.
-4. **Other sizes are scaled** from the main drawing, unless you tick **Also draw it at … px** in Make icons from names, which draws each size on its own.
+4. **Other sizes are scaled** from the main drawing, unless you tick **Also draw it at … px** in Add icons, which draws each size on its own.
 5. **Nothing joins the library** until you keep it.
 
 Coding agents get the same steps in the `icon-design` skill (the `draw_icons` prompt), plus checking each icon at real size with `view_icon` and fixing what `check_icon` finds. The rules live in `server/prompt.ts` if you want to change them.
@@ -188,7 +191,7 @@ Once connected, each icon can be stored from Export (the library page says how m
 </details>
 
 <details>
-<summary><b>Claude buttons: Ask Claude, Make icons from names, Suggest tags</b></summary>
+<summary><b>Claude buttons: Ask Claude, Add icons, Suggest tags</b></summary>
 
 <br>
 
@@ -206,9 +209,9 @@ Codex here means the `codex` command, not the Codex app on its own. Install it w
 
 Everyone who downloads Icon Legend uses their own key or their own sign-in. Nothing is shared. The helper only runs the command; it never reads your Claude Code or Codex login. Settings → Agents shows which one is in use.
 
-**Make icons from names** has three steps: the names (every starter set, each name ticked one by one, plus your own), the look Claude matches (your reference icons start picked; pick up to four, or drop SVGs from another set you like, which guide that batch only), and options. Each new icon is checked against the library's style and drawn once more if it comes out off. Tick **Also draw it at 24 px** (or your other sizes) to have each size drawn on its own instead of scaled.
+**Add icons** goes one step at a time: the names (every starter set, each name ticked one by one, plus your own), the look Claude matches (your reference icons start picked; pick up to four, or drop SVGs from another set you like, which guide that batch only), then the first 4 drawn alone. Keep the ones that look right and redraw the others; the rest are drawn to match the ones you kept, 12 at a time. Each new icon is checked against the library's style and drawn once more if it comes out off. Tick **Also draw it at 24 px** (or your other sizes) to have each size drawn on its own instead of scaled.
 
-Claude never changes an icon behind your back. Ask Claude always brings three options to step through with the arrow keys beside **Current**. Nothing changes until you press **Use this** (one undo step) or **Keep as new icon**, which leaves the original as it was; **Discard** drops them.
+Claude never changes an icon behind your back. Ask Claude always brings three options to step through with the arrow keys beside **Current**, your drawing, which always stays. Press **Keep** under the ones you like and ask again: only the others are redrawn, in place. Nothing changes until you press **Use this** (one undo step) or **Keep as new icon**, which adds it as a variation and leaves the original as it was; **Discard** drops them.
 
 </details>
 
@@ -245,7 +248,7 @@ For Codex, add a line to your `AGENTS.md`: "To set up icons, follow /path/to/ico
 
 When you're set up, ask the agent to "open Icon Legend": `open_app` starts `npm run dev` in the background and gives you the address.
 
-Tools it offers: `open_app`, `list_libraries`, `create_library`, `copy_theme`, `list_icons`, `get_icon`, `view_icon`, `create_icon`, `edit_icon`, `set_icon_info`, `check_icon`, `export_svgs`, `list_recipes`, `get_theme`, `set_theme`, `theme_template`, `import_theme`, `set_style`, `set_look`, `get_usage`, `set_usage` and `render_theme`.
+Tools it offers: `open_app`, `list_libraries`, `create_library`, `copy_theme`, `list_icons`, `get_icon`, `view_icon`, `create_icon` (refuses repeats; `variant_of` makes a variation), `check_names`, `edit_icon`, `set_icon_info`, `check_icon`, `export_svgs`, `list_recipes`, `get_theme`, `set_theme`, `theme_template`, `import_theme`, `set_style`, `set_look`, `get_usage`, `set_usage` and `render_theme`.
 
 </details>
 

@@ -4,6 +4,7 @@ import { newIcon, uid, shapesFor, sizesOf, styleSizes, styleStroke, withShapes, 
 import { markedFine, styleFit } from '../../src/core/fit'
 import { lookHint, mergeLook, notesHint, restyleLibrary, type LookField } from '../../src/core/look'
 import { referencesOf } from '../../src/core/siblings'
+import { findRepeat, grouped, lookAlike, rootId } from '../../src/core/repeats'
 import { applyOps, describeShapes, OP_NAMES, type Op } from '../../src/core/ops'
 import { rasterize, toPng } from '../../src/core/render'
 import { SPECS } from '../../src/core/shapes'
@@ -40,7 +41,7 @@ function base64(bytes: Uint8Array): string {
 const section = (title: string) => SYSTEM.split('\n# ').find((s) => s.startsWith(title))?.slice(title.length).trim() ?? ''
 export const INSTRUCTIONS = `Icon Legend keeps libraries of small UI icons as editable vector shapes in JSON files. There can be several libraries, each with its own icons, style and themes: list_libraries shows them, and every other tool takes an optional library (id or name). Read icons with list_icons and get_icon, look at an icon with view_icon, and change it with edit_icon, which takes the same JSON edit ops as the app. Never write SVG by hand; export_svgs produces it.
 
-The library also has an icon style (its drawing sizes and strokes, set_style; its corner radius, line ends, outline or filled, clear space and detail, set_look) and themes for the preview (colours, radius, font and icon size per role; get_theme, set_theme, render_theme). To match a project's own UI, follow the setup_theme prompt: read the project, fill theme_template, show the user, and once they agree save it with import_theme. A locked style can only be changed in the app. Once the person is set up, open_app starts the app and gives its address. When you draw, follow the draw_icons prompt: match the reference icons that list_icons names, keep to the design rules below, check each icon at real size with view_icon, and fix what check_icon reports under Style fit. Follow the person's notes on the library (About this library, Style notes) that come with the style; only they change them, in the app.
+The library also has an icon style (its drawing sizes and strokes, set_style; its corner radius, line ends, outline or filled, clear space and detail, set_look) and themes for the preview (colours, radius, font and icon size per role; get_theme, set_theme, render_theme). To match a project's own UI, follow the setup_theme prompt: read the project, fill theme_template, show the user, and once they agree save it with import_theme. A locked style can only be changed in the app. Once the person is set up, open_app starts the app and gives its address. When you draw, follow the draw_icons prompt: match the reference icons that list_icons names, keep to the design rules below, check each icon at real size with view_icon, and fix what check_icon reports under Style fit. Before a batch, run check_names and skip what the library already has; create_icon refuses repeats, and variant_of makes a variation on purpose (Bell off of Bell). Follow the person's notes on the library (About this library, Style notes) that come with the style; only they change them, in the app.
 
 When you place an icon in an app's code, call get_usage with the place (button, nav, list and so on) and use the size it gives, with its rules on tap area, label gap, colour and accessible names. Never pick a size by eye or scale an icon to an in-between size.
 
@@ -202,10 +203,11 @@ export function makeTools(deflate: Deflate, launch?: Launch): Tool[] {
         const lib = pickLibrary(store, a.library)
         const q = str(a.query)?.toLowerCase()
         const tag = str(a.tag)
-        const rows = lib.icons.filter((i) => (!tag || i.tags?.includes(tag)) && (!q || i.name.toLowerCase().includes(q)))
+        const rows = grouped(lib.icons.filter((i) => (!tag || i.tags?.includes(tag)) && (!q || i.name.toLowerCase().includes(q))), lib)
         const refs = referencesOf(lib)
         const head = `${lib.name ?? 'Library'}: ${rows.length} of ${lib.icons.length} icons. ${styleText(lib.style)}${refs.length ? ` Reference icons to match first: ${refs.map((r) => `${r.name} (${r.id})`).join(', ')}.` : ''}`
-        return text([head, ...rows.map((i) => `${i.id}\t${i.name || 'Untitled'}\t${sizesOf(i).join('/')}\t${(i.tags ?? []).join(', ')}`)].join('\n'))
+        const of = (i: Icon) => (rootId(i, lib) !== i.id ? `\tvariation of ${rootId(i, lib)}` : '')
+        return text([head, ...rows.map((i) => `${i.id}\t${i.name || 'Untitled'}\t${sizesOf(i).join('/')}\t${(i.tags ?? []).join(', ')}${of(i)}`)].join('\n'))
       },
     },
     {
@@ -241,17 +243,32 @@ export function makeTools(deflate: Deflate, launch?: Launch): Tool[] {
     },
     {
       name: 'create_icon',
-      description: "Add a new icon in the library's sizes and strokes, optionally drawn with edit ops (usually add ops) at one size. Returns its id and check results.",
+      description:
+        "Add a new icon in the library's sizes and strokes, optionally drawn with edit ops (usually add ops) at one size. Returns its id and check results. Refused when the library already has it: the same or a near name (trash/delete, settings/gear), or a drawing that looks almost the same. Pass variant_of to make a variation of an icon on purpose (Bell off of Bell): it's grouped under it and not checked against it. Pass make_anyway only when the user wants a second one.",
       inputSchema: {
         type: 'object',
-        properties: { library: LIB, name: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, size: { type: 'number', description: 'The size the ops draw at; it becomes the main drawing.' }, ops: opsSchema },
+        properties: {
+          library: LIB,
+          name: { type: 'string' },
+          tags: { type: 'array', items: { type: 'string' } },
+          size: { type: 'number', description: 'The size the ops draw at; it becomes the main drawing.' },
+          ops: opsSchema,
+          variant_of: { type: 'string', description: 'Id or exact name of the icon this is a variation of.' },
+          make_anyway: { type: 'boolean', description: 'Add it even if the library already has a same or near one.' },
+        },
         required: ['name'],
       },
       run: (a, store) => {
         const lib = pickLibrary(store, a.library)
         const name = str(a.name)?.trim()
         if (!name) return oops('Give the icon a name.')
+        const parent = a.variant_of !== undefined ? find(lib, a.variant_of) : undefined
+        const anyway = a.make_anyway === true
+        const drawn = lib.icons.filter((i) => shapesFor(i, i.source).length)
+        const dup = anyway ? null : findRepeat(name, { ...lib, icons: drawn }, { variantOf: parent?.id })
+        if (dup) return oops(`Nothing was added: ${dup.why} (${dup.icon.id}). Use that one, pass variant_of: "${dup.icon.id}" for a variation of it, or make_anyway: true if the user wants a second one.`)
         let icon = newIcon(name, lib.style)
+        if (parent) icon.variantOf = rootId(parent, lib)
         const tags = Array.isArray(a.tags) ? [...new Set(a.tags.filter((t): t is string => typeof t === 'string').map((t) => t.trim()).filter(Boolean))] : []
         if (tags.length) icon.tags = tags
         const size = num(a.size) ?? icon.source
@@ -259,9 +276,30 @@ export function makeTools(deflate: Deflate, launch?: Launch): Tool[] {
         const ops = Array.isArray(a.ops) ? (a.ops as Op[]) : []
         const res = applyOps([], ops.map((o) => (o.op === 'grid' && o.stroke === undefined ? { ...o, stroke: icon.variants[size].strokeWidth } : o)), size)
         if (res.errors.length) return oops(`Nothing was added:\n- ${res.errors.join('\n- ')}`)
+        const twin = anyway || !res.shapes.length ? null : lookAlike(res.shapes, size, icon.variants[size].strokeWidth, { ...lib, icons: drawn }, { variantOf: parent?.id })
+        if (twin) return oops(`Nothing was added: ${twin.why} (${twin.icon.id}). Draw it differently, pass variant_of: "${twin.icon.id}" for a variation of it, or make_anyway: true.`)
         if (res.shapes.length) icon = withShapes(icon, size, res.shapes)
-        store.save({ ...lib, icons: [icon, ...lib.icons] })
-        return text(`Added "${name}" as ${icon.id}.\n${findingsText(icon, size)}\n${fitText(icon, lib)}`)
+        // A variation sits right after its group; anything else goes on top.
+        const at = parent ? lib.icons.findIndex((i) => i.id === parent.id) + 1 : 0
+        store.save({ ...lib, icons: [...lib.icons.slice(0, at), icon, ...lib.icons.slice(at)] })
+        return text(`Added "${name}" as ${icon.id}${parent ? `, a variation of ${parent.name}` : ''}.\n${findingsText(icon, size)}\n${fitText(icon, lib)}`)
+      },
+    },
+    {
+      name: 'check_names',
+      description: "Before drawing a batch: which of these names the library already has, by the same or a near name (trash/delete, settings/gear, typos). Skip those, or ask the user.",
+      inputSchema: { type: 'object', properties: { library: LIB, names: { type: 'array', items: { type: 'string' } } }, required: ['names'] },
+      run: (a, store) => {
+        const lib = pickLibrary(store, a.library)
+        const names = Array.isArray(a.names) ? a.names.filter((n): n is string => typeof n === 'string' && !!n.trim()) : []
+        if (!names.length) return oops('Send a list of names.')
+        const drawn = { ...lib, icons: lib.icons.filter((i) => shapesFor(i, i.source).length) }
+        const lines = names.map((n) => {
+          const r = findRepeat(n, drawn)
+          return r ? `${n}: already here as ${r.icon.name} (${r.icon.id})${r.kind === 'near' ? ', a near name' : ''}` : `${n}: new`
+        })
+        const dups = lines.filter((l) => !l.endsWith(': new')).length
+        return text([`${dups} of ${names.length} already here.`, ...lines].join('\n'))
       },
     },
     {

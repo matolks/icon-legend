@@ -145,7 +145,7 @@ function SchemaStep({ projectUrl }: { projectUrl: string }) {
         <b>Set up tables</b>
       </div>
       <p className="hint">
-        Paste this into your project's SQL editor and press Run. It's safe to run again and keeps your rows.
+        Paste into the SQL editor and press Run. Safe to run again.
       </p>
       <div className="set-sql">
         <pre>
@@ -255,7 +255,7 @@ function DatabaseSection({ onOpen }: { onOpen: (id: string, pull?: Library) => v
             {databaseReady
               ? `Connected to ${hostOf(databaseSource.url)}${databaseSource.from === 'env' ? ', from .env' : ''}.`
               : databaseSource.from === 'none'
-                ? 'The app works fully without one: your icons stay in this browser. Connect Supabase to sync and back them up.'
+                ? 'Your icons stay in this browser. Connect Supabase to sync and back them up.'
                 : `Not connected. ${databaseProblem ?? ''}`}
           </p>
         </div>
@@ -294,7 +294,7 @@ function DatabaseSection({ onOpen }: { onOpen: (id: string, pull?: Library) => v
               <span>Publishable key</span>
               <input value={key} onChange={(e) => edit(setKey)(e.target.value)} placeholder="sb_publishable_… or the anon key" spellCheck={false} autoComplete="off" />
             </label>
-            <p className="hint">Both are in Supabase under Project Settings, API. The publishable key is safe in a browser; a secret or service_role key is refused.</p>
+            <p className="hint">Both are in Supabase › Project Settings › API. Secret keys are refused.</p>
           </div>
           <SchemaStep projectUrl={url} />
           <div className="set-step">
@@ -323,7 +323,7 @@ function DatabaseSection({ onOpen }: { onOpen: (id: string, pull?: Library) => v
           <SchemaStep projectUrl={databaseSource.url} />
         </details>
       )}
-      {databaseReady && databaseSource.from === 'env' && <p className="hint">To change or disconnect it, edit VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in .env and restart the dev server.</p>}
+      {databaseReady && databaseSource.from === 'env' && <p className="hint">Set in .env. Change VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY there, then restart.</p>}
 
       {databaseReady && remote && (
         <>
@@ -389,25 +389,25 @@ function Snippet({ label, text }: { label: string; text: string }) {
 /** How one agent's row reads: its pill and the line under it. drawsButtons: it already draws for the app's buttons. */
 export function agentLine(a: AgentStatus, drawsButtons = false, cli?: boolean): { on: boolean; pill: string; note: string } {
   const when = a.seen ? ago(a.seen) : ''
-  if (a.tools) return { on: true, pill: 'Connected', note: `Using Icon Legend's tools, last ${when}.` }
-  if (a.seen) return { on: true, pill: 'Connected', note: `Connected ${when}, but hasn't listed the tools yet.` }
-  if (a.configured) return { on: true, pill: 'Added', note: `Set up in ${a.where}. Start a new ${a.name} session so it loads the tools.` }
+  if (a.tools) return { on: true, pill: 'Connected', note: `Using the tools, last ${when}.` }
+  if (a.seen) return { on: true, pill: 'Connected', note: `Connected ${when}. Tools not listed yet.` }
+  if (a.configured) return { on: true, pill: 'Added', note: `Added. Start a new ${a.name} session to load it.` }
   if (a.configured === false && cli === false)
     return {
       on: false,
       pill: 'Not added',
       note:
         a.id === 'codex'
-          ? `Codex has settings here, but the codex command wasn't found. Install it with npm i -g @openai/codex to add Icon Legend in one click, or add it by hand.`
-          : `${a.name} has settings here, but its command wasn't found. Add Icon Legend by hand.`,
+          ? `The codex command isn't installed. Run npm i -g @openai/codex for one-click add, or add it by hand.`
+          : `Its command isn't installed. Add it by hand.`,
     }
   if (a.configured === false)
     return {
       on: false,
       pill: 'Not added',
       note: drawsButtons
-        ? `Signed in, and already drawing for this app's buttons. To use Icon Legend from ${a.name} itself, add it once.`
-        : `Installed. Add Icon Legend to it once to use it from there.`,
+        ? `Signed in and already drawing for this app's buttons. Add it once to use your libraries from ${a.name} too.`
+        : `Installed. Add it once to use your libraries there.`,
     }
   return { on: false, pill: 'Not installed', note: 'Not found on this computer.' }
 }
@@ -453,12 +453,12 @@ function AgentRow({ a, setup, built, drawsButtons, cli, onCheck }: { a: AgentSta
             <>
               <Snippet label="Add to ~/.codex/config.toml" text={setup.codexToml} />
               <Command label="Or run" text={setup.codex} />
-              <p className="hint">Then start a new Codex session and ask it to list Icon Legend's tools. Check again here to see that it can.</p>
+              <p className="hint">Then start a new Codex session and check.</p>
               <button onClick={onCheck}>Check Codex</button>
             </>
           )}
           {(a.id === 'cursor' || a.id === 'claude-desktop') && <Snippet label={`Add to ${a.where}`} text={setup.json} />}
-          <p className="hint">{canAdd ? `Add to ${a.name} runs the same command for you.` : `Nothing here changes ${a.name}'s settings. You add it, then restart ${a.name}.`}</p>
+          <p className="hint">{canAdd ? `Add to ${a.name} runs this for you.` : `Add it, then restart ${a.name}.`}</p>
         </div>
       )}
     </li>
@@ -514,15 +514,12 @@ function AgentSection() {
   const buttonsCard = (
     <div className="set-card set-agent">
       <div className="set-agent-head">
-        <b>Drawing for this app's buttons</b>
+        <b>App buttons</b>
         <span className={`set-pill ${ready ? 'on' : state === null ? 'wait' : 'off'}`}>{pill}</span>
         {refresh}
       </div>
-      {how && <p className="set-how">{how}</p>}
-      {typeof state === 'object' && state && !state.ready && state.why && <p className="hint">{state.why}</p>}
-      <p className="hint">
-        When you press Ask Claude, Make icons or a starter set, this app hands the drawing to a small helper on your computer, which uses the one you pick here. Claude Code and Codex use your own sign-in and count toward their limits. An API key goes in server/.env and never reaches the browser.
-      </p>
+      <p className="set-sub">Who draws when you press Ask Claude or Add icons.{how && <span className="set-how"> Now: {how}</span>}</p>
+      {typeof state === 'object' && state && !state.ready && state.why && <p className="hint warn">{state.why}</p>}
       {typeof state === 'object' && state && (
         <div className="set-agent-list" role="radiogroup" aria-label="Draw with">
           {(['auto', 'api', 'claude', 'codex'] as const).map((id) => {
@@ -538,42 +535,40 @@ function AgentSection() {
                   {id === 'auto' ? <span className="set-how">API key, then Claude Code, then Codex</span> : have !== null && <span className={`set-pill ${have ? 'on' : 'idle'}`}>{have ? h!.yes : h!.no}</span>}
                   {using && <span className="set-badge ok">In use</span>}
                 </div>
-                {codexAppOnly && <p className="hint">The Codex app is set up, but the buttons need the codex command. Install it with npm i -g @openai/codex, run codex login, then check again.</p>}
-                {id === 'api' && have === false && <p className="hint">Put ANTHROPIC_API_KEY in server/.env and restart the helper.</p>}
+                {codexAppOnly && <p className="hint">Needs the codex command: npm i -g @openai/codex, then codex login.</p>}
+                {id === 'api' && have === false && <p className="hint">Add ANTHROPIC_API_KEY to server/.env, then restart.</p>}
               </label>
             )
           })}
         </div>
       )}
-      {typeof state === 'object' && state?.fixed && <p className="hint">ICON_AGENT_BACKEND in server/.env decides this. Remove that line to choose here.</p>}
+      {typeof state === 'object' && state?.fixed && <p className="hint">Set by ICON_AGENT_BACKEND in server/.env.</p>}
       {picked && <p className={picked.ok ? 'hint' : 'hint warn'} role="status">{picked.text}</p>}
       {!ready && <Command label="Start it" text="npm run agent" />}
-      {!ready && <p className="hint">npm run dev starts it along with the app.</p>}
+      {!ready && <p className="hint">npm run dev starts it with the app.</p>}
+      <p className="set-foot-note">Claude Code and Codex use your own sign-in and limits. A key stays in server/.env, never in the browser.</p>
     </div>
   )
 
   return (
     <section className="set-agents" aria-labelledby="set-agents">
       <h3 id="set-agents" className="set-title">Agents</h3>
-      <p className="hint set-agents-intro">
-        Two separate connections. This app can borrow Claude Code, Codex or an API key to draw when you press its buttons. Your coding agent can also open your libraries itself, in its own chat, through Icon Legend's MCP server. One working doesn't set up the other.
-      </p>
       {buttonsCard}
 
       <div className="set-card set-agent">
         <div className="set-agent-head">
-          <b>Use Icon Legend from your coding agent</b>
+          <b>Coding agents</b>
           <span className="set-badge ok">No key needed</span>
           {refresh}
         </div>
-        <p className="hint">
-          Add Icon Legend once and you can ask Claude Code, Codex, Cursor or Claude Desktop to draw, check and export icons in your libraries from wherever you work.
-          {info && (connected.length ? ` Added to: ${connected.map((a) => a.name).join(', ')}.` : ' Not added to any yet.')}
+        <p className="set-sub">
+          Use your libraries from Claude Code, Codex, Cursor or Claude Desktop.
+          {info && <span className="set-how">{connected.length ? ` Added to ${connected.map((a) => a.name).join(', ')}.` : ' Not added to any yet.'}</span>}
         </p>
         {list === null && <p className="hint">Checking…</p>}
         {typeof list === 'string' && (
           <>
-            <p className="hint">Start the helper (npm run dev) to see which agents have it, or add it by hand from this repo:</p>
+            <p className="hint">Start the helper (npm run dev) to see which have it. Or add it by hand:</p>
             <Command label="Build" text={MCP_LINES.build} />
             <Command label="Claude Code" text={MCP_LINES.claude} />
             <Command label="Codex" text={MCP_LINES.codex} />

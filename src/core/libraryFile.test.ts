@@ -30,6 +30,10 @@ describe('library file', () => {
     expect(library.icons.map((i) => i.name)).toEqual(['a2', 'c'])
     expect([added, replaced]).toEqual([1, 1])
     expect(library.tagColors).toEqual({ keep: '#2e7d4f', fresh: '#2f6fd1' })
+    // Without replace, the ones already here stay as they are.
+    const keep = mergeLibraries(current, incoming, false)
+    expect(keep.library.icons.map((i) => i.name)).toEqual(['c', 'a'])
+    expect([keep.added, keep.replaced]).toEqual([1, 0])
   })
 })
 

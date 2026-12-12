@@ -36,7 +36,8 @@ export type Shape = { id: string; contours: Contour[]; fill: boolean; stroke: bo
 /** `shapes: null` means this size follows the source size automatically. */
 export type Variant = { strokeWidth: number; shapes: Shape[] | null }
 /** `tags` group icons on Home, so the library can be filtered. */
-export type Icon = { id: string; name: string; source: number; variants: Record<number, Variant>; tags?: string[] }
+/** `variantOf`: the id of the icon this is a variation of (Bell off of Bell). Grouped under it. */
+export type Icon = { id: string; name: string; source: number; variants: Record<number, Variant>; tags?: string[]; variantOf?: string }
 /** `tagColors` holds the colours picked for tags; a tag without one gets a steady default from {@link tagColor}. */
 /**
  * How a library draws: which sizes every icon gets and the stroke at each. Missing values

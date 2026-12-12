@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { Canvas, EMPTY, parseKey, type Selection, type SelectMode, type SymGuide, type Tool } from './Canvas'
 import { databaseReady, getSaved, loadSaved, saveIcons, statusOf, type SavedIcon } from './database'
 import { DeleteDialog } from './DeleteDialog'
+import { VariationDialog } from './VariationDialog'
+import { grouped } from './core/repeats'
 import { isBlank } from './core/export'
 import { endsVars } from './core/look'
 import { ExportDialog } from './ExportDialog'
@@ -184,6 +186,7 @@ function Studio({ libraryId, libraries, onLibraries, onSettings }: { libraryId: 
   }
   /** The icon waiting on the delete confirmation, and a counter that tells Home to re-check the database. */
   const [deleting, setDeleting] = useState<string | null>(null)
+  const [varying, setVarying] = useState<string | null>(null)
   const [dbVersion, setDbVersion] = useState(0)
   // The stored copy of the icon being edited: undefined while unknown, null when it isn't stored.
   const [savedRow, setSavedRow] = useState<SavedIcon | null | undefined>(undefined)
@@ -593,6 +596,7 @@ function Studio({ libraryId, libraries, onLibraries, onSettings }: { libraryId: 
         />
       )}
 
+      {varying && ed.library.icons.some((i) => i.id === varying) && <VariationDialog ed={ed} icon={ed.library.icons.find((i) => i.id === varying)!} say={say} onClose={() => setVarying(null)} />}
       {view === 'home' ? <Home ed={ed} libraries={libraries} onOpen={open} onNew={newIcon} onDelete={setDeleting} dbVersion={dbVersion} /> : view === 'preview' ? <Preview ed={ed} onOpen={open} /> : <>
         <nav className="library" aria-label="Icons" ref={libRef}>
           <div className="lib-head">
@@ -600,16 +604,18 @@ function Studio({ libraryId, libraries, onLibraries, onSettings }: { libraryId: 
             <button onClick={ed.addIcon}>New</button>
           </div>
           <ul>
-            {ed.library.icons.map((i) => (
-              <li key={i.id} className={i.id === ed.icon.id ? 'on' : ''}>
+            {grouped(ed.library.icons, ed.library).map((i) => (
+              <li key={i.id} className={[i.id === ed.icon.id ? 'on' : '', i.variantOf && i.variantOf !== i.id && ed.library.icons.some((x) => x.id === i.variantOf) ? 'variant' : ''].filter(Boolean).join(' ') || undefined}>
                 <button className="lib-item" onClick={() => ed.setActiveId(i.id)}>
                   <Glyph icon={i} size={i.source} display={24} />
                   <span>{i.name || 'Untitled'}</span>
                 </button>
-                <button className="lib-x" title="Duplicate: a copy to start a variation from" aria-label={`Duplicate ${i.name}`} onClick={() => ed.duplicateIcon(i.id)}>
-                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
-                    <rect x="5" y="5" width="8.5" height="8.5" rx="1.5" />
-                    <path d="M3 10.5V3.5A1 1 0 0 1 4 2.5h6.5" strokeLinecap="round" />
+                <button className="lib-x" title="Make a variation, like off or filled, grouped under this one" aria-label={`Make a variation of ${i.name}`} onClick={() => setVarying(i.id)}>
+                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden="true">
+                    <circle cx="4" cy="3.5" r="1.5" />
+                    <circle cx="4" cy="12.5" r="1.5" />
+                    <circle cx="12" cy="6" r="1.5" />
+                    <path d="M4 5v6M12 7.5c0 2.5-3 3-6.5 4" />
                   </svg>
                 </button>
                 <button className="lib-x" aria-label={`Delete ${i.name}`} onClick={() => setDeleting(i.id)}>×</button>

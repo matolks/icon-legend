@@ -181,6 +181,29 @@ export function useEditor(libraryId: string) {
     [update],
   )
 
+  /**
+   * A variation of an icon (Bell off of Bell): every size copied, or `shapes` at `size` as its
+   * main drawing, linked to the original so it's grouped under it. Opens it.
+   */
+  const makeVariation = useCallback(
+    (id: string, name: string, drawn?: { size: number; shapes: Shape[] }) => {
+      const from = libRef.current.icons.find((i) => i.id === id)
+      if (!from) return
+      const root = from.variantOf && libRef.current.icons.some((i) => i.id === from.variantOf) ? from.variantOf : from.id
+      let icon: Icon = { ...structuredClone(from), id: uid(), name, variantOf: root }
+      if (drawn) {
+        const own = Object.fromEntries(Object.entries(icon.variants).map(([k, v]) => [k, { ...v, shapes: null }]))
+        icon = withShapes({ ...icon, source: drawn.size, variants: own }, drawn.size, drawn.shapes)
+      }
+      const at = libRef.current.icons.findIndex((i) => i.id === from.id)
+      update((l) => ({ ...l, icons: [...l.icons.slice(0, at + 1), icon, ...l.icons.slice(at + 1)] }))
+      setActiveId(icon.id)
+      setSize(icon.source)
+      return icon.id
+    },
+    [update],
+  )
+
   /** A new icon whose main drawing is `shapes` at `size`, in the library's sizes. Opens it. */
   const addIconWith = useCallback(
     (name: string, size: number, shapes: Shape[], tags?: string[]) => {
@@ -267,8 +290,9 @@ export function useEditor(libraryId: string) {
 
   /** Bring in a library file's icons (see `mergeLibraries`). Undoable, as one step. */
   const importLibrary = useCallback(
-    (incoming: Library) => {
-      const done = mergeLibraries(libRef.current, incoming)
+    (incoming: Library, replace = true) => {
+      const done = mergeLibraries(libRef.current, incoming, replace)
+      if (!done.added && !done.replaced) return done
       update(() => done.library)
       setActiveId(done.library.icons[0].id)
       setSize(done.library.icons[0].source)
@@ -390,6 +414,7 @@ export function useEditor(libraryId: string) {
     rename,
     addIcon,
     duplicateIcon,
+    makeVariation,
     addIconWith,
     addIcons,
     removeIcon,

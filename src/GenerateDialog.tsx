@@ -4,6 +4,7 @@ import { draftFit, fitScore, redrawHint, typicalOf, type FitIssue } from './core
 import { scaleShapes, shapesFor, styleSizes, styleStroke, type Library, type Shape } from './core/model'
 import { isBlank } from './core/export'
 import { svgToShapes } from './core/svgImport'
+import { checkNames, lookAlike } from './core/repeats'
 import { lookHint } from './core/look'
 import { pickSiblings, referencesOf, referenceSiblings } from './core/siblings'
 import { pool } from './generate'
@@ -45,11 +46,19 @@ function guidePool(lib: Library, size: number, chosen: string[]) {
 
 const broken = (d: Draft) => d.errors.length > 0 || d.findings.some((f) => f.level === 'error')
 
+type Step = 'names' | 'look' | 'seeds' | 'rest'
+const STEPS: { id: Step; label: string }[] = [
+  { id: 'names', label: 'Names' },
+  { id: 'look', label: 'Look' },
+  { id: 'seeds', label: 'First 4' },
+  { id: 'rest', label: 'The rest' },
+]
+
 /**
- * Make a set of icons from a list of names. The first few are drawn alone so you can settle
- * the look; the ones you keep then guide the rest. Each drawing is checked against the
- * library's style and drawn once more when it's off. It can also be drawn at every size the
- * library uses. Nothing joins the library until you add them, and adding is one undo step.
+ * Add icons to a library, one step at a time: pick names (from starter sets or your own),
+ * choose the icons Claude matches, settle the look with the first four, then draw the rest
+ * to match the ones you kept. Each drawing is checked against the library's style and drawn
+ * once more when it's off. Nothing joins the library until you add them, as one undo step.
  */
 export function GenerateDialog({ ed, initialNames, onClose }: { ed: Editor; initialNames?: string[]; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -68,6 +77,7 @@ export function GenerateDialog({ ed, initialNames, onClose }: { ed: Editor; init
   const [error, setError] = useState('')
   const [usage, setUsage] = useState<Usage>(ZERO)
   const stop = useRef<AbortController | null>(null)
+  const [step, setStep] = useState<Step>(initialNames?.length ? 'look' : 'names')
   const [chosen, setChosen] = useState<string[]>(() => referencesOf(ed.library).map((i) => i.id))
   const [dropped, setDropped] = useState<{ name: string; text: string }[]>([])
   const [dragging, setDragging] = useState(false)
@@ -78,7 +88,12 @@ export function GenerateDialog({ ed, initialNames, onClose }: { ed: Editor; init
     return () => stop.current?.abort()
   }, [])
 
-  const names = starters.names
+  // Names the library already has, or a near one: skipped unless you say Make anyway.
+  const picked = starters.names
+  const drawnLib = useMemo(() => ({ ...ed.library, icons: ed.library.icons.filter((i) => !isBlank(i)) }), [ed.library])
+  const repeats = useMemo(() => checkNames(picked, drawnLib), [picked, drawnLib])
+  const [anyway, setAnyway] = useState<string[]>([])
+  const names = picked.filter((n) => !repeats.has(n) || anyway.includes(n))
   const strokeWidth = styleStroke(ed.library.style, size)
   const others = sizes.filter((s) => s !== size)
   const refs = referenceSiblings(ed.library, size)
@@ -114,7 +129,8 @@ export function GenerateDialog({ ed, initialNames, onClose }: { ed: Editor; init
     const outside = dropped.map((d) => ({ name: d.name, shapes: svgToShapes(d.text, size) })).filter((d) => d.shapes.length && d.shapes.length <= 30)
     const first = [...picked.map(({ name, shapes }) => ({ name, shapes })), ...outside]
     const lib = pickSiblings(ed.library, size).filter((s) => !first.some((f) => f.name === s.name))
-    return [...first, ...mine, ...lib].slice(0, Math.max(3, Math.min(first.length, MAX_GUIDES)))
+    // Once some are kept, two of them lead: they're the look you settled on.
+    return [...mine.slice(0, 2), ...first, ...mine.slice(2), ...lib].slice(0, Math.max(3, Math.min(first.length + Math.min(mine.length, 2), MAX_GUIDES)))
   }
 
   const addUsage = (m: { usage: Usage }) =>
@@ -193,9 +209,18 @@ export function GenerateDialog({ ed, initialNames, onClose }: { ed: Editor; init
   const start = () => {
     const list: Item[] = names.map((name) => ({ name, state: 'waiting', keep: false }))
     setItems(list)
+    setStep('seeds')
     draw(list, list.slice(0, SEEDS).map((_, i) => i))
   }
-  const rest = () => draw(items, items.map((x, i) => (x.state === 'waiting' ? i : -1)).filter((i) => i >= 0).slice(0, BATCH))
+  const seeds = items.slice(0, SEEDS)
+  const later = items.slice(SEEDS)
+  const keptSeeds = seeds.filter((i) => i.keep && i.state === 'ready')
+  // Seeds you didn't keep get drawn again; the kept ones stay as they are.
+  const redrawSeeds = () => draw(items, seeds.map((x, i) => (x.keep && x.state === 'ready' ? -1 : i)).filter((i) => i >= 0))
+  const rest = () => {
+    setStep('rest')
+    draw(items, items.map((x, i) => (x.state === 'waiting' ? i : -1)).filter((i) => i >= 0).slice(0, BATCH))
+  }
   const retry = (n: number) => draw(items, [n])
 
   const add = () => {
@@ -203,203 +228,287 @@ export function GenerateDialog({ ed, initialNames, onClose }: { ed: Editor; init
     dialog.current?.close()
   }
 
+  const steps = names.length > SEEDS || later.length ? STEPS : STEPS.slice(0, 3)
+  const at = steps.findIndex((x) => x.id === step)
+  const canGo = (id: Step) => !started && (id === 'names' || (id === 'look' && names.length > 0))
+
+  const tile = (it: Item, n: number) => (
+    <li key={it.name} className={`gen-item ${it.state}${it.keep ? ' keep' : ''}`}>
+      <label>
+        <input type="checkbox" disabled={it.state !== 'ready'} checked={it.keep} onChange={() => patch(n, { keep: !it.keep })} aria-label={`Keep ${it.name}`} />
+        <span className="gen-art">{it.draft ? <Thumb shapes={it.draft.shapes} size={size} strokeWidth={strokeWidth} px={48} label={it.name} /> : <span className="gen-wait">{it.state === 'drawing' ? '…' : ''}</span>}</span>
+        <span className="gen-name" title={it.draft?.note || it.error}>
+          {it.name}
+          {it.state === 'waiting' && <small>Waiting</small>}
+          {it.state === 'failed' && <small>{it.error}</small>}
+          {it.doing && <small>{it.doing}…</small>}
+          {it.draft && broken(it.draft) && <small>has problems</small>}
+          {it.state === 'ready' && it.redrawn && <small>drawn again to match</small>}
+          {it.draft && <LooksLike shapes={it.draft.shapes} size={size} strokeWidth={strokeWidth} lib={drawnLib} />}
+          {it.state === 'ready' && !!it.issues?.length && <small title={it.issues.map((x) => x.message).join('\n')}>still off: {it.issues.map((x) => x.kind).join(', ')}</small>}
+        </span>
+      </label>
+      {it.more && Object.keys(it.more).length > 0 && (
+        <span className="gen-more">
+          {Object.entries(it.more).map(([s, sh]) => (
+            <Thumb key={s} shapes={sh} size={Number(s)} strokeWidth={styleStroke(ed.library.style, Number(s))} px={24} label={`${it.name} at ${s} px`} />
+          ))}
+        </span>
+      )}
+      {(it.state === 'ready' || it.state === 'failed') && !busy && (
+        <button className="gen-retry" onClick={() => retry(n)} title="Draw this one again">
+          Again
+        </button>
+      )}
+    </li>
+  )
+
+  const LEAD: Record<Step, string> = {
+    names: 'Tick names in the starter sets, or type your own.',
+    look: 'Choose what Claude matches. Your reference icons start picked.',
+    seeds: `Claude draws the first ${Math.min(SEEDS, names.length || items.length)} on their own. Keep the ones that look right: they set the look for the rest.`,
+    rest: `The rest are drawn to match the ones you kept, ${BATCH} at a time. Keep what you like, then add them.`,
+  }
+
   return (
     <dialog ref={dialog} className="export-dialog gen-dialog" aria-labelledby="gen-title" onClose={onClose}>
       <div className="ex-body">
-        <h2 id="gen-title">Make icons from names</h2>
-        {!started && <p className="gen-lead">Pick names from the sets or type your own. Claude draws a few first so you can settle the look, and nothing joins the library until you keep it.</p>}
-        {!started ? (
+        <header className="ex-head">
+          <h2 id="gen-title">Add icons</h2>
+          <button aria-label="Close" className="ex-x" onClick={() => dialog.current?.close()}>
+            ×
+          </button>
+        </header>
+        <ol className="gen-steps" aria-label="Steps">
+          {steps.map((x, n) => {
+            const state = n < at ? 'done' : n === at ? 'now' : 'todo'
+            return (
+              <li key={x.id} className={state} aria-current={state === 'now' ? 'step' : undefined}>
+                <button className="gen-step-btn" disabled={!canGo(x.id) || state === 'now'} onClick={() => setStep(x.id)}>
+                  <span className="gen-num">{state === 'done' ? '✓' : n + 1}</span>
+                  {x.label}
+                  {x.id === 'names' && names.length > 0 && <small>{names.length}</small>}
+                </button>
+              </li>
+            )
+          })}
+        </ol>
+        <p className="gen-lead">{LEAD[step]}</p>
+
+        {step === 'names' && starters.view}
+        {step === 'names' && repeats.size > 0 && (
+          <div className="gen-repeats" role="group" aria-label="Already in the library">
+            <b>You already have {repeats.size === 1 ? 'this one' : `these ${repeats.size}`}</b>
+            <ul>
+              {[...repeats].map(([n, r]) => {
+                const on = anyway.includes(n)
+                return (
+                  <li key={n}>
+                    <Thumb shapes={shapesFor(r.icon, r.icon.source)} size={r.icon.source} strokeWidth={r.icon.variants[r.icon.source].strokeWidth} px={24} label={r.icon.name} />
+                    <span>
+                      <b>{n}</b> <small>{r.why}.</small>
+                    </span>
+                    <span className="seg" role="radiogroup" aria-label={`${n}: skip or make anyway`}>
+                      <button role="radio" aria-checked={!on} className={on ? '' : 'on'} onClick={() => setAnyway(anyway.filter((x) => x !== n))}>
+                        Skip
+                      </button>
+                      <button role="radio" aria-checked={on} className={on ? 'on' : ''} onClick={() => setAnyway([...anyway, n])}>
+                        Make anyway
+                      </button>
+                    </span>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        )}
+
+        {step === 'look' && (
           <>
-            <section className="gen-step">
-              <h3>
-                <span className="gen-num">1</span> What to draw
-              </h3>
-              {starters.view}
-            </section>
-
-            <section className="gen-step">
-              <h3>
-                <span className="gen-num">2</span> The look Claude matches
-              </h3>
-              <div className="gen-guide">
-                <span className="gen-guide-head">Claude matches</span>
-                {candidates.length > 0 ? (
-                  <>
-                    <small>Pick up to {MAX_GUIDES} icons for Claude to match. Reference icons start picked.</small>
-                    <ul className="gen-refs gen-pickable" aria-label="Icons to match">
-                      {candidates.map((r) => {
-                        const on = chosen.includes(r.id)
-                        return (
-                          <li key={r.id}>
-                            <button className={on ? 'gen-ref on' : 'gen-ref'} aria-pressed={on} disabled={!on && full} onClick={() => toggleRef(r.id)} title={on ? 'Claude matches this one' : full ? `Up to ${MAX_GUIDES}` : 'Match this one'}>
-                              <Thumb shapes={r.shapes} size={size} strokeWidth={strokeWidth} px={32} label={r.name} />
-                              <small>{r.name}</small>
-                            </button>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  </>
-                ) : null}
-                {!refs.length && <small>No reference icons yet. Mark two or three you like with Use as reference in Style check, or drop a few SVGs below, so new ones match them.</small>}
-                <div
-                  className={`gen-drop${dragging ? ' over' : ''}${dropped.length ? ' has' : ''}`}
-                  onDragOver={(e) => {
-                    e.preventDefault()
-                    setDragging(true)
-                  }}
-                  onDragLeave={() => setDragging(false)}
-                  onDrop={(e) => {
-                    e.preventDefault()
-                    setDragging(false)
-                    addSvgs(e.dataTransfer.files)
-                  }}
-                >
-                  {dropped.length > 0 ? (
-                    <ul className="gen-refs" aria-label="Dropped icons">
-                      {dropped.map((d) => (
-                        <li key={d.name}>
-                          <Thumb shapes={svgToShapes(d.text, size)} size={size} strokeWidth={strokeWidth} px={32} label={d.name} />
-                          <small>
-                            {d.name}
-                            <button className="link" aria-label={`Remove ${d.name}`} onClick={() => setDropped(dropped.filter((x) => x !== d))}>
-                              ×
-                            </button>
-                          </small>
+            <div className="gen-guide">
+              <span className="gen-guide-head">Claude matches</span>
+              {candidates.length > 0 && (
+                <>
+                  <small>Pick up to {MAX_GUIDES}.</small>
+                  <ul className="gen-refs gen-pickable" aria-label="Icons to match">
+                    {candidates.map((r) => {
+                      const on = chosen.includes(r.id)
+                      return (
+                        <li key={r.id}>
+                          <button className={on ? 'gen-ref on' : 'gen-ref'} aria-pressed={on} disabled={!on && full} onClick={() => toggleRef(r.id)} title={on ? 'Claude matches this one' : full ? `Up to ${MAX_GUIDES}` : 'Match this one'}>
+                            <Thumb shapes={r.shapes} size={size} strokeWidth={strokeWidth} px={32} label={r.name} />
+                            <small>{r.name}</small>
+                          </button>
                         </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <b>Drop SVG icons to match</b>
-                  )}
-                  <small>From another set you like, or your app. They guide this batch only and aren't added to the library.</small>
-                  <label className="theme-pick">
-                    <input
-                      type="file"
-                      multiple
-                      accept=".svg,image/svg+xml"
-                      onChange={(e) => {
-                        addSvgs(e.target.files)
-                        e.target.value = ''
-                      }}
-                    />
-                    Choose SVGs…
-                  </label>
-                  {dropNote && <small className="error">{dropNote}</small>}
-                </div>
-                {about && (
-                  <p>
-                    <b>About this library:</b> {about}
-                  </p>
-                )}
-                {notes && (
-                  <p>
-                    <b>Style notes:</b> {notes}
-                  </p>
-                )}
-                {!about && !notes && <small>No notes for Claude yet. Add them in the Style panel.</small>}
-              </div>
-              <label className="gen-field">
-                <span>Notes for this batch (optional)</span>
-                <input value={note} placeholder="Rounded, mostly outlines, one filled accent" onChange={(e) => setNote(e.target.value)} />
-              </label>
-            </section>
-
-            <section className="gen-step">
-              <h3>
-                <span className="gen-num">3</span> Options
-              </h3>
-              <div className="gen-row">
-                <label className="gen-field">
-                  <span>Draw at</span>
-                  <select value={size} onChange={(e) => setSize(Number(e.target.value))}>
-                    {sizes.map((s) => (
-                      <option key={s} value={s}>
-                        {s} px, stroke {styleStroke(ed.library.style, s)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="gen-field">
-                  <span>Tag them (optional)</span>
-                  <input value={tag} placeholder="weather" onChange={(e) => setTag(e.target.value)} />
-                </label>
-              </div>
-              <label className="gen-check">
-                <input type="checkbox" checked={check} onChange={(e) => setCheck(e.target.checked)} />
-                <span>Check each against the library's style and draw it again if it's off</span>
-              </label>
-              {others.length > 0 && (
-                <label className="gen-check">
-                  <input type="checkbox" checked={everySize} onChange={(e) => setEverySize(e.target.checked)} />
-                  <span>Also draw it at {others.map((s) => `${s}`).join(', ')} px, instead of scaling</span>
-                </label>
+                      )
+                    })}
+                  </ul>
+                </>
               )}
-            </section>
+              {!refs.length && <small>No reference icons yet. Mark two or three you like with Use as reference in Style check, or drop a few SVGs below, so new ones match them.</small>}
+              <div
+                className={`gen-drop${dragging ? ' over' : ''}${dropped.length ? ' has' : ''}`}
+                onDragOver={(e) => {
+                  e.preventDefault()
+                  setDragging(true)
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  setDragging(false)
+                  addSvgs(e.dataTransfer.files)
+                }}
+              >
+                {dropped.length > 0 ? (
+                  <ul className="gen-refs" aria-label="Dropped icons">
+                    {dropped.map((d) => (
+                      <li key={d.name}>
+                        <Thumb shapes={svgToShapes(d.text, size)} size={size} strokeWidth={strokeWidth} px={32} label={d.name} />
+                        <small>
+                          {d.name}
+                          <button className="link" aria-label={`Remove ${d.name}`} onClick={() => setDropped(dropped.filter((x) => x !== d))}>
+                            ×
+                          </button>
+                        </small>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <b>Drop SVG icons to match</b>
+                )}
+                <small>From another set you like, or your app. They guide this batch only and aren't added.</small>
+                <label className="theme-pick">
+                  <input
+                    type="file"
+                    multiple
+                    accept=".svg,image/svg+xml"
+                    onChange={(e) => {
+                      addSvgs(e.target.files)
+                      e.target.value = ''
+                    }}
+                  />
+                  Choose SVGs…
+                </label>
+                {dropNote && <small className="error">{dropNote}</small>}
+              </div>
+              {about && (
+                <p>
+                  <b>About this library:</b> {about}
+                </p>
+              )}
+              {notes && (
+                <p>
+                  <b>Style notes:</b> {notes}
+                </p>
+              )}
+              {!about && !notes && <small>No notes for Claude yet. Add them in the Style panel.</small>}
+            </div>
+            <label className="gen-field">
+              <span>Notes for this batch (optional)</span>
+              <input value={note} placeholder="Rounded, mostly outlines, one filled accent" onChange={(e) => setNote(e.target.value)} />
+            </label>
+            <div className="gen-row">
+              <label className="gen-field">
+                <span>Draw at</span>
+                <select value={size} onChange={(e) => setSize(Number(e.target.value))}>
+                  {sizes.map((s) => (
+                    <option key={s} value={s}>
+                      {s} px, stroke {styleStroke(ed.library.style, s)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="gen-field">
+                <span>Tag them (optional)</span>
+                <input value={tag} placeholder="weather" onChange={(e) => setTag(e.target.value)} />
+              </label>
+            </div>
+            <label className="gen-check">
+              <input type="checkbox" checked={check} onChange={(e) => setCheck(e.target.checked)} />
+              <span>Check each against the library's style and draw it again if it's off</span>
+            </label>
+            {others.length > 0 && (
+              <label className="gen-check">
+                <input type="checkbox" checked={everySize} onChange={(e) => setEverySize(e.target.checked)} />
+                <span>Also draw it at {others.map((s) => `${s}`).join(', ')} px, instead of scaling</span>
+              </label>
+            )}
             <p className="status">
-              {names.length > SEEDS
-                ? `The first ${SEEDS} are drawn alone, from the icons above, so you can settle the look. The ones you keep then guide the other ${names.length - SEEDS}${names.length - SEEDS > BATCH ? `, ${BATCH} at a time` : ''}.`
-                : names.length
-                  ? 'Each one is drawn once. Keep the ones you like.'
-                  : 'Tick some names, or type your own.'}{' '}
-              {names.length > 0 && `Every icon is a separate ask, ${AT_ONCE} at a time${everySize ? ', plus one for each other size' : ''}${check ? ', plus one more for any that come out off style' : ''}.`}
+              Every icon is a separate ask, {AT_ONCE} at a time{everySize ? ', plus one for each other size' : ''}
+              {check ? ', plus one more for any that come out off style' : ''}.
             </p>
           </>
-        ) : (
-          <ul className="gen-tray">
-            {items.map((it, n) => (
-              <li key={it.name} className={`gen-item ${it.state}${it.keep ? ' keep' : ''}`}>
-                <label>
-                  <input type="checkbox" disabled={it.state !== 'ready'} checked={it.keep} onChange={() => patch(n, { keep: !it.keep })} aria-label={`Keep ${it.name}`} />
-                  <span className="gen-art">{it.draft ? <Thumb shapes={it.draft.shapes} size={size} strokeWidth={strokeWidth} px={48} label={it.name} /> : <span className="gen-wait">{it.state === 'drawing' ? '…' : ''}</span>}</span>
-                  <span className="gen-name" title={it.draft?.note || it.error}>
-                    {it.name}
-                    {it.state === 'failed' && <small>{it.error}</small>}
-                    {it.doing && <small>{it.doing}…</small>}
-                    {it.draft && broken(it.draft) && <small>has problems</small>}
-                    {it.state === 'ready' && it.redrawn && <small>drawn again to match</small>}
-                    {it.state === 'ready' && !!it.issues?.length && <small title={it.issues.map((x) => x.message).join('\n')}>still off: {it.issues.map((x) => x.kind).join(', ')}</small>}
-                  </span>
-                </label>
-                {it.more && Object.keys(it.more).length > 0 && (
-                  <span className="gen-more">
-                    {Object.entries(it.more).map(([s, sh]) => (
-                      <Thumb key={s} shapes={sh} size={Number(s)} strokeWidth={styleStroke(ed.library.style, Number(s))} px={24} label={`${it.name} at ${s} px`} />
-                    ))}
-                  </span>
-                )}
-                {(it.state === 'ready' || it.state === 'failed') && !busy && (
-                  <button className="gen-retry" onClick={() => retry(n)} title="Draw this one again">
-                    Again
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
         )}
+
+        {step === 'seeds' && <ul className="gen-tray">{seeds.map((it, n) => tile(it, n))}</ul>}
+
+        {step === 'rest' && (
+          <>
+            {keptSeeds.length > 0 && (
+              <div className="gen-matching">
+                <small>Matching</small>
+                {keptSeeds.map((it) => (
+                  <Thumb key={it.name} shapes={it.draft!.shapes} size={size} strokeWidth={strokeWidth} px={28} label={it.name} />
+                ))}
+              </div>
+            )}
+            <ul className="gen-tray">{later.map((it, n) => tile(it, n + SEEDS))}</ul>
+          </>
+        )}
+
         {error && <p className="ex-note error">{error}</p>}
         <footer className="ex-foot">
           {started && <small className="gen-usage">{usageText(usage)}</small>}
           <span className="ex-gap" />
           {busy && <button onClick={() => stop.current?.abort()}>Stop</button>}
-          <button onClick={() => dialog.current?.close()}>{started ? 'Close' : 'Cancel'}</button>
-          {!started && (
-            <button className="primary" disabled={!names.length} onClick={start}>
-              {names.length > SEEDS ? `Draw the first ${SEEDS}` : `Draw ${names.length || ''}`.trim()}
-            </button>
+          {step === 'names' && (
+            <>
+              <button onClick={() => dialog.current?.close()}>Cancel</button>
+              <button className="primary" disabled={!names.length} onClick={() => setStep('look')}>
+                {names.length ? `Next: the look` : 'Pick some names'}
+              </button>
+            </>
           )}
-          {started && !busy && waiting > 0 && (
-            <button className={kept.length ? 'primary' : ''} onClick={rest} title={kept.length ? 'The ones you kept guide these' : 'Keep a few first so the rest match them'}>
-              {waiting > BATCH ? `Draw the next ${BATCH} of ${waiting}` : `Draw the other ${waiting}`}
-            </button>
+          {step === 'look' && (
+            <>
+              <button onClick={() => setStep('names')}>Back</button>
+              <button className="primary" disabled={!names.length} onClick={start}>
+                {names.length > SEEDS ? `Draw the first ${SEEDS}` : `Draw ${names.length}`}
+              </button>
+            </>
           )}
-          {started && !busy && (waiting === 0 || kept.length > 0) && (
-            <button className={waiting === 0 ? 'primary' : ''} disabled={!kept.length} onClick={add}>
-              Add {kept.length} to the library
-            </button>
+          {step === 'seeds' && !busy && (
+            <>
+              {seeds.some((x) => !(x.keep && x.state === 'ready')) && <button onClick={redrawSeeds}>Redraw the others</button>}
+              {later.length > 0 ? (
+                <button className="primary" disabled={!keptSeeds.length} title={keptSeeds.length ? 'The ones you kept guide these' : 'Keep at least one first, so the rest match it'} onClick={rest}>
+                  {keptSeeds.length ? `Next: draw the rest (${later.length})` : 'Keep one to go on'}
+                </button>
+              ) : (
+                <button className="primary" disabled={!kept.length} onClick={add}>
+                  Add {kept.length} to the library
+                </button>
+              )}
+            </>
+          )}
+          {step === 'rest' && !busy && (
+            <>
+              {waiting > 0 && (
+                <button onClick={rest}>{waiting > BATCH ? `Draw the next ${BATCH} of ${waiting}` : `Draw the last ${waiting}`}</button>
+              )}
+              <button className="primary" disabled={!kept.length} onClick={add}>
+                Add {kept.length} to the library
+              </button>
+            </>
           )}
         </footer>
       </div>
     </dialog>
   )
+}
+
+/** A warning when a new drawing looks almost the same as one the library has. */
+function LooksLike({ shapes, size, strokeWidth, lib }: { shapes: Shape[]; size: number; strokeWidth: number; lib: Library }) {
+  const twin = useMemo(() => lookAlike(shapes, size, strokeWidth, lib), [shapes, size, strokeWidth, lib])
+  return twin ? <small className="gen-twin">{twin.why}</small> : null
 }

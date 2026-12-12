@@ -17,6 +17,8 @@ You have the Icon Legend MCP server connected. Every icon you draw should look l
 
 - Pick one idea. Use the picture most people already know for it: a house for home, a magnifier for search, a gear for settings, a bell for alerts, a trash can for delete, a lock for privacy, an arrow into a tray for download. Don't combine two ideas into one icon unless the name asks for both.
 - If two names in the set would get the same picture, tell the user and suggest a way to tell them apart.
+- No repeats. Run `check_names` on the batch first and skip any the library already has (the same or a near name, like trash and delete). `create_icon` refuses a repeat, by name or by a drawing that looks almost the same. Use `make_anyway` only when the user wants a second one.
+- A variation on purpose (Bell off, Bell filled) goes in with `variant_of` set to the original. It's grouped under it and not checked against it.
 - Decide the main shape first (a circle, a square, a tall or wide box) so it sits on the library's keylines.
 
 ## 3. Draw

@@ -11,18 +11,37 @@ import type { Editor } from './store'
 import { Thumb } from './Thumb'
 
 type Mode = 'refine' | 'new' | 'fit'
-type Options = { mode: Mode; versions: Draft[]; failed: number; usage: Usage }
+/** One option tile. Kept ones stay when you ask again; the rest are drawn again in place. */
+export type Slot = { draft: Draft | null; kept: boolean; state: 'ready' | 'drawing' | 'failed' }
+type Options = { mode: Mode; slots: Slot[]; usage: Usage }
+
+/** Asking again: kept options stay where they are, the rest become placeholders to redraw. */
+export function planRedraw(before: Slot[], count = COUNT): { slots: Slot[]; redo: number[] } {
+  const slots: Slot[] = Array.from({ length: count }, (_, n) => (before[n]?.kept && before[n].draft ? before[n] : { draft: null, kept: false, state: 'drawing' }))
+  return { slots, redo: slots.map((x, n) => (x.state === 'drawing' ? n : -1)).filter((n) => n >= 0) }
+}
+
+/** Put what came back into the placeholders, in order; any left over didn't come back. */
+export function fillSlots(slots: Slot[], redo: number[], versions: Draft[]): Slot[] {
+  return slots.map((x, n) => {
+    const at = redo.indexOf(n)
+    if (at < 0) return x
+    const v = versions[at]
+    return v ? { draft: v, kept: false, state: 'ready' } : { draft: null, kept: false, state: 'failed' }
+  })
+}
 
 const COUNT = 3
 const NO_USAGE: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
 const addUsage = (a: Usage, b: Usage): Usage => ({ input: a.input + b.input, output: a.output + b.output, cacheRead: a.cacheRead + b.cacheRead, cacheWrite: a.cacheWrite + b.cacheWrite })
-const WORKING: Record<Mode, string> = { refine: 'Refining it three ways…', new: 'Drawing three new versions…', fit: 'Redrawing it three ways to fit…' }
+const WORKING: Record<Mode, string> = { refine: 'Refining…', new: 'Drawing new versions…', fit: 'Redrawing to fit…' }
 
 /**
  * Claude on one icon: Refine what's drawn (or the selected shapes), Generate new versions from
  * the name, or Style tips on how it fits the library. Every ask comes back as three options
- * to tab through beside the current drawing. Nothing changes, and nothing is saved anywhere,
- * until you pick one and press Use this or Keep as new icon (one undo step).
+ * to tab through beside the current drawing, which always stays as the first tile. Keep the
+ * options you like and ask again: only the others are redrawn, in place. Nothing changes, and
+ * nothing is saved anywhere, until you pick one and press Use this or Keep as new icon.
  */
 export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection; setSel: (s: Selection) => void; say: (m: string) => void }) {
   const [direction, setDirection] = useState('')
@@ -61,53 +80,64 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
 
   const run = async (mode: Mode, hint = '') => {
     if (busy) return
+    // Asking again keeps the options you kept, where they are, and redraws the rest.
+    const { slots, redo } = planRedraw(options?.slots ?? [])
+    if (!redo.length) return say('All three are kept. Unkeep one to draw it again.')
+    const was = pick !== null && !redo.includes(pick) ? pick : null
     setBusy(mode)
     setError('')
-    setOptions(null)
     setOffer(false)
+    setOptions({ mode, slots, usage: options?.usage ?? NO_USAGE })
+    setPick(was)
     base.current = { shapes, iconId: icon.id, size }
     abort.current = new AbortController()
     const signal = abort.current.signal
     const said = [hint, direction.trim()].filter(Boolean).join(' ')
+    const count = redo.length
     try {
       let versions: Draft[] = []
-      let failed = 0
       let usage = NO_USAGE
       if (mode === 'refine' && selected) {
-        // A change to the selected shapes: three separate tries at the same ask.
+        // A change to the selected shapes: separate tries at the same ask.
         const notes = notesHint(ed.library.style)
         const prompt = `${said || 'Refine the selected shapes: cleaner geometry, reads better at real size, same idea.'}${notes ? `\n\n(${notes})` : ''}`
-        const tries = await Promise.allSettled(Array.from({ length: COUNT }, () => askEdit({ shapes, size, strokeWidth: variant.strokeWidth, selection: sel.shapes, prompt }, signal)))
+        const tries = await Promise.allSettled(Array.from({ length: count }, () => askEdit({ shapes, size, strokeWidth: variant.strokeWidth, selection: sel.shapes, prompt }, signal)))
         for (const t of tries) {
           if (t.status === 'fulfilled') {
             versions.push(t.value)
             usage = addUsage(usage, t.value.usage)
-          } else failed++
+          }
         }
         if (!versions.length) throw tries.find((t) => t.status === 'rejected')!.reason
       } else {
         const siblings = pickSiblings(ed.library, size, icon.id, icon.tags)
         const ask = [said, lookHint(ed.library.style, size)].filter(Boolean).join(' ')
         const m = await askMake(
-          { name: icon.name || 'Untitled', size, strokeWidth: variant.strokeWidth, ask: ask || undefined, current: shapes.length ? shapes : undefined, siblings, sketch: mode !== 'new', count: COUNT },
+          { name: icon.name || 'Untitled', size, strokeWidth: variant.strokeWidth, ask: ask || undefined, current: shapes.length ? shapes : undefined, siblings, sketch: mode !== 'new', count },
           signal,
         )
         versions = m.versions
-        failed = m.failed.length
         usage = m.usage
       }
-      setOptions({ mode, versions, failed, usage })
-      setPick(versions.length ? 0 : null)
+      const next = fillSlots(slots, redo, versions)
+      setOptions({ mode, slots: next, usage: addUsage(options?.usage ?? NO_USAGE, usage) })
+      const first = redo.find((n) => next[n].draft) ?? null
+      const to = was ?? first
+      setPick(to)
       setSetup(null)
       requestAnimationFrame(() => strip.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus())
     } catch (e) {
       if ((e as Error).name !== 'AbortError') setError(e instanceof AgentError ? e.message : 'Something went wrong talking to the helper.')
+      // Nothing came back: the kept ones stay, the rest go.
+      const left = slots.map((x): Slot => (x.state === 'drawing' ? { draft: null, kept: false, state: 'failed' } : x))
+      setOptions(left.some((x) => x.draft) ? { mode, slots: left, usage: options?.usage ?? NO_USAGE } : null)
     } finally {
       setBusy(null)
     }
   }
 
-  const chosen = pick === null ? undefined : options?.versions[pick]
+  const slots = options?.slots ?? []
+  const chosen = pick === null ? undefined : (slots[pick]?.draft ?? undefined)
   const stale = () => !base.current || base.current.iconId !== icon.id || base.current.size !== size || base.current.shapes !== shapes
 
   const useIt = () => {
@@ -122,20 +152,24 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
   }
   const keepNew = () => {
     if (!chosen) return
-    ed.addIconWith(`${icon.name || 'Untitled'} ${(pick ?? 0) + 1}`, size, chosen.shapes, icon.tags)
-    say('Kept as a new icon, opened here. The original is unchanged.')
+    // Another take on the same icon: kept as a variation, grouped under it.
+    ed.makeVariation(icon.id, `${icon.name || 'Untitled'} ${(pick ?? 0) + 1}`, { size, shapes: chosen.shapes })
+    say('Kept as a variation, grouped under this icon and opened here. The original is unchanged.')
     setOptions(null)
   }
+  const toggleKeep = (n: number) => options && setOptions({ ...options, slots: slots.map((x, i) => (i === n ? { ...x, kept: !x.kept } : x)) })
 
-  // Left and right arrows step through Current and the options, like tabs.
+  // Arrows, Home and End step through Current and the ready options, like tabs. Tab leaves.
+  const order: (number | null)[] = [null, ...slots.map((x, n) => (x.draft ? n : -1)).filter((n) => n >= 0)]
   const onStripKey = (e: KeyboardEvent) => {
-    if (!options || (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft')) return
+    if (!options) return
+    const at = Math.max(0, order.indexOf(pick))
+    const step: Record<string, number> = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: order.length - 1 }
+    if (!(e.key in step)) return
     e.preventDefault()
-    const order = [null, ...options.versions.map((_, n) => n)]
-    const at = order.indexOf(pick)
-    const next = order[(at + (e.key === 'ArrowRight' ? 1 : order.length - 1)) % order.length]
+    const next = order[(step[e.key] + order.length) % order.length]
     setPick(next)
-    strip.current?.querySelectorAll<HTMLButtonElement>('button')[order.indexOf(next)]?.focus()
+    strip.current?.querySelector<HTMLButtonElement>(`[data-slot="${next ?? 'current'}"]`)?.focus()
   }
 
   const previewShapes = chosen ? chosen.shapes : (base.current?.shapes ?? shapes)
@@ -196,34 +230,71 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
             <div className="ask-preview">
               <Thumb shapes={previewShapes} size={size} strokeWidth={variant.strokeWidth} px={112} label={chosen ? `Option ${(pick ?? 0) + 1}` : 'Current drawing'} />
             </div>
-            <div className="versions four" role="radiogroup" aria-label="Options" ref={strip} onKeyDown={onStripKey}>
-              <button role="radio" aria-checked={pick === null} tabIndex={pick === null ? 0 : -1} className={pick === null ? 'version on' : 'version'} onClick={() => setPick(null)} title="Leave the drawing as it is">
-                <Thumb shapes={base.current?.shapes ?? shapes} size={size} strokeWidth={variant.strokeWidth} px={40} label="Current drawing" />
-                <span>{shapes.length ? 'Current' : 'Empty'}</span>
+            <div className="ask-tabs" role="radiogroup" aria-label="Options" ref={strip} onKeyDown={onStripKey}>
+              <button role="radio" data-slot="current" aria-checked={pick === null} tabIndex={pick === null ? 0 : -1} className={pick === null ? 'ask-tab on' : 'ask-tab'} onClick={() => setPick(null)} title="Leave the drawing as it is">
+                <span className="ask-tab-art">
+                  <Thumb shapes={base.current?.shapes ?? shapes} size={size} strokeWidth={variant.strokeWidth} px={40} label="Current drawing" />
+                </span>
+                <span className="ask-tab-label">{(base.current?.shapes ?? shapes).length ? 'Current' : 'Empty'}</span>
               </button>
-              {options.versions.map((v, n) => {
-                const bad = v.errors.length + v.findings.filter((f) => f.level === 'error').length
+              {slots.map((x, n) => {
+                const v = x.draft
+                const bad = v ? v.errors.length + v.findings.filter((f) => f.level === 'error').length : 0
+                if (!v)
+                  return (
+                    <span key={n} className={`ask-tab ${x.state}`} aria-hidden="true">
+                      <span className="ask-tab-art" />
+                      <span className="ask-tab-label">{x.state === 'drawing' ? 'Drawing…' : 'No luck'}</span>
+                    </span>
+                  )
                 return (
-                  <button key={n} role="radio" aria-checked={pick === n} tabIndex={pick === n ? 0 : -1} className={pick === n ? 'version on' : 'version'} onClick={() => setPick(n)} title={v.note}>
-                    <Thumb shapes={v.shapes} size={size} strokeWidth={variant.strokeWidth} px={40} label={`Option ${n + 1}`} />
-                    <span>{bad ? `${n + 1} · check` : n + 1}</span>
+                  <button
+                    key={n}
+                    role="radio"
+                    data-slot={n}
+                    aria-checked={pick === n}
+                    tabIndex={pick === n ? 0 : -1}
+                    className={`ask-tab${pick === n ? ' on' : ''}${x.kept ? ' kept' : ''}`}
+                    onClick={() => setPick(n)}
+                    title={v.note}
+                  >
+                    <span className="ask-tab-art">
+                      <Thumb shapes={v.shapes} size={size} strokeWidth={variant.strokeWidth} px={40} label={`Option ${n + 1}${x.kept ? ', kept' : ''}`} />
+                    </span>
+                    <span className="ask-tab-label">
+                      {n + 1}
+                      {bad ? ' · check' : ''}
+                    </span>
                   </button>
                 )
               })}
             </div>
-            <p className="hint">← → to step through. Nothing changes until you press Use this.</p>
+            <div className="ask-keeps" role="group" aria-label="Keep when asking again">
+              <span className="ask-keep fixed" title="Your drawing always stays">
+                Stays
+              </span>
+              {slots.map((x, n) =>
+                x.draft ? (
+                  <button key={n} className={x.kept ? 'ask-keep on' : 'ask-keep'} aria-pressed={x.kept} disabled={!!busy} onClick={() => toggleKeep(n)} title={x.kept ? 'Kept. Asking again leaves it.' : 'Keep it when asking again'}>
+                    {x.kept ? '✓ Kept' : 'Keep'}
+                  </button>
+                ) : (
+                  <span key={n} className="ask-keep fixed" />
+                ),
+              )}
+            </div>
+            <p className="hint">← → to step through. Keep the ones you like, then Refine or Generate new redraws only the rest.</p>
             {chosen?.note && <p className="ask-note">{chosen.note}</p>}
             {problems.map((p) => (
               <p key={p} className="hint warn">{p}</p>
             ))}
-            {options.failed > 0 && <p className="hint">{options.failed} option{options.failed > 1 ? 's' : ''} didn’t come back.</p>}
             <div className="row end">
               <span className="hint ask-usage" title="Tokens used for this ask">{usageText(options.usage)}</span>
-              <button onClick={() => setOptions(null)}>Discard</button>
-              <button disabled={!chosen} onClick={keepNew} title="Add it as a separate icon and leave this one as it is">
+              <button disabled={!!busy} onClick={() => setOptions(null)}>Discard</button>
+              <button disabled={!chosen} onClick={keepNew} title="Add it as a variation of this icon and leave this one as it is">
                 Keep as new icon
               </button>
-              <button className="primary" disabled={!chosen} title={chosen ? `Replace the ${size} px drawing (⌘Z undoes it)` : 'Pick an option first'} onClick={useIt}>
+              <button className="primary" disabled={!chosen || !!busy} title={chosen ? `Replace the ${size} px drawing (⌘Z undoes it)` : 'Pick an option first'} onClick={useIt}>
                 Use this
               </button>
             </div>
