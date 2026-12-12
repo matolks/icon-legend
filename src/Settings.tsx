@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import SCHEMA from '../supabase/schema.sql?raw'
 import { addToAgent, agentsStatus, health, setBackend, type AgentsAnswer, type AgentStatus, type Health } from './agentClient'
 import { databaseProblem, databaseReady, databaseSource, listLibraries, loadLibrary, sqlEditorUrl, testConnection, type RemoteLibrary, type SetupReport } from './database'
@@ -412,6 +412,7 @@ export function agentLine(a: AgentStatus, drawsButtons = false, cli?: boolean): 
   return { on: false, pill: 'Not installed', note: 'Not found on this computer.' }
 }
 
+/** One more agent, under Other agents: its state, an Add button where the app can run it, and the by-hand setup. */
 function AgentRow({ a, setup, built, drawsButtons, cli, onCheck }: { a: AgentStatus; setup: ReturnType<typeof mcpSetup>; built: boolean; drawsButtons: boolean; cli?: boolean; onCheck: () => void }) {
   const line = agentLine(a, drawsButtons, cli)
   const [open, setOpen] = useState(false)
@@ -421,7 +422,7 @@ function AgentRow({ a, setup, built, drawsButtons, cli, onCheck }: { a: AgentSta
     setAdding('busy')
     addToAgent(a.id as 'claude-code' | 'codex').then(
       (r) => {
-        setAdding({ ok: true, text: r.message })
+        setAdding({ ok: r.ok, text: r.message })
         onCheck()
       },
       (e: Error) => setAdding({ ok: false, text: e.message }),
@@ -433,18 +434,18 @@ function AgentRow({ a, setup, built, drawsButtons, cli, onCheck }: { a: AgentSta
         <b>{a.name}</b>
         <span className={`set-pill ${line.on ? 'on' : a.configured === null ? 'idle' : 'off'}`}>{line.pill}</span>
         {canAdd && (
-          <button className="primary set-add" disabled={adding === 'busy'} onClick={add}>
-            {adding === 'busy' ? 'Adding…' : `Add to ${a.name}`}
+          <button className="set-add" disabled={adding === 'busy'} onClick={add}>
+            {adding === 'busy' ? 'Adding…' : 'Add'}
           </button>
         )}
         {a.id !== 'other' && a.configured !== null && (
           <button className="pv-link" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open ? 'Hide' : canAdd ? 'Do it by hand' : 'Setup'}
+            {open ? 'Hide' : 'By hand'}
           </button>
         )}
       </div>
       <p className="hint">{line.note}</p>
-      {adding && adding !== 'busy' && <p className={adding.ok ? 'hint' : 'hint warn'} role="status">{adding.text}</p>}
+      {adding && adding !== 'busy' && <p className={adding.ok ? 'set-flash' : 'hint warn'} role="status">{adding.text}</p>}
       {open && (
         <div className="set-agent-setup">
           {!built && <Command label="First" text={MCP_LINES.build} />}
@@ -458,7 +459,7 @@ function AgentRow({ a, setup, built, drawsButtons, cli, onCheck }: { a: AgentSta
             </>
           )}
           {(a.id === 'cursor' || a.id === 'claude-desktop') && <Snippet label={`Add to ${a.where}`} text={setup.json} />}
-          <p className="hint">{canAdd ? `Add to ${a.name} runs this for you.` : `Add it, then restart ${a.name}.`}</p>
+          <p className="hint">Then restart {a.name}.</p>
         </div>
       )}
     </li>
@@ -471,112 +472,317 @@ const HELPERS: { id: 'api' | 'claude' | 'codex'; name: string; have: (h: AgentsA
   { id: 'codex', name: 'Codex', have: (h) => h.codex, yes: 'Installed', no: 'Not found' },
 ]
 
+/** One setup step: done steps show ticked, the first open one shows what to do. */
+export type PlanStep = { id: string; title: string; done: boolean }
+/** Where a setup card stands: its state, the pill, one plain line, and the steps. */
+export type Plan = { state: 'checking' | 'ready' | 'step' | 'off'; pill: string; line: string; steps: PlanStep[] }
+
+function plan(state: Plan['state'], line: string, steps: PlanStep[] = [], offPill = 'Off'): Plan {
+  const left = steps.filter((s) => !s.done).length
+  const pill = state === 'checking' ? 'Checking…' : state === 'ready' ? 'Ready' : state === 'off' ? offPill : left === 1 ? 'Needs one step' : `Needs ${left} steps`
+  return { state, pill, line, steps }
+}
+
+const INSTALL_CLAUDE = 'npm i -g @anthropic-ai/claude-code'
+const START = 'npm run agent'
+
+/** The App buttons card: is something drawing, and if not, the one thing to do next. */
+export function buttonsPlan(state: Health | string | null, info: AgentsAnswer | null): Plan {
+  if (state === null) return plan('checking', 'Checking the helper…')
+  if (typeof state === 'string') return plan('off', "The helper isn't running, so these buttons can't draw yet.", [{ id: 'start', title: 'Start the helper', done: false }])
+  if (state.ready) {
+    const who = state.backend ? BACKEND_NAMES[state.backend] : 'the helper'
+    return plan('ready', `Drawing with ${who}${state.model ? ` · ${state.model}` : ''}.`)
+  }
+  const running = { id: 'running', title: 'Helper running', done: true }
+  const why = state.why ?? 'Nothing can draw yet.'
+  if (state.fixed) return plan('step', why, [running, { id: 'env', title: 'Fix ICON_AGENT_BACKEND in server/.env, then restart', done: false }])
+  if (!info) return plan('step', why, [running, { id: 'recheck', title: 'Check again', done: false }])
+  if (info.helper.claude) return plan('step', why, [running, { id: 'use-claude', title: 'Draw with Claude Code', done: false }])
+  if (info.helper.codex) return plan('step', why, [running, { id: 'use-codex', title: 'Draw with Codex', done: false }])
+  if (info.helper.key) return plan('step', why, [running, { id: 'use-api', title: 'Draw with your API key', done: false }])
+  return plan('step', why, [running, { id: 'install-claude', title: 'Install Claude Code and sign in', done: false }])
+}
+
+/** Which coding agent to recommend: Claude Code, unless only Codex is on this computer. */
+export function mainAgent(info: AgentsAnswer): AgentStatus {
+  const claude = info.agents.find((a) => a.id === 'claude-code')
+  const codex = info.agents.find((a) => a.id === 'codex')
+  if (codex && (!claude || (claude.configured === null && !info.helper.claude && (codex.configured !== null || info.helper.codex)))) return codex
+  return claude ?? { id: 'claude-code', name: 'Claude Code', configured: null }
+}
+
+/** The Coding agents card, for the recommended agent. */
+export function agentsPlan(list: AgentsAnswer | string | null): Plan {
+  if (list === null) return plan('checking', 'Checking your agents…')
+  if (typeof list === 'string') return plan('off', 'Start the helper to see which agents have Icon Legend.', [{ id: 'start', title: 'Start the helper', done: false }], 'Not checked')
+  const a = mainAgent(list)
+  const cli = a.id === 'codex' ? list.helper.codex : list.helper.claude
+  if (a.seen) return plan('ready', `${a.name} is using your libraries. Last connected ${ago(a.seen)}.`)
+  if (a.configured) return plan('ready', `Added to ${a.name}. Open a new ${a.name} session to load it.`)
+  const add = { id: 'add', title: `Add Icon Legend to ${a.name}`, done: false }
+  const session = { id: 'session', title: `Open a new ${a.name} session`, done: false }
+  if (a.configured === false && cli !== false) return plan('step', `${a.name} can't see your libraries yet.`, [{ id: 'installed', title: `${a.name} installed`, done: true }, add, session])
+  return plan('step', `${a.name} can't see your libraries yet.`, [{ id: 'install', title: `Install ${a.name}`, done: false }, add, session])
+}
+
+/** The numbered steps. Only the first open step shows its action. */
+function Steps({ steps, body }: { steps: PlanStep[]; body: (id: string) => ReactNode }) {
+  const now = steps.find((s) => !s.done)?.id
+  return (
+    <ol className="set-plan">
+      {steps.map((s, i) => (
+        <li key={s.id} className={s.done ? 'done' : s.id === now ? 'now' : 'later'} aria-current={s.id === now ? 'step' : undefined}>
+          <span className="set-plan-n" aria-hidden="true">
+            {s.done ? '✓' : i + 1}
+          </span>
+          <div className="set-plan-body">
+            <b>{s.title}</b>
+            {s.id === now && body(s.id)}
+          </div>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/** Both setup cards share this frame: title, outcome, one state, steps, then Other options and How this works. */
+function SetupCard({ title, badge, outcome, p, onCheck, flash, steps, other, otherLabel, how }: { title: string; badge?: ReactNode; outcome: string; p: Plan; onCheck: () => void; flash: { ok: boolean; text: string } | null; steps: ReactNode; other?: ReactNode; otherLabel?: string; how: ReactNode }) {
+  return (
+    <div className={`set-card set-agent set-setup is-${p.state}`}>
+      <div className="set-agent-head">
+        <b>{title}</b>
+        {badge}
+        <span className={`set-pill ${p.state === 'ready' ? 'on' : p.state === 'checking' ? 'wait' : p.state === 'step' ? 'todo' : 'off'}`}>{p.pill}</span>
+        <button className="icon-btn" aria-label={`Check ${title} again`} title="Check again" onClick={onCheck}>
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5V5h-2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      </div>
+      <p className="set-outcome">{outcome}</p>
+      <p className={`set-state ${p.state}`} role="status">
+        {p.state === 'ready' && <span aria-hidden="true">✓ </span>}
+        {p.line}
+      </p>
+      {flash && <p className={flash.ok ? 'set-flash' : 'hint warn'}>{flash.text}</p>}
+      {steps}
+      {other && (
+        <details className="set-more">
+          <summary>{otherLabel ?? 'Other options'}</summary>
+          <div className="set-more-body">{other}</div>
+        </details>
+      )}
+      <details className="set-more">
+        <summary>How this works</summary>
+        <div className="set-more-body">{how}</div>
+      </details>
+    </div>
+  )
+}
+
 function AgentSection() {
   const [state, setState] = useState<Health | string | null>(null)
   const [list, setList] = useState<AgentsAnswer | string | null>(null)
-  const check = () => {
-    setState(null)
-    setList(null)
-    health().then(setState, (e: Error) => setState(e.message))
-    agentsStatus().then(setList, (e: Error) => setList(e.message))
+  const load = (quiet = false) => {
+    if (!quiet) {
+      setState(null)
+      setList(null)
+    }
+    return Promise.all([health().then(setState, (e: Error) => setState(e.message)), agentsStatus().then(setList, (e: Error) => setList(e.message))])
   }
+  const check = () => void load()
   useEffect(check, [])
-  const [picking, setPicking] = useState(false)
-  const [picked, setPicked] = useState<{ ok: boolean; text: string } | null>(null)
+
+  // While the helper is off, look again every few seconds, so starting it is all it takes.
+  const off = typeof state === 'string'
+  useEffect(() => {
+    if (!off) return
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') void load(true)
+    }, 4000)
+    return () => clearInterval(t)
+  }, [off])
+
+  const [busy, setBusy] = useState<'' | 'pick' | 'add'>('')
+  const [drawFlash, setDrawFlash] = useState<{ ok: boolean; text: string } | null>(null)
+  const [agentFlash, setAgentFlash] = useState<{ ok: boolean; text: string } | null>(null)
   const pick = (id: string) => {
-    setPicking(true)
-    setPicked(null)
+    setBusy('pick')
+    setDrawFlash(null)
     setBackend(id)
       .then(
-        (r) => setPicked({ ok: true, text: r.message }),
-        (e: Error) => setPicked({ ok: false, text: e.message }),
+        (r) => setDrawFlash({ ok: r.ok, text: r.message }),
+        (e: Error) => setDrawFlash({ ok: false, text: e.message }),
       )
       .finally(() => {
-        setPicking(false)
-        check()
+        setBusy('')
+        void load(true)
       })
   }
-  const ready = typeof state === 'object' && !!state?.ready
-  const pill = state === null ? 'Checking' : typeof state === 'string' ? 'Not running' : state.ready ? 'Running' : 'No model'
-  const how = typeof state === 'object' && state ? [state.backend ? BACKEND_NAMES[state.backend] : null, state.model].filter(Boolean).join(' · ') : ''
   const info = typeof list === 'object' ? list : null
   const setup = mcpSetup(info?.folder)
-  const connected = info?.agents.filter((a) => agentLine(a).on) ?? []
+  const h = typeof state === 'object' ? state : null
 
-  const refresh = (
-    <button className="icon-btn" aria-label="Check again" title="Check again" onClick={check}>
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-        <path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5V5h-2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    </button>
-  )
-
-  const buttonsCard = (
-    <div className="set-card set-agent">
-      <div className="set-agent-head">
-        <b>App buttons</b>
-        <span className={`set-pill ${ready ? 'on' : state === null ? 'wait' : 'off'}`}>{pill}</span>
-        {refresh}
+  // App buttons
+  const bp = buttonsPlan(state, info)
+  const recheck = () => (h && !h.ready ? pick(h.choice ?? 'auto') : check())
+  const buttonsBody = (id: string) => {
+    if (id === 'start')
+      return (
+        <>
+          <p className="hint">In the icon-legend folder, in a second terminal. This card notices on its own once it's up.</p>
+          <Command text={START} />
+        </>
+      )
+    if (id === 'use-claude' || id === 'use-codex' || id === 'use-api') {
+      const to = id === 'use-claude' ? 'claude' : id === 'use-codex' ? 'codex' : 'api'
+      return (
+        <div className="set-actions">
+          <button className="primary" disabled={busy === 'pick'} onClick={() => pick(to)}>
+            {busy === 'pick' ? 'Switching…' : id === 'use-claude' ? 'Use Claude Code' : id === 'use-codex' ? 'Use Codex' : 'Use API key'}
+          </button>
+        </div>
+      )
+    }
+    if (id === 'install-claude')
+      return (
+        <>
+          <p className="hint">Install it, run claude once to sign in, then check again. It uses your own plan and limits.</p>
+          <Command text={INSTALL_CLAUDE} />
+          <div className="set-actions">
+            <button className="primary" disabled={busy === 'pick'} onClick={() => pick('auto')}>
+              {busy === 'pick' ? 'Checking…' : 'Check again'}
+            </button>
+          </div>
+        </>
+      )
+    if (id === 'env') return <p className="hint">Set it to api, claude or codex, or take the line out to choose here.</p>
+    return (
+      <div className="set-actions">
+        <button className="primary" onClick={recheck}>
+          Check again
+        </button>
       </div>
-      <p className="set-sub">Who draws when you press Ask Claude or Add icons.{how && <span className="set-how"> Now: {how}</span>}</p>
-      {typeof state === 'object' && state && !state.ready && state.why && <p className="hint warn">{state.why}</p>}
-      {typeof state === 'object' && state && (
-        <div className="set-agent-list" role="radiogroup" aria-label="Draw with">
-          {(['auto', 'api', 'claude', 'codex'] as const).map((id) => {
-            const h = HELPERS.find((x) => x.id === id)
-            const have = !h || !info ? null : h.have(info.helper)
-            const using = id !== 'auto' && state.ready && state.backend === id
-            const codexAppOnly = id === 'codex' && info && !info.helper.codex && info.agents.some((a) => a.id === 'codex' && a.configured !== null)
-            return (
-              <label key={id} className="set-agent-row set-pick">
-                <div className="set-agent-head">
-                  <input type="radio" name="draw-with" checked={(state.choice ?? 'auto') === id} disabled={!!state.fixed || picking} onChange={() => pick(id)} />
-                  <b>{id === 'auto' ? 'Auto' : h!.name}</b>
-                  {id === 'auto' ? <span className="set-how">API key, then Claude Code, then Codex</span> : have !== null && <span className={`set-pill ${have ? 'on' : 'idle'}`}>{have ? h!.yes : h!.no}</span>}
-                  {using && <span className="set-badge ok">In use</span>}
-                </div>
-                {codexAppOnly && <p className="hint">Needs the codex command: npm i -g @openai/codex, then codex login.</p>}
-                {id === 'api' && have === false && <p className="hint">Add ANTHROPIC_API_KEY to server/.env, then restart.</p>}
-              </label>
-            )
-          })}
-        </div>
-      )}
-      {typeof state === 'object' && state?.fixed && <p className="hint">Set by ICON_AGENT_BACKEND in server/.env.</p>}
-      {picked && <p className={picked.ok ? 'hint' : 'hint warn'} role="status">{picked.text}</p>}
-      {!ready && <Command label="Start it" text="npm run agent" />}
-      {!ready && <p className="hint">npm run dev starts it with the app.</p>}
-      <p className="set-foot-note">Claude Code and Codex use your own sign-in and limits. A key stays in server/.env, never in the browser.</p>
-    </div>
+    )
+  }
+  const picker = h && (
+    <>
+      <div className="set-agent-list" role="radiogroup" aria-label="Draw with">
+        {(['claude', 'auto', 'api', 'codex'] as const).map((id) => {
+          const helper = HELPERS.find((x) => x.id === id)
+          const have = !helper || !info ? null : helper.have(info.helper)
+          const using = id !== 'auto' && h.ready && h.backend === id
+          const codexAppOnly = id === 'codex' && info && !info.helper.codex && info.agents.some((a) => a.id === 'codex' && a.configured !== null)
+          return (
+            <label key={id} className="set-agent-row set-pick">
+              <div className="set-agent-head">
+                <input type="radio" name="draw-with" checked={(h.choice ?? 'auto') === id} disabled={!!h.fixed || busy === 'pick'} onChange={() => pick(id)} />
+                <b>{id === 'auto' ? 'Auto' : helper!.name}</b>
+                {id === 'claude' && <span className="set-tag">Recommended</span>}
+                {id === 'auto' ? <span className="set-how">API key, then Claude Code, then Codex</span> : have !== null && <span className={`set-pill ${have ? 'on' : 'idle'}`}>{have ? helper!.yes : helper!.no}</span>}
+                {using && <span className="set-badge ok">In use</span>}
+              </div>
+              {codexAppOnly && <p className="hint">Needs the codex command: npm i -g @openai/codex, then codex login.</p>}
+              {id === 'api' && have === false && <p className="hint">Add ANTHROPIC_API_KEY to server/.env, then restart.</p>}
+            </label>
+          )
+        })}
+      </div>
+      {h.fixed && <p className="hint">Set by ICON_AGENT_BACKEND in server/.env.</p>}
+    </>
+  )
+  const buttonsCard = (
+    <SetupCard
+      title="App buttons"
+      outcome="Lets Ask Claude and Add icons draw icons for you."
+      p={bp}
+      onCheck={recheck}
+      flash={drawFlash}
+      steps={bp.steps.length > 0 && <Steps steps={bp.steps} body={buttonsBody} />}
+      other={picker || undefined}
+      otherLabel="Change who draws"
+      how={
+        <>
+          <p className="hint">The buttons talk to a small helper on your computer. npm run dev starts it with the app; {START} starts it alone.</p>
+          <p className="hint">The helper asks Claude Code, Codex or the Anthropic API to draw. Claude Code and Codex use your own sign-in and count toward your limits. An API key stays in server/.env, never in the browser.</p>
+        </>
+      }
+    />
   )
 
-  return (
-    <section className="set-agents" aria-labelledby="set-agents">
-      <h3 id="set-agents" className="set-title">Agents</h3>
-      {buttonsCard}
-
-      <div className="set-card set-agent">
-        <div className="set-agent-head">
-          <b>Coding agents</b>
-          <span className="set-badge ok">No key needed</span>
-          {refresh}
-        </div>
-        <p className="set-sub">
-          Use your libraries from Claude Code, Codex, Cursor or Claude Desktop.
-          {info && <span className="set-how">{connected.length ? ` Added to ${connected.map((a) => a.name).join(', ')}.` : ' Not added to any yet.'}</span>}
-        </p>
-        {list === null && <p className="hint">Checking…</p>}
-        {typeof list === 'string' && (
-          <>
-            <p className="hint">Start the helper (npm run dev) to see which have it. Or add it by hand:</p>
-            <Command label="Build" text={MCP_LINES.build} />
-            <Command label="Claude Code" text={MCP_LINES.claude} />
-            <Command label="Codex" text={MCP_LINES.codex} />
-          </>
-        )}
-        {info && (
-          <ul className="set-agent-list" aria-label="Coding agents">
-            {info.agents.map((a) => (
+  // Coding agents
+  const ap = agentsPlan(list)
+  const main = info ? mainAgent(info) : null
+  const add = () => {
+    if (!main) return
+    setBusy('add')
+    setAgentFlash(null)
+    addToAgent(main.id as 'claude-code' | 'codex')
+      .then(
+        (r) => setAgentFlash({ ok: r.ok, text: r.message }),
+        (e: Error) => setAgentFlash({ ok: false, text: e.message }),
+      )
+      .finally(() => {
+        setBusy('')
+        void load(true)
+      })
+  }
+  const agentsBody = (id: string) => {
+    if (id === 'start')
+      return (
+        <>
+          <p className="hint">In the icon-legend folder, in a second terminal. Or set it up by hand under How this works.</p>
+          <Command text={START} />
+        </>
+      )
+    if (id === 'install')
+      return main?.id === 'codex' ? (
+        <>
+          <p className="hint">Install the codex command, run codex login, then check again.</p>
+          <Command text="npm i -g @openai/codex" />
+          <div className="set-actions">
+            <button onClick={check}>Check again</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="hint">Install it, run claude once to sign in, then check again.</p>
+          <Command text={INSTALL_CLAUDE} />
+          <div className="set-actions">
+            <button onClick={check}>Check again</button>
+          </div>
+        </>
+      )
+    if (id === 'add')
+      return (
+        <>
+          <p className="hint">Runs {main?.id === 'codex' ? 'codex' : 'claude'} mcp add for you. No key needed: it uses {main?.name}'s own sign-in.</p>
+          <div className="set-actions">
+            <button className="primary" disabled={busy === 'add'} onClick={add}>
+              {busy === 'add' ? 'Adding…' : `Add to ${main?.name}`}
+            </button>
+          </div>
+        </>
+      )
+    return null
+  }
+  const others = info?.agents.filter((a) => a !== main) ?? []
+  const otherAdded = others.filter((a) => agentLine(a).on).map((a) => a.name)
+  const agentsCard = (
+    <SetupCard
+      title="Coding agents"
+      badge={<span className="set-badge ok">No key needed</span>}
+      outcome="Lets Claude Code or Codex use your icon libraries while you code."
+      p={ap}
+      onCheck={check}
+      flash={agentFlash}
+      steps={ap.steps.length > 0 && <Steps steps={ap.steps} body={agentsBody} />}
+      other={
+        info &&
+        others.length > 0 && (
+          <ul className="set-agent-list" aria-label="Other agents">
+            {others.map((a) => (
               <AgentRow
                 key={`${a.id}-${a.name}`}
                 a={a}
@@ -588,8 +794,26 @@ function AgentSection() {
               />
             ))}
           </ul>
-        )}
-      </div>
+        )
+      }
+      otherLabel={`Other agents${otherAdded.length ? ` · added to ${otherAdded.join(', ')}` : ''}`}
+      how={
+        <>
+          <p className="hint">Icon Legend runs as an MCP server. Your agent starts it when it needs icons and reads and saves my-icons.json in this folder. The app only changes an agent's setup when you press Add.</p>
+          <p className="hint">By hand, in the icon-legend folder:</p>
+          <Command label="Build" text={MCP_LINES.build} />
+          <Command label="Claude Code" text={setup.claude} />
+          <Command label="Codex" text={setup.codex} />
+        </>
+      }
+    />
+  )
+
+  return (
+    <section className="set-agents" aria-labelledby="set-agents">
+      <h3 id="set-agents" className="set-title">Agents</h3>
+      {buttonsCard}
+      {agentsCard}
     </section>
   )
 }

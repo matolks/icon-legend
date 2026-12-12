@@ -203,7 +203,7 @@ Some buttons ask Claude to help. **Ask Claude** on an icon has three: **Refine**
 | Claude Code | [Claude Code](https://claude.com/claude-code) installed and signed in | Your Claude plan |
 | Codex | Codex CLI installed and signed in | Your ChatGPT plan |
 
-For a key, copy `server/.env.example` to `server/.env` and fill in `ANTHROPIC_API_KEY`. To pick one yourself, use **Drawing for this app's buttons** in Settings → Agents (Auto, API key, Claude Code or Codex); the pick is saved in `.icon-legend/helper.json`. `ICON_AGENT_BACKEND=api`, `claude` or `codex` in `server/.env` still works and wins over the pick.
+For a key, copy `server/.env.example` to `server/.env` and fill in `ANTHROPIC_API_KEY`. To pick one yourself, open **Change who draws** on the **App buttons** card in Settings → Agents (Claude Code, Auto, API key or Codex); the pick is saved in `.icon-legend/helper.json`. `ICON_AGENT_BACKEND=api`, `claude` or `codex` in `server/.env` still works and wins over the pick.
 
 Codex here means the `codex` command, not the Codex app on its own. Install it with `npm i -g @openai/codex` and run `codex login`. The helper looks for `claude` and `codex` on your PATH and where their installers usually put them; set `ICON_AGENT_CLAUDE_BIN` or `ICON_AGENT_CODEX_BIN` in `server/.env` if yours is somewhere else.
 
@@ -230,7 +230,7 @@ codex mcp add icon-legend -- node "$PWD/server/dist/mcp.mjs" --library "$PWD/my-
 
 Run whichever line matches your agent, from the `icon-legend` folder. Then ask it things like "draw a calendar icon at 24 px and check it". Import `my-icons.json` on the Libraries screen to see the results in the app.
 
-**Settings → Agents** shows two separate connections. **Drawing for this app's buttons** is the app asking Claude Code, Codex or your key to draw. **Use Icon Legend from your coding agent** is the other way round: your agent calling Icon Legend's tools. Being signed in to Claude Code covers the first, not the second. The second card lists Claude Code, Codex, Cursor and Claude Desktop, and says which are added and when each last used Icon Legend's tools. **Add to Claude Code** (or Codex) runs that agent's own `mcp add` line for you; **Do it by hand** shows the exact line or config block for this folder, ready to copy. Codex's is the `~/.codex/config.toml` block, and **Check Codex** confirms it can see the tools once you've started a new session. Apart from the **Add to** button, which runs the agent's own command, the app only reads those config files.
+**Settings → Agents** has two cards, laid out the same way. Each says what it's for, shows one state (Ready, Needs a step, or Off), and lists only the steps left, with the next one as a button. **App buttons** is the app asking Claude Code, Codex or your key to draw; if the helper isn't running it says so and notices on its own once you start it. **Coding agents** is the other way round: your agent calling Icon Legend's tools. Being signed in to Claude Code covers the first, not the second. It recommends Claude Code (or Codex if that's all you have): **Add to Claude Code** runs that agent's own `mcp add` line for you, then it re-checks and tells you to open a new session. Codex, Cursor and Claude Desktop sit under **Other agents**, each with its exact line or config block for this folder, and **How this works** has the by-hand commands. Apart from the **Add** buttons, which run the agent's own command, the app only reads those config files.
 
 **Several libraries.** The file can hold more than one library: use **Export… → Library file** with several ticked, and point `--library` at it. Or use `--libraries /path/to/folder` for a folder with one library file each. The agent lists them with `list_libraries`, and every tool takes the library by id or name.
 
@@ -296,7 +296,7 @@ An older version had two files whose names differed only by capital letters, whi
 - API keys live only in `server/.env` on your computer and are never sent to the browser.
 - The Supabase key stored in the browser is the publishable one, made to be public.
 - Nothing is sent anywhere unless you press a Claude button, and then only to the option you set up.
-- Settings → Agents reads each coding agent's config file on your computer only to look for Icon Legend among its MCP servers, and changes one only when you press **Add to …**, through that agent's own `mcp add` command. Nothing from those files leaves your computer. Which agents connected is kept in `.icon-legend/` in this folder, which git ignores.
+- Settings → Agents reads each coding agent's config file on your computer only to look for Icon Legend among its MCP servers, and changes one only when you press **Add**, through that agent's own `mcp add` command. Nothing from those files leaves your computer. Which agents connected is kept in `.icon-legend/` in this folder, which git ignores.
 
 ## For developers
 
