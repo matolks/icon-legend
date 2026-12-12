@@ -91,6 +91,12 @@ describe('screens', () => {
     expect(off.steps.map((s) => [s.id, s.done])).toEqual([['running', true], ['use-claude', false]])
     expect(buttonsPlan({ ready: false, model: '' }, agents({ claude: false }, null)).steps[1].id).toBe('install-claude')
 
+    const { modelText } = await import('./Settings')
+    const models = { api: '', claude: '', codex: '' }
+    expect(buttonsPlan({ ready: true, model: 'Claude Code', backend: 'claude', models }, null).line).toBe('Drawing with Claude Code, with your sign-in · its default model.')
+    expect(modelText({ ready: true, model: 'claude-opus-5-5', backend: 'api', models })).toBe('Opus 5.5')
+    expect(modelText({ ready: true, model: 'sonnet', backend: 'claude', models: { ...models, claude: 'sonnet' } })).toBe('Sonnet')
+
     expect(agentsPlan('down')).toMatchObject({ state: 'off', pill: 'Not checked' })
     const add = agentsPlan(agents({}, false))
     expect(add).toMatchObject({ state: 'step', pill: 'Needs 2 steps' })

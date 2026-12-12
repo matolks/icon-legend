@@ -178,6 +178,15 @@ describe('claudeModel', () => {
     expect((sent[0].body.system as { cache_control?: unknown }[])[0].cache_control).toEqual({ type: 'ephemeral' })
   })
 
+  it('sends fallbacks only to models that take them', async () => {
+    const sent: Sent[] = []
+    const m = claudeModel({ apiKey: 'k', model: 'claude-haiku-5-5', fetch: fake(200, { content: [], stop_reason: 'end_turn' }, sent) })
+    await m.complete({ system: 'S', messages: [] })
+    expect(sent[0].body).toMatchObject({ model: 'claude-haiku-5-5' })
+    expect(sent[0].body.fallbacks).toBeUndefined()
+    expect(sent[0].headers['anthropic-beta']).toBeUndefined()
+  })
+
   it('can turn fallbacks off', async () => {
     const sent: Sent[] = []
     const m = claudeModel({ apiKey: 'k', fallbacks: false, fetch: fake(200, { content: [], stop_reason: 'end_turn' }, sent) })

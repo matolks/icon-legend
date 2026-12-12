@@ -182,6 +182,25 @@ describe('choosing the backend from the app', () => {
     expect((await route('POST', '/api/backend', { backend: 'codex' }, { model: null, deflate: (b) => b })).status).toBe(404)
   })
 
+  it('sets a model only through the helper', async () => {
+    const deps = { model: null, deflate: (b: Uint8Array) => b, setModel: async (b: unknown, m: unknown) => ({ ok: b === 'claude' && m === 'sonnet', message: 'x' }) }
+    expect((await route('POST', '/api/model', { backend: 'claude', model: 'sonnet' }, deps)).status).toBe(200)
+    expect((await route('POST', '/api/model', { backend: 'claude', model: '--bad' }, deps)).status).toBe(400)
+    expect((await route('POST', '/api/model', { backend: 'claude', model: 'sonnet' }, { model: null, deflate: (b) => b })).status).toBe(404)
+  })
+
+  it('passes the Claude Code model as --model', async () => {
+    const calls: string[][] = []
+    const run: Run = async (cmd, args) => {
+      calls.push([cmd, ...args])
+      return { code: 0, stdout: JSON.stringify({ result: 'ok' }), stderr: '' } as RunResult
+    }
+    const p = await pickModel({ ICON_AGENT_BACKEND: 'claude', ICON_AGENT_CLAUDE_MODEL: 'sonnet', ICON_AGENT_MODEL: 'claude-opus-5-5' }, run)
+    await p.model!.complete({ system: 'S', messages: [{ role: 'user', content: 'x' }] })
+    const ask = calls.find((c) => c.includes('-p'))!
+    expect(ask[ask.indexOf('--model') + 1]).toBe('sonnet')
+  })
+
   it('adds to an agent only through the helper', async () => {
     const deps = { model: null, deflate: (b: Uint8Array) => b, addAgent: async (a: unknown) => ({ ok: a === 'claude-code', message: a === 'claude-code' ? 'Added.' : 'No.' }) }
     expect((await route('POST', '/api/agents/add', { agent: 'claude-code' }, deps)).status).toBe(200)

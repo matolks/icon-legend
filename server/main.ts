@@ -8,6 +8,7 @@ import { PORTS } from '../ports'
 import { addAgent, collectAgents } from './agents'
 import { BACKENDS, cliEnv, findBin, pickModel, runCommand, type Backend, type Choice } from './cli'
 import { loadEnv } from './env'
+import { effectiveModels, modelLabel, MODEL_ENV, validModel, type ModelBackend, type ModelPicks } from './models'
 import { route, type Deps } from './routes'
 
 /**
@@ -23,14 +24,29 @@ const NAMES = { api: 'API key', claude: 'Claude Code', codex: 'Codex' }
 const home = homedir()
 const choiceFile = join(process.cwd(), '.icon-legend', 'helper.json')
 const fixed = env.ICON_AGENT_BACKEND ? (env.ICON_AGENT_BACKEND.toLowerCase() as Choice) : null
-const savedChoice = (): Choice => {
+type Saved = { backend?: string; models?: ModelPicks }
+const readSaved = (): Saved => {
   try {
-    const c = (JSON.parse(readFileSync(choiceFile, 'utf8')) as { backend?: string }).backend
-    return (BACKENDS as readonly string[]).includes(c ?? '') ? (c as Choice) : 'auto'
+    return JSON.parse(readFileSync(choiceFile, 'utf8')) as Saved
   } catch {
-    return 'auto'
+    return {}
   }
 }
+const writeSaved = (patch: Saved) => {
+  try {
+    mkdirSync(join(process.cwd(), '.icon-legend'), { recursive: true })
+    writeFileSync(choiceFile, JSON.stringify({ ...readSaved(), ...patch }))
+  } catch {
+    /* not remembered, but in use until the helper stops */
+  }
+}
+const savedChoice = (): Choice => {
+  const c = readSaved().backend
+  return (BACKENDS as readonly string[]).includes(c ?? '') ? (c as Choice) : 'auto'
+}
+// The model each way draws with: a line in server/.env wins, else the pick saved from Settings.
+let savedModels: ModelPicks = readSaved().models ?? {}
+const models = () => effectiveModels(env, savedModels)
 
 // The CLIs, looked for on the PATH and then in their usual install folders.
 const bins = { claude: null as string | null, codex: null as string | null }
@@ -47,7 +63,16 @@ let choice: Choice = fixed ?? savedChoice()
 
 async function tryPick(next: Choice) {
   await findBins()
-  return pickModel({ ...env, ICON_AGENT_BACKEND: next === 'auto' ? '' : next, ICON_AGENT_CLAUDE_BIN: bins.claude ?? 'claude', ICON_AGENT_CODEX_BIN: bins.codex ?? 'codex' })
+  const { models: m } = models()
+  return pickModel({
+    ...env,
+    ICON_AGENT_BACKEND: next === 'auto' ? '' : next,
+    ICON_AGENT_CLAUDE_BIN: bins.claude ?? 'claude',
+    ICON_AGENT_CODEX_BIN: bins.codex ?? 'codex',
+    ICON_AGENT_MODEL: m.api,
+    ICON_AGENT_CLAUDE_MODEL: m.claude,
+    ICON_AGENT_CODEX_MODEL: m.codex,
+  })
 }
 async function choose(next: Choice, picked?: Awaited<ReturnType<typeof pickModel>>) {
   picked ??= await tryPick(next)
@@ -99,16 +124,26 @@ async function setBackend(next: unknown) {
   const picked = await tryPick(next as Choice)
   if (!picked.model) return { ok: false, message: picked.why ?? 'Not ready.' }
   await choose(next as Choice, picked)
-  try {
-    mkdirSync(join(process.cwd(), '.icon-legend'), { recursive: true })
-    writeFileSync(choiceFile, JSON.stringify({ backend: next }))
-  } catch {
-    /* not remembered, but in use until the helper stops */
-  }
+  writeSaved({ backend: next as string })
   return { ok: true, message: `Drawing with ${NAMES[picked.backend as Backend]}.` }
 }
 
-Object.assign(deps, { agents, addAgent: add, setBackend, choice: () => ({ choice, fixed: !!fixed }) })
+// The model picker on the App buttons card: one model per way of drawing, remembered.
+async function setModel(b: unknown, model: unknown) {
+  if (b !== 'api' && b !== 'claude' && b !== 'codex') return { ok: false, message: 'Pick api, claude or codex.' }
+  const backend = b as ModelBackend
+  if (env[MODEL_ENV[backend]]) return { ok: false, message: `${MODEL_ENV[backend]}=${env[MODEL_ENV[backend]]} in server/.env decides this. Remove that line to choose here.` }
+  const name = typeof model === 'string' ? model.trim() : model
+  if (!validModel(name)) return { ok: false, message: 'That doesn\u2019t look like a model name. Use letters, numbers, dots and dashes, like claude-sonnet-5-5.' }
+  savedModels = { ...savedModels, [backend]: name }
+  writeSaved({ models: savedModels })
+  // In use now? Rebuild it so the next drawing uses the new model.
+  if (deps.backend === backend) await choose(choice)
+  const label = name ? modelLabel(backend, name) : backend === 'api' ? modelLabel('api', '') : 'its default model'
+  return { ok: true, message: `${NAMES[backend]} will draw with ${label}.` }
+}
+
+Object.assign(deps, { agents, addAgent: add, setBackend, setModel, choice: () => ({ choice, fixed: !!fixed, ...models() }) })
 const LIMIT = 4 * 1024 * 1024
 
 function readBody(req: IncomingMessage): Promise<string> {

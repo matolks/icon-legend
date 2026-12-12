@@ -1,3 +1,5 @@
+import { DEFAULT_API_MODEL } from './models'
+
 /**
  * The one place the server talks to Claude. Plain fetch against the Messages API, so the
  * repo needs no new package; swapping in @anthropic-ai/sdk later only touches this file.
@@ -57,7 +59,8 @@ export class ModelError extends Error {
   }
 }
 
-export const DEFAULT_MODEL = 'claude-opus-5-5'
+/** Models that take server-side fallbacks. Others get the request without them. */
+const FALLBACKS = new Set(['claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5'])
 const API_VERSION = '2026-10-21'
 
 type Config = {
@@ -79,7 +82,7 @@ type ApiResponse = {
 }
 
 export function claudeModel(cfg: Config): Model {
-  const name = cfg.model || DEFAULT_MODEL
+  const name = cfg.model || DEFAULT_API_MODEL
   const doFetch = cfg.fetch ?? fetch
   const url = `${(cfg.baseUrl || 'https://api.anthropic.com').replace(/\/$/, '')}/v1/messages`
   if (!cfg.apiKey && !cfg.authToken) throw new ModelError('No API key. Put ANTHROPIC_API_KEY in server/.env (see server/.env.example).')
@@ -99,7 +102,7 @@ export function claudeModel(cfg: Config): Model {
         system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
         messages,
       }
-      if (cfg.fallbacks !== false) {
+      if (cfg.fallbacks !== false && FALLBACKS.has(name)) {
         headers['anthropic-beta'] = 'server-side-fallback-2026-07-01'
         body.fallbacks = 'default'
       }

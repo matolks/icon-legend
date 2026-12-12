@@ -167,7 +167,7 @@ export async function pickModel(env: Record<string, string>, run: Run = runComma
   }
   const claudeBin = env.ICON_AGENT_CLAUDE_BIN || 'claude'
   const codexBin = env.ICON_AGENT_CODEX_BIN || 'codex'
-  const claude = (): Picked => ({ model: claudeCliModel({ run, bin: claudeBin, model: env.ICON_AGENT_MODEL }), backend: 'claude' })
+  const claude = (): Picked => ({ model: claudeCliModel({ run, bin: claudeBin, model: env.ICON_AGENT_CLAUDE_MODEL }), backend: 'claude' })
   const codex = (): Picked => ({ model: codexCliModel({ run, bin: codexBin, model: env.ICON_AGENT_CODEX_MODEL }), backend: 'codex' })
 
   if (want === 'api') return api()
