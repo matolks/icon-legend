@@ -3,7 +3,8 @@ import { isBlank } from './core/export'
 import { databaseProblem, databaseReady, listLibraries, loadLibrary, type RemoteLibrary } from './database'
 import { FirstRun } from './FirstRunCard'
 import { NewLibraryDialog } from './NewLibraryDialog'
-import { DEFAULT_ID, findClashes, importLibraries, readIndex, readLibrary, syncState } from './libraries'
+import { DEFAULT_ID, deleteLibrary, findClashes, importLibraries, readIndex, readLibrary, syncState } from './libraries'
+import { LibraryDelete, type DeleteWhere } from './LibraryDelete'
 import { parseLibrariesFile } from './core/libraryFile'
 import { ExportLibraries, ImportClash } from './LibraryTransfer'
 import type { Library } from './core/model'
@@ -43,6 +44,15 @@ export function Libraries({ onOpen, onSettings }: { onOpen: (id: string, pull?: 
     }
   }
   const [making, setMaking] = useState(false)
+  const [deleting, setDeleting] = useState<{ id: string; name: string; localCount: number | null } | null>(null)
+  const afterDelete = (id: string, where: DeleteWhere) => {
+    const name = deleting?.name ?? 'the library'
+    if (local.some((l) => l.entry.id === id)) deleteLibrary(localStorage, id)
+    if (where === 'everywhere') setRemote((r) => r?.filter((x) => x.id !== id) ?? r)
+    setDeleting(null)
+    setVersion((v) => v + 1)
+    setNote(where === 'everywhere' ? `Deleted “${name}” from this browser and the database.` : `Removed “${name}” from this browser. The database still has it.`)
+  }
 
   // Moving libraries: one file (or several) in, a file or SVGs out.
   const fileRef = useRef<HTMLInputElement>(null)
@@ -111,6 +121,7 @@ export function Libraries({ onOpen, onSettings }: { onOpen: (id: string, pull?: 
         <ImportClash names={pending.names} total={pending.libs.length} onPick={(how) => finishImport(pending.libs, how)} onClose={() => setPending(null)} />
       )}
       {making && <NewLibraryDialog defaultName={`Library ${local.length + 1}`} onOpen={(id) => onOpen(id)} onClose={() => setMaking(false)} />}
+      {deleting && <LibraryDelete {...deleting} onCancel={() => setDeleting(null)} onDeleted={(where) => afterDelete(deleting.id, where)} />}
       <FirstRun onSettings={onSettings} />
       {note && <p className="hint" role="status">{note}</p>}
 
@@ -144,6 +155,11 @@ export function Libraries({ onOpen, onSettings }: { onOpen: (id: string, pull?: 
                   {inDb && sync?.kind !== 'pull' && <span className="db-tag saved" title="This library is saved in the database too">● {inDb.count} in database</span>}
                 </span>
               </button>
+              {entry.id !== DEFAULT_ID && (
+                <button className="home-x" aria-label={`Delete ${entry.name}`} title="Delete library" onClick={() => setDeleting({ id: entry.id, name: entry.name, localCount: entry.count })}>
+                  ×
+                </button>
+              )}
               {inDb && sync?.kind === 'pull' && (
                 <button className="lib-pull" title={`This browser is missing ${sync.missing} of the database’s icons. They’re added; icons already here stay as they are.`} onClick={() => fetchLibrary(inDb)}>
                   Get {sync.missing} from database
@@ -154,6 +170,11 @@ export function Libraries({ onOpen, onSettings }: { onOpen: (id: string, pull?: 
         })}
         {onlyRemote.map((r) => (
           <li key={r.id}>
+            {r.id !== DEFAULT_ID && (
+              <button className="home-x" aria-label={`Delete ${r.name}`} title="Delete from the database" onClick={() => setDeleting({ id: r.id, name: r.name, localCount: null })}>
+                ×
+              </button>
+            )}
             <button className="home-card lib-remote" onClick={() => fetchLibrary(r)} title="Import a copy into this browser and open it">
               <span className="home-art lib-art">
                 <span className="home-blank">In the database</span>

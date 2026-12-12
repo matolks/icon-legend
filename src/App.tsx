@@ -88,8 +88,13 @@ export function App() {
   const doomed = useRef<string | null>(null)
   // Pulling into the open library waits the same way, or its editor's last save would undo it.
   const pulling = useRef<Library | null>(null)
+  // Bumped after that delete, so the Libraries screen reads the list again without it.
+  const [libsVersion, setLibsVersion] = useState(0)
   useEffect(() => {
-    if (doomed.current && !(screen.kind === 'library' && screen.id === doomed.current)) deleteLibrary(localStorage, doomed.current)
+    if (doomed.current && !(screen.kind === 'library' && screen.id === doomed.current)) {
+      deleteLibrary(localStorage, doomed.current)
+      setLibsVersion((v) => v + 1)
+    }
     doomed.current = null
     const pull = pulling.current
     if (pull && !(screen.kind === 'library' && screen.id === pull.id)) {
@@ -126,7 +131,7 @@ export function App() {
       ) : (
         <div className="app full">
           <TopBar onSettings={openSettings} />
-          <Libraries onOpen={openLibrary} onSettings={openSettings} />
+          <Libraries key={libsVersion} onOpen={openLibrary} onSettings={openSettings} />
         </div>
       )}
       {settings && <SettingsDialog onOpen={openLibrary} onClose={() => setSettings(false)} section={settings === true ? undefined : settings} />}

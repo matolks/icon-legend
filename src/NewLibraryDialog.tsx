@@ -1,6 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
-import { health } from './agentClient'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { askMake, health } from './agentClient'
+import { lookHint } from './core/look'
+import { withStyleSizes, type Icon } from './core/model'
 import { STARTER_KEY } from './core/starters'
+import { DEFAULT_LOOK, inLook, lookToStyle, SAMPLE_NAMES, sampleIcon, samplesIn, type Look } from './core/stylePresets'
+import { LookPicker, LookSamples } from './LookPicker'
 import { useStarterPick } from './StarterPicker'
 import { createLibrary, readLibrary, writeLibrary } from './libraries'
 
@@ -9,18 +13,38 @@ const NONE: string[] = []
 const EXAMPLES = ['A budgeting app', 'A podcast player', 'A team chat tool', 'An online shop', 'A fitness tracker']
 
 /**
- * Build a library in two steps: name it and say what it's for, then pick starting icons from
- * starter sets (or none). The names go to Add icons in the new library, which draws the first
- * few to settle the look, then the rest to match.
+ * Build a library in three steps: name it and say what it's for, pick a look (with sample icons
+ * drawn in it, by the app or by Claude), then pick starting icons from starter sets (or none).
+ * The names go to Add icons in the new library, which draws them to match.
  */
 export function NewLibraryDialog({ defaultName, onOpen, onClose }: { defaultName: string; onOpen: (id: string) => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [step, setStep] = useState<1 | 2>(1)
+  const [step, setStep] = useState<1 | 2 | 3>(1)
   const [name, setName] = useState(defaultName)
   const [about, setAbout] = useState('')
   const starters = useStarterPick(NONE, about)
   const names = starters.names
   const [helper, setHelper] = useState<boolean | null>(null)
+  const [look, setLook] = useState<Look>(DEFAULT_LOOK)
+  // Samples Claude drew, kept plain so a new look restyles them at once.
+  const [drawn, setDrawn] = useState<Icon[] | null>(null)
+  const [drawing, setDrawing] = useState(false)
+  const [drawNote, setDrawNote] = useState('')
+  const [keepDrawn, setKeepDrawn] = useState(true)
+  const samples = useMemo(() => (drawn ? drawn.map((i) => inLook(i, look)) : samplesIn(look)), [drawn, look])
+
+  const drawSamples = async () => {
+    setDrawing(true)
+    setDrawNote('')
+    const style = { ...lookToStyle(look, { sizes: [24] }), about: about.trim() || undefined }
+    const ask = lookHint(style, 24)
+    const results = await Promise.allSettled(SAMPLE_NAMES.map((n) => askMake({ name: n, size: 24, strokeWidth: look.stroke, ask, count: 1 })))
+    const made = results.flatMap((r, k) => (r.status === 'fulfilled' && r.value.versions[0] ? [sampleIcon(SAMPLE_NAMES[k], r.value.versions[0].shapes, look)] : []))
+    const failed = results.find((r) => r.status === 'rejected') as PromiseRejectedResult | undefined
+    if (made.length) setDrawn(made)
+    setDrawNote(made.length === SAMPLE_NAMES.length ? '' : failed ? `Claude couldn’t draw ${made.length ? 'all of them' : 'them'}: ${(failed.reason as Error).message}` : 'Claude drew fewer than asked.')
+    setDrawing(false)
+  }
 
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal()
@@ -32,19 +56,22 @@ export function NewLibraryDialog({ defaultName, onOpen, onClose }: { defaultName
 
   const create = (withNames: boolean) => {
     const id = createLibrary(localStorage, name.trim() || defaultName)
-    // What it's for goes to Claude with every drawing, as the library's notes.
-    if (about.trim()) {
-      const lib = readLibrary(localStorage, id)
-      writeLibrary(localStorage, { ...lib, style: { ...lib.style, about: about.trim() } })
-    }
-    if (withNames && names.length) sessionStorage.setItem(STARTER_KEY, JSON.stringify({ id, names }))
+    // The look, and what it's for (sent to Claude with every drawing), go in the library's style.
+    const lib = readLibrary(localStorage, id)
+    const style = { ...lib.style, ...lookToStyle(look, lib.style), about: about.trim() || undefined }
+    const kept = drawn && keepDrawn ? samples.map((i) => withStyleSizes(i, style)) : []
+    writeLibrary(localStorage, { ...lib, style, icons: [...kept, ...lib.icons] })
+    const have = new Set(kept.map((i) => i.name.toLowerCase()))
+    const rest = names.filter((n) => !have.has(n.toLowerCase()))
+    if (withNames && rest.length) sessionStorage.setItem(STARTER_KEY, JSON.stringify({ id, names: rest }))
     dialog.current?.close()
     onOpen(id)
   }
 
   const steps = [
     { n: 1 as const, label: 'Name it' },
-    { n: 2 as const, label: 'Starting icons' },
+    { n: 2 as const, label: 'Look' },
+    { n: 3 as const, label: 'Starting icons' },
   ]
 
   return (
@@ -72,7 +99,7 @@ export function NewLibraryDialog({ defaultName, onOpen, onClose }: { defaultName
                 <button className="gen-step-btn" disabled={state === 'now'} onClick={() => setStep(x.n)}>
                   <span className="gen-num">{state === 'done' ? '✓' : x.n}</span>
                   {x.label}
-                  {x.n === 2 && names.length > 0 && <small>{names.length}</small>}
+                  {x.n === 3 && names.length > 0 && <small>{names.length}</small>}
                 </button>
               </li>
             )
@@ -104,6 +131,29 @@ export function NewLibraryDialog({ defaultName, onOpen, onClose }: { defaultName
             </div>
             <p className="gen-lead">Claude reads this with every icon it draws here, and it picks which starter sets to suggest next.</p>
           </form>
+        ) : step === 2 ? (
+          <div className="newlib-look">
+            <LookPicker look={look} onChange={setLook} />
+            <div className="newlib-samples">
+              <LookSamples icons={samples} look={look} />
+              <div className="newlib-sample-actions">
+                <button disabled={drawing || helper === false} onClick={drawSamples} title={helper === false ? 'The Claude helper isn’t running. Set it up in Settings.' : 'Claude draws four samples in this look'}>
+                  {drawing ? 'Drawing…' : drawn ? 'Regenerate samples' : 'Draw samples with Claude'}
+                </button>
+                {drawn && <button onClick={() => setDrawn(null)}>Plain samples</button>}
+              </div>
+              {drawn && (
+                <label className="newlib-keep">
+                  <input type="checkbox" checked={keepDrawn} onChange={(e) => setKeepDrawn(e.target.checked)} />
+                  <span>Keep these {drawn.length} as the library’s first icons</span>
+                </label>
+              )}
+              <p className="status">
+                {drawNote || (drawn ? 'Claude’s samples, in this look. Change a setting and they follow.' : 'Plain samples in this look. Claude can draw its own to show the style better.')}
+                {helper === false && ' The Claude helper isn’t running, so only the plain samples show.'}
+              </p>
+            </div>
+          </div>
         ) : (
           <>
             <p className="gen-lead">Tick the icons to start with{about.trim() ? '. Sets that fit what it’s for come first' : ', or skip and add them later'}. Nothing is drawn until the library opens.</p>
@@ -118,15 +168,22 @@ export function NewLibraryDialog({ defaultName, onOpen, onClose }: { defaultName
         )}
 
         <footer className="ex-foot">
-          <button onClick={() => create(false)}>Create empty</button>
+          <button onClick={() => create(false)}>{step === 1 ? 'Create empty' : 'Create without starting icons'}</button>
           <span className="ex-gap" />
           {step === 1 ? (
             <button className="primary" onClick={() => setStep(2)}>
-              Next: starting icons
+              Next: look
             </button>
-          ) : (
+          ) : step === 2 ? (
             <>
               <button onClick={() => setStep(1)}>Back</button>
+              <button className="primary" onClick={() => setStep(3)}>
+                Next: starting icons
+              </button>
+            </>
+          ) : (
+            <>
+              <button onClick={() => setStep(2)}>Back</button>
               <button className="primary" disabled={!names.length} onClick={() => create(true)}>
                 {names.length ? `Build with ${names.length} icons` : 'Pick some names'}
               </button>
