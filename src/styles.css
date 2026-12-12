@@ -1479,3 +1479,33 @@ button.ask-tab:hover:not(:disabled) { background: var(--sheet); border-color: va
 .set-model .hint { margin: 6px 0 0 54px; }
 .set-model-other { display: flex; gap: 8px; margin: 8px 0 0 54px; }
 .set-model-other input { flex: 0 1 220px; min-width: 0; padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--sheet); font: 400 12px/1.2 var(--data); }
+
+/* Deleting a library */
+.libs-grid .home-x { z-index: 1; }
+.libdel header h2 { margin: 0; font: 700 19px/1.1 var(--display); letter-spacing: -0.02em; font-variation-settings: 'wdth' 80; color: var(--ink); }
+.libdel header p { margin: 6px 0 0; color: var(--graphite); font-size: 13px; }
+.libdel-choices { display: grid; gap: 8px; margin-top: 14px; }
+.libdel-choices label { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: var(--r-sm); cursor: pointer; }
+.libdel-choices label.on { border-color: var(--ink); }
+.libdel-choices label.on.danger { border-color: var(--magenta); }
+.libdel-choices span { display: grid; gap: 3px; }
+.libdel-choices small { color: var(--graphite); font-size: 12px; }
+.libdel-type { display: grid; gap: 6px; margin-top: 14px; font-size: 13px; }
+.libdel-type input { padding: 7px 9px; border: 1px solid var(--hairline); border-radius: var(--r-sm); font: inherit; }
+
+/* Picking a look: presets, settings and samples */
+.look-picker { display: grid; gap: 10px; }
+.look-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.look-preset { display: grid; gap: 3px; text-align: left; padding: 8px 10px; border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--sheet); }
+.look-preset small { color: var(--graphite); font-size: 11px; line-height: 1.3; }
+.look-preset.on { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.look-segs { display: flex; flex-wrap: wrap; gap: 6px; }
+.look-samples { list-style: none; margin: 0; padding: 12px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; background: var(--vellum); border-radius: var(--r-sm); color: var(--ink); }
+.look-samples li { display: grid; justify-items: center; gap: 6px; }
+.look-samples small { color: var(--graphite); font-size: 11px; }
+.newlib-look { display: grid; gap: 14px; }
+.newlib-samples { display: grid; gap: 8px; }
+.newlib-sample-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.newlib-keep { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.style-look-presets { margin-bottom: 4px; }
+.style-samples-note { font-size: 12px; color: var(--graphite); }

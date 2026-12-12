@@ -58,7 +58,7 @@ Open **http://localhost:5391**. You'll land on the Libraries screen with a **Get
 
 ### Your first library in four steps
 
-1. **Build library.** Name it and say what it's for ("a budgeting app"). The starter sets that fit are marked Suggested.
+1. **Build library.** Name it and say what it's for ("a budgeting app"), then pick a look and see it on sample icons. The starter sets that fit are marked Suggested.
 2. **Pick starting icons.** Tick whole sets or single names, or add your own. Or start empty and draw.
 3. **Settle the look.** Claude draws the first 4. Keep the ones that look right and redraw the rest.
 4. **Export.** Download SVGs or PNGs, or a library file to load back later.
@@ -220,10 +220,12 @@ Prompts: `draw_icons` and `setup_theme`.
 
 A library is a set of icons that belong together, like everything for one app. "My icons" is always there and can't be deleted.
 
-- **Build library** takes two steps: name it and say what it's for, then pick starting icons from 19 starter sets (Essentials, Media, Files, Travel, Health, Status and more), or none. Every name has its own tick, **Show all names** opens every set, and you can add your own.
+- **Build library** takes three steps: name it and say what it's for, pick a look, then pick starting icons from 19 starter sets (Essentials, Media, Files, Travel, Health, Status and more), or none. Every name has its own tick, **Show all names** opens every set, and you can add your own.
 - **Import…** adds libraries from a file. If one is already here, you choose to keep both or replace it.
 - **Export…** downloads one, several or all libraries as a **library file** (to load back later or elsewhere), or as **SVGs** or **PNGs** in a ZIP, a folder per library.
+- **Look** starts from a preset (Clean outline, Soft and rounded, Bold filled, Sharp and thin), then stroke, corners, outline or filled, line ends and detail. Four sample icons show the look as you change it. **Draw samples with Claude** has Claude draw its own four in that look, **Regenerate samples** draws them again, and you can keep them as the library's first icons.
 - The menu next to a library's name renames, duplicates or deletes it, and sets the sizes new icons start with.
+- **Delete** is on each library card (the × on hover) and in that menu. A library only in this browser goes after one confirm. One in the database asks whether to **Remove from this browser only** (the database keeps it) or **Delete everywhere**, which needs the library's name typed. "My icons" can't be deleted.
 - **Load file…** inside a library brings icons in from a library file. You see what's in it and which are already here, and choose whether those get replaced.
 
 </details>
@@ -296,7 +298,7 @@ You always get three options to step through beside **Current**, your drawing, w
 
 <br>
 
-**Style…** in a library's menu sets its look: stroke at each size, corner radius, line ends and joins, outline or filled, clear space at the edge, and how much detail Claude draws. **Notes for Claude** holds what the library is for and your own words on the look ("friendly, no text inside icons"); Claude gets them with every drawing. A grid shows a dozen icons before and after. **Apply to library** brings every icon in line as one undo step; **New icons only** leaves them as they are. **Lock style** keeps the look fixed, and agents can't change it over MCP.
+**Style…** in a library's menu sets its look: stroke at each size, corner radius, line ends and joins, outline or filled, clear space at the edge, and how much detail Claude draws. **Notes for Claude** holds what the library is for and your own words on the look ("friendly, no text inside icons"); Claude gets them with every drawing. **Presets** set the main look in one click. A grid shows a dozen of the library's own icons before and after, and **Other samples** shows the next dozen. **Redraw 4 with Claude** has Claude redraw the first few in the new look; tick **Use Claude's redraws** to keep them when you apply. **Apply to library** brings every icon in line as one undo step; **New icons only** leaves them as they are. **Lock style** keeps the look fixed, and agents can't change it over MCP.
 
 **Reference icons.** Mark up to four icons that show the style best with **★ Reference**. Claude sees them with every new drawing, refine and redraw.
 

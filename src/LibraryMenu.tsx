@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { databaseReady, deleteRemoteLibrary, listLibraries, loadLibrary, type RemoteLibrary } from './database'
+import { databaseReady, listLibraries, loadLibrary, type RemoteLibrary } from './database'
+import { LibraryDelete } from './LibraryDelete'
 import { addLibrary, createLibrary, DEFAULT_ID, readIndex, type LibEntry } from './libraries'
 import type { Editor } from './store'
 import { StyleForm } from './StyleForm'
@@ -10,19 +11,17 @@ export type LibraryControls = { open: (id: string) => void; remove: (id: string)
 
 /**
  * The library's name at the top of Home, and its menu: switch to another library, start a
- * new one, rename, duplicate or delete this one. Delete asks first, and only touches the database
- * when that's the button pressed.
+ * new one, rename, duplicate or delete this one. Delete asks first, in its own dialog.
  */
 export function LibraryMenu({ ed, libraries }: { ed: Editor; libraries: LibraryControls }) {
   const [open, setOpen] = useState(false)
   const [list, setList] = useState<LibEntry[]>([])
   const [renaming, setRenaming] = useState(false)
   const [name, setName] = useState('')
-  const [confirm, setConfirm] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [styling, setStyling] = useState(false)
   const [looking, setLooking] = useState(false)
   const [remote, setRemote] = useState<RemoteLibrary[]>([])
-  const [stored, setStored] = useState<RemoteLibrary | null>(null)
   const [remoteNote, setRemoteNote] = useState('')
   const box = useRef<HTMLDivElement>(null)
   const here = ed.library.id!
@@ -35,10 +34,7 @@ export function LibraryMenu({ ed, libraries }: { ed: Editor; libraries: LibraryC
     setRemoteNote('')
     if (databaseReady)
       listLibraries().then(
-        (libs) => {
-          setRemote(libs.filter((r) => !local.some((l) => l.id === r.id)))
-          setStored(libs.find((r) => r.id === here) ?? null)
-        },
+        (libs) => setRemote(libs.filter((r) => !local.some((l) => l.id === r.id))),
         (e: Error) => setRemoteNote(`Couldn’t list the database’s libraries: ${e.message}`),
       )
     const onDown = (e: MouseEvent) => !box.current?.contains(e.target as Node) && close()
@@ -51,10 +47,7 @@ export function LibraryMenu({ ed, libraries }: { ed: Editor; libraries: LibraryC
     }
   }, [open])
 
-  const close = () => {
-    setOpen(false)
-    setConfirm(false)
-  }
+  const close = () => setOpen(false)
 
   const [making, setMaking] = useState(false)
   const startNew = () => {
@@ -69,16 +62,6 @@ export function LibraryMenu({ ed, libraries }: { ed: Editor; libraries: LibraryC
       setRemoteNote((e as Error).message)
     }
   }
-  const removeEverywhere = async () => {
-    setRemoteNote(`Deleting “${title}” from the database…`)
-    try {
-      await deleteRemoteLibrary(here)
-      libraries.remove(here)
-    } catch (e) {
-      setRemoteNote(`Couldn’t delete it from the database: ${(e as Error).message} Nothing was removed from this browser.`)
-    }
-  }
-  const dbDelete = stored && here !== DEFAULT_ID
   const duplicate = () => libraries.open(createLibrary(localStorage, `${title} copy`, ed.library))
 
   if (renaming) {
@@ -111,6 +94,9 @@ export function LibraryMenu({ ed, libraries }: { ed: Editor; libraries: LibraryC
         </svg>
       </button>
       {making && <NewLibraryDialog defaultName={`Library ${list.length + 1}`} onOpen={libraries.open} onClose={() => setMaking(false)} />}
+      {deleting && (
+        <LibraryDelete id={here} name={title} localCount={ed.library.icons.length} onCancel={() => setDeleting(false)} onDeleted={() => libraries.remove(here)} />
+      )}
       {looking && <StylePanel ed={ed} onClose={() => setLooking(false)} />}
       {styling && (
         <div className="lib-pop">
@@ -176,31 +162,19 @@ export function LibraryMenu({ ed, libraries }: { ed: Editor; libraries: LibraryC
             >
               Style…
             </button>
-            {here !== DEFAULT_ID &&
-              (confirm ? (
-                <>
-                  <button role="menuitem" className="quiet-danger" onClick={() => libraries.remove(here)}>
-                    Delete “{title}” from this browser
-                  </button>
-                  {dbDelete && (
-                    <button role="menuitem" className="quiet-danger" onClick={removeEverywhere}>
-                      Delete it from the database too, with its {stored.count} {stored.count === 1 ? 'icon' : 'icons'}
-                    </button>
-                  )}
-                </>
-              ) : (
-                <button role="menuitem" className="quiet-danger" onClick={() => setConfirm(true)}>
-                  Delete…
-                </button>
-              ))}
+            {here !== DEFAULT_ID && (
+              <button
+                role="menuitem"
+                className="quiet-danger"
+                onClick={() => {
+                  close()
+                  setDeleting(true)
+                }}
+              >
+                Delete…
+              </button>
+            )}
           </div>
-          {confirm && (
-            <p className="hint">
-              {dbDelete
-                ? 'The first button leaves the database alone. The second deletes the library and its saved icons for good. Save a library file first if you want a copy.'
-                : 'Its icons go from this browser. Anything saved in the database stays there. Save a library file first if you want a copy.'}
-            </p>
-          )}
         </div>
       )}
     </div>

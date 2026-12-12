@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { askMake } from './agentClient'
 import { isBlank } from './core/export'
-import { atSize, endsVars, lookOfLibrary, mergeLook, restyleLibrary, type LookField } from './core/look'
-import { shapesFor, styleSizes, styleStroke, type Icon, type LibraryStyle } from './core/model'
+import { atSize, endsVars, lookHint, lookOfLibrary, mergeLook, restyleIcon, restyleLibrary, type LookField } from './core/look'
+import { shapesFor, styleSizes, styleStroke, withShapes, type Icon, type LibraryStyle, type Shape } from './core/model'
+import { LOOK_SET, lookOf, lookToStyle, presetOf, STYLE_PRESETS } from './core/stylePresets'
 import type { Editor } from './store'
 import { Thumb } from './Thumb'
 import { UsageFields } from './UsageFields'
 
 const SAMPLE = 12
+/** How many of the shown icons Claude redraws in the new look. */
+const REDRAW = 4
 
 type Choice<T> = { value: T | undefined; label: string }
-function Seg<T extends string>({ label, value, choices, onPick }: { label: string; value: T | undefined; choices: Choice<T>[]; onPick: (v: T | undefined) => void }) {
+export function Seg<T extends string>({ label, value, choices, onPick }: { label: string; value: T | undefined; choices: Choice<T>[]; onPick: (v: T | undefined) => void }) {
   return (
     <div className="seg" role="group" aria-label={label}>
       {choices.map((c) => (
@@ -60,19 +64,69 @@ export function StylePanel({ ed, start, onClose }: { ed: Editor; start?: { style
     setTouched((t) => new Set(t).add('strokes'))
   }
 
+  const pickPreset = (look: (typeof STYLE_PRESETS)[number]['look']) => {
+    setDraft((d) => ({ ...d, ...lookToStyle(look, lib.style) }))
+    setTouched((t) => new Set([...t, ...LOOK_SET]))
+  }
+  const preset = presetOf({ ...lookOf(mergeLook(lib.style, draft, [...touched])) })
+
+  // Which icons show: Other samples steps through the library a page at a time.
+  const [page, setPage] = useState(0)
+  // Claude's redraws of the first few shown icons, in the new look, by icon id.
+  const [redraws, setRedraws] = useState<Map<string, Shape[]>>(new Map())
+  const [useRedraws, setUseRedraws] = useState(true)
+  const [redrawing, setRedrawing] = useState(false)
+  const [redrawNote, setRedrawNote] = useState('')
+
+  // A redraw shows one look; a new setting makes it stale.
+  useEffect(() => setRedraws((r) => (r.size ? new Map() : r)), [draft])
+
   const fields = [...touched]
   const merged = useMemo(() => mergeLook(lib.style, draft, fields), [lib.style, draft, touched])
   const whole = useMemo(() => restyleLibrary(lib, merged, fields), [lib, merged])
   const flagged = new Set(whole.check.map((c) => c.id))
   const notes = new Map(whole.check.map((c) => [c.id, c.notes]))
   const after = new Map(whole.icons.map((i) => [i.id, i]))
+  const drawnIcons = useMemo(() => lib.icons.filter((i) => !isBlank(i)), [lib.icons])
+  const pages = Math.max(1, Math.ceil(drawnIcons.length / SAMPLE))
   const sample = useMemo(() => {
-    const drawn = lib.icons.filter((i) => !isBlank(i))
-    return [...drawn.filter((i) => flagged.has(i.id)), ...drawn.filter((i) => !flagged.has(i.id))].slice(0, SAMPLE)
-  }, [lib.icons, whole])
+    const ordered = [...drawnIcons.filter((i) => flagged.has(i.id)), ...drawnIcons.filter((i) => !flagged.has(i.id))]
+    const at = (page % pages) * SAMPLE
+    return ordered.slice(at, at + SAMPLE)
+  }, [drawnIcons, whole, page])
+
+  const redrawSamples = async () => {
+    setRedrawing(true)
+    setRedrawNote('')
+    const pick = sample.slice(0, REDRAW)
+    const results = await Promise.allSettled(
+      pick.map((icon) => {
+        const s = icon.source
+        const ask = ['Redraw this icon in the library’s new look. Keep the same idea and layout.', lookHint(merged, s)].filter(Boolean).join(' ')
+        return askMake({ name: icon.name, size: s, strokeWidth: styleStroke(merged, s), ask, current: shapesFor(icon, s), count: 1 })
+      }),
+    )
+    const next = new Map<string, Shape[]>()
+    results.forEach((r, k) => r.status === 'fulfilled' && r.value.versions[0] && next.set(pick[k].id, r.value.versions[0].shapes))
+    const failed = results.find((r) => r.status === 'rejected') as PromiseRejectedResult | undefined
+    setRedraws(next)
+    setUseRedraws(true)
+    setRedrawNote(failed ? `Claude couldn’t redraw ${next.size ? 'all of them' : 'them'}: ${(failed.reason as Error).message}` : '')
+    setRedrawing(false)
+  }
   const iconsChange = fields.some((f) => f !== 'detail' && f !== 'ends' && f !== 'joins')
 
-  const apply = (icons: boolean) => setDone(ed.restyle(draft, fields, icons))
+  const apply = (icons: boolean) => {
+    const result = ed.restyle(draft, fields, icons)
+    // Claude's redraws replace those icons' main drawing, brought into the new look too.
+    if (icons && useRedraws && redraws.size) {
+      for (const icon of lib.icons) {
+        const shapes = redraws.get(icon.id)
+        if (shapes) ed.replaceIcon(restyleIcon(withShapes(icon, icon.source, shapes), merged, fields).icon)
+      }
+    }
+    setDone(result)
+  }
   const art = (icon: Icon) => {
     const s = icon.variants[size] ? size : icon.source
     return <Thumb shapes={shapesFor(icon, s)} size={s} strokeWidth={icon.variants[s].strokeWidth} px={40} label={icon.name} />
@@ -122,6 +176,17 @@ export function StylePanel({ ed, start, onClose }: { ed: Editor; start?: { style
                 <p className="style-note">Sent with every drawing, here and through the MCP. Saved when you click away.</p>
               </fieldset>
               <UsageFields ed={ed} />
+              <fieldset className="style-look-presets">
+                <legend>Presets</legend>
+                <div className="look-presets" role="group" aria-label="Style presets">
+                  {STYLE_PRESETS.map((p) => (
+                    <button key={p.id} className={preset?.id === p.id ? 'look-preset on' : 'look-preset'} aria-pressed={preset?.id === p.id} onClick={() => pickPreset(p.look)}>
+                      <b>{p.name}</b>
+                      <small>{p.blurb}</small>
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
               {start?.from && <p className="hint">These come from “{start.from}”. Change any of them, or close to keep the library as it is.</p>}
               <fieldset>
                 <legend>Stroke</legend>
@@ -177,7 +242,8 @@ export function StylePanel({ ed, start, onClose }: { ed: Editor; start?: { style
 
             <div className="style-preview">
               <div className="style-preview-head">
-                <span>Before and after</span>
+                <span>Before and after{redraws.size > 0 && useRedraws ? ', then Claude' : ''}</span>
+                {pages > 1 && <button onClick={() => setPage((p) => p + 1)}>Other samples</button>}
                 {sizes.length > 1 && (
                   <select value={size} aria-label="Preview size" onChange={(e) => setSize(Number(e.target.value))}>
                     {sizes.map((s) => (
@@ -196,6 +262,14 @@ export function StylePanel({ ed, start, onClose }: { ed: Editor; start?: { style
                         <span style={endsVars(lib.style) as CSSProperties}>{art(icon)}</span>
                         <span aria-hidden="true">→</span>
                         <span style={endsVars(merged) as CSSProperties}>{art(after.get(icon.id) ?? icon)}</span>
+                        {useRedraws && redraws.has(icon.id) && (
+                          <>
+                            <span aria-hidden="true">→</span>
+                            <span style={endsVars(merged) as CSSProperties} title="Claude’s redraw">
+                              <Thumb shapes={redraws.get(icon.id)!} size={icon.source} strokeWidth={styleStroke(merged, icon.source)} px={40} label={`${icon.name}, redrawn`} />
+                            </span>
+                          </>
+                        )}
                       </span>
                       <small>{icon.name}</small>
                     </li>
@@ -203,6 +277,20 @@ export function StylePanel({ ed, start, onClose }: { ed: Editor; start?: { style
                 </ul>
               ) : (
                 <p className="hint">No icons yet. The style still guides new ones.</p>
+              )}
+              {sample.length > 0 && (
+                <div className="style-redraw">
+                  <button disabled={redrawing || !fields.length} onClick={redrawSamples} title="Claude redraws the first few shown icons in the new look, so you can see it on real icons">
+                    {redrawing ? 'Redrawing…' : redraws.size ? 'Regenerate with Claude' : `Redraw ${Math.min(REDRAW, sample.length)} with Claude`}
+                  </button>
+                  {redraws.size > 0 && (
+                    <label className="newlib-keep">
+                      <input type="checkbox" checked={useRedraws} onChange={(e) => setUseRedraws(e.target.checked)} />
+                      <span>Use Claude’s {redraws.size} redraws when applying</span>
+                    </label>
+                  )}
+                  <p className="style-samples-note">{redrawNote || (fields.length ? 'Applying restyles every icon. Claude’s redraws, if you use them, replace just those icons.' : 'Pick a preset or move a setting first.')}</p>
+                </div>
               )}
             </div>
           </div>

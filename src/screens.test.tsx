@@ -25,7 +25,7 @@ describe('screens', () => {
     expect(html).toContain('claude mcp add --scope user icon-legend')
   })
 
-  it('builds a library in two steps', async () => {
+  it('builds a library in three steps', async () => {
     const { NewLibraryDialog } = await import('./NewLibraryDialog')
     const html = renderToStaticMarkup(<NewLibraryDialog defaultName="Library 2" onOpen={() => {}} onClose={() => {}} />)
     expect(html).toContain('Library 2')
@@ -33,8 +33,32 @@ describe('screens', () => {
     expect(html).toContain('Starting icons')
     expect(html).toContain('A budgeting app')
     expect(html).toContain('Create empty')
-    expect(html).toContain('Next: starting icons')
+    expect(html).toContain('Look')
+    expect(html).toContain('Next: look')
     expect(html).toContain('What&#x27;s it for?')
+  })
+
+  it('shows style presets with sample icons in the look', async () => {
+    const { LookPicker, LookSamples } = await import('./LookPicker')
+    const { DEFAULT_LOOK, samplesIn } = await import('./core/stylePresets')
+    const picker = renderToStaticMarkup(<LookPicker look={DEFAULT_LOOK} onChange={() => {}} />)
+    expect(picker).toContain('Clean outline')
+    expect(picker).toContain('Bold filled')
+    expect(picker).toContain('aria-pressed="true"')
+    expect(picker).toContain('Stroke')
+    expect(picker).toContain('Corners')
+    const samples = renderToStaticMarkup(<LookSamples icons={samplesIn(DEFAULT_LOOK)} look={DEFAULT_LOOK} />)
+    for (const n of ['Home', 'Search', 'Calendar', 'Chat']) expect(samples).toContain(n)
+  })
+
+  it('asks before deleting a library, and only offers what applies', async () => {
+    const { LibraryDelete } = await import('./LibraryDelete')
+    const html = renderToStaticMarkup(<LibraryDelete id="abc" name="Shop" localCount={12} onCancel={() => {}} onDeleted={() => {}} />)
+    expect(html).toContain('Delete “Shop”?')
+    expect(html).toContain('It has 12 icons.')
+    expect(html).toContain('Remove from browser')
+    expect(html).not.toContain('Type <b>Shop</b>')
+    expect(renderToStaticMarkup(<LibraryDelete id="default" name="My icons" localCount={3} onCancel={() => {}} onDeleted={() => {}} />)).toBe('')
   })
 
   it('adds icons to a library from starter sets, gaps first', async () => {
@@ -148,6 +172,9 @@ describe('screens', () => {
     expect(html).toContain('About this library')
     expect(html).toContain('Where icons go')
     expect(html).toContain('Medium · 20 px')
+    expect(html).toContain('Presets')
+    expect(html).toContain('Soft and rounded')
+    expect(html).toContain('Redraw 1 with Claude')
     const from = renderToStaticMarkup(<StylePanel ed={ed as never} start={{ style: { corner: 2 }, fields: ['corner'], from: 'Card' }} onClose={() => {}} />)
     expect(from).toContain('These come from “Card”')
     expect(from).toContain('Apply to library')
