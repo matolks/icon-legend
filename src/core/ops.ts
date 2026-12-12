@@ -1,7 +1,7 @@
-import { combine } from './boolean'
+import { combine, outlineStroke } from './boolean'
 import { alignShapes, boundsOf, flipShapes, gridShapes, makeEllipse, makeLine, makeRect, mapPoints, pivotFor, rotateShapes, scaleAbout, shapeD, snapShapes, type Align, type Box } from './geometry'
 import { uid, type Contour, type PathNode, type Shape } from './model'
-import { makeFigure, POSES, type Pose } from './figure'
+import { makeFigure, makeStick, POSES, type Pose } from './figure'
 import { makeShape, SPECS } from './shapes'
 
 /**
@@ -23,7 +23,7 @@ export type ShapeSpec = Paint & { id?: string } & (
     | { kind: 'line'; from: XY; to: XY }
     | { kind: 'path'; contours: { points: PointSpec[]; closed: boolean }[] }
     | { kind: 'recipe'; type: string; params?: Record<string, number>; x: number; y: number; w: number; h: number }
-    | { kind: 'figure'; pose: keyof typeof POSES | Partial<Pose>; x: number; y: number; w: number; h: number; thickness?: number; facing?: 'right' | 'left' }
+    | { kind: 'figure'; pose: keyof typeof POSES | Partial<Pose>; x: number; y: number; w: number; h: number; thickness?: number; facing?: 'right' | 'left'; style?: 'filled' | 'stick'; gap?: number }
   )
 
 export type Op =
@@ -42,8 +42,9 @@ export type Op =
   | { op: 'snap'; ids?: string[]; step: number }
   | { op: 'grid'; ids?: string[]; step?: number; stroke?: number }
   | { op: 'order'; ids: string[]; to: 'front' | 'back' }
+  | { op: 'separate'; ids: string[]; gap?: number; stroke?: number }
 
-export const OP_NAMES = ['add', 'delete', 'move', 'fit', 'scale', 'rotate', 'flip', 'paint', 'radius', 'combine', 'align', 'mirror', 'snap', 'grid', 'order'] as const
+export const OP_NAMES = ['add', 'delete', 'move', 'fit', 'scale', 'rotate', 'flip', 'paint', 'radius', 'combine', 'align', 'mirror', 'snap', 'grid', 'order', 'separate'] as const
 
 export type OpsResult = { shapes: Shape[]; added: string[]; errors: string[] }
 
@@ -90,7 +91,8 @@ export function buildFromSpec(spec: ShapeSpec): Shape {
       const named = typeof spec.pose === 'string' ? POSES[spec.pose] : undefined
       if (typeof spec.pose === 'string' && !named) throw new Error(`no pose called "${spec.pose}"; use ${Object.keys(POSES).join(', ')} or joint angles`)
       const pose: Pose = named ?? { ...POSES.stand, ...(spec.pose as Partial<Pose>) }
-      s = makeFigure(pose, { x: spec.x, y: spec.y, w: spec.w, h: spec.h }, spec.thickness)
+      const box = { x: spec.x, y: spec.y, w: spec.w, h: spec.h }
+      s = spec.style === 'stick' ? makeStick(pose, box) : makeFigure(pose, box, spec.thickness, spec.gap)
       if (spec.facing === 'left') {
         const mid = spec.x + spec.w / 2
         s = mapPoints(s, (p) => ({ x: r3(2 * mid - p.x), y: p.y }))
@@ -180,6 +182,21 @@ export function applyOps(start: Shape[], ops: Op[], size: number, only?: string[
           return swap(mine.map((s) => ({ ...s, fill: o.fill ?? s.fill, stroke: o.stroke ?? s.stroke })))
         case 'radius':
           return swap(mine.map((s) => ({ ...s, contours: s.contours.map((c) => ({ ...c, nodes: c.nodes.map((nd) => ({ ...nd, r: Math.max(0, o.r) })) })) })))
+        case 'separate': {
+          // ids: back first, then the parts in front of it. Each front part, grown by the gap,
+          // is cut out of the back one, so they stay apart where they touch. Both are kept.
+          if (mine.length < 2) return fail('separate needs the back shape and at least one in front')
+          const gap = o.gap ?? 1
+          if (!(gap > 0)) return fail('gap must be above 0')
+          const sw = o.stroke ?? 0
+          const [back, ...front] = mine
+          const ink = (x: Shape) => (x.stroke && sw > 0 ? outlineStroke(x, sw) : { ...x, fill: true, stroke: false })
+          const grown = front.map((f) => ink(f)).flatMap((f) => (f ? [outlineStroke({ ...f, fill: true, stroke: true }, gap * 2) ?? f] : []))
+          const base = ink(back)
+          const cut = base && grown.length ? combine([base, ...grown], 'subtract') : null
+          if (!cut) return fail('nothing was left of the back shape')
+          return swap([{ ...cut, id: back.id, fill: true, stroke: false }])
+        }
         case 'combine': {
           if (mine.length < 2) return fail('combine needs two or more shapes')
           // Listed order is bottom to top, as the editor draws them.

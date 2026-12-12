@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { DEFAULT_ID } from './libraries'
 import { databaseReady, listSaved, saveIcons, statusOf, type SavedIcon } from './database'
 import { TagHelp } from './TagHelp'
+import { RefineManyDialog } from './RefineManyDialog'
 import { GenerateDialog } from './GenerateDialog'
 import { StyleCheck } from './StyleFit'
 import { LoadDialog } from './LoadDialog'
@@ -87,6 +88,7 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion, iconMe
   const [reread, setReread] = useState(0)
   const [saving, setSaving] = useState(false)
   const [generating, setGenerating] = useState(false)
+  const [refining, setRefining] = useState(false)
   const [checking, setChecking] = useState(false)
   const [starter, setStarter] = useState<string[] | undefined>()
   // Names picked under "Build library" arrive here once the new library opens.
@@ -213,6 +215,7 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion, iconMe
     <main className={tagging ? 'home tagging' : 'home'}>
       {checking && <StyleCheck ed={ed} onOpen={onOpen} onClose={() => setChecking(false)} />}
       {loading && <LoadDialog ed={ed} onClose={() => setLoading(false)} onDone={setFileNote} />}
+      {refining && <RefineManyDialog ed={ed} onClose={() => setRefining(false)} />}
       {generating && (
         <GenerateDialog
           ed={ed}
@@ -277,6 +280,9 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion, iconMe
           </button>
           <button title="What doesn't match the library's style, and the icons Claude matches" onClick={() => setChecking(true)}>
             Style check{off > 0 && <span className="count-pill">{off}</span>}
+          </button>
+          <button title="Refine several icons together, so they come back matching each other" disabled={!all.length} onClick={() => setRefining(true)}>
+            Refine several…
           </button>
           <button className="primary" title="Pick names from starter sets or type your own. Claude draws them in this library's style." onClick={() => setGenerating(true)}>
             Add icons…

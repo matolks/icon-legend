@@ -55,6 +55,9 @@ export const addToAgent = (agent: 'claude-code' | 'codex', fix = false) => call<
 export type EditAsk = { shapes: Shape[]; size: number; strokeWidth: number; selection: string[]; prompt: string; paint?: IconPaint }
 export const askEdit = (ask: EditAsk, signal?: AbortSignal) => call<Draft>('/api/edit', ask, signal)
 
+export const NO_USAGE: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+export const addUsage = (a: Usage, b: Usage): Usage => ({ input: a.input + b.input, output: a.output + b.output, cacheRead: a.cacheRead + b.cacheRead, cacheWrite: a.cacheWrite + b.cacheWrite })
+
 export const usageText = (u: Usage) => {
   const k = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n))
   return `${k(u.input + u.cacheRead + u.cacheWrite)} in · ${k(u.output)} out`
@@ -72,3 +75,7 @@ export const askMake = (ask: MakeAsk, signal?: AbortSignal) => call<Made>('/api/
 export type RefineAsk = { name: string; shapes: Shape[]; size: number; strokeWidth: number; level: RefineLevel; paint?: IconPaint; ask?: string; siblings?: StyleIcon[]; count?: number }
 export type Refined = Made & { strayed: number }
 export const askRefine = (ask: RefineAsk, signal?: AbortSignal) => call<Refined>('/api/refine', ask, signal)
+/** Several icons refined as one set, each seeing the others, so they come back matching. */
+export type SetAsk = { icons: { id: string; name: string; shapes: Shape[]; paint?: IconPaint; strokeWidth?: number }[]; size: number; strokeWidth: number; level: RefineLevel; ask?: string; siblings?: StyleIcon[]; count?: number }
+export type SetResult = { id: string; versions: Draft[]; failed: string[]; strayed: number; error?: string }
+export const askRefineMany = (ask: SetAsk, signal?: AbortSignal) => call<{ results: SetResult[]; usage: Usage }>('/api/refine-many', ask, signal)

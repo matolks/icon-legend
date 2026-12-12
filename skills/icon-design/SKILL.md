@@ -31,6 +31,8 @@ Use `create_icon` with add ops, at the library's main size. Then:
 - **Size by eye.** A circle or triangle needs to be a little bigger than a square to look the same size. Center by eye too: a play triangle sits slightly right of the middle.
 - **Clean geometry.** Straight lines, whole arcs, angles in 15° steps (45° most of all). Points on whole or half pixels. Keep lines in one piece unless a break helps it read, like where two lines cross.
 - **Stay inside the clear space.** Nothing crosses the library's edge padding.
+- **People.** Use the `figure` shape, never freehand paths. Outline libraries get `"style": "stick"`: single strokes at the library width and a round head about a quarter of the height. Filled libraries get `"style": "filled"`, with the far arm and leg cut apart from the body. Pick a named pose (stand, walk, run, push, sit, wave) or give clear joint angles, bends of 30° or more. Draw the figure first, then props beside it.
+- **Filled means cut-outs, not blobs.** A filled icon is a solid silhouette with the inner detail cut out of it, never an outline filled in. Where two filled parts touch or overlap (a hand on a boulder, one person in front of another), keep at least 1 px of gap at 24 between them with the `separate` op, so each part reads.
 - **No new flourishes.** If the library has a signature detail, use it the same way. Don't invent one.
 
 ## 4. Check at real size
@@ -38,6 +40,10 @@ Use `create_icon` with add ops, at the library's main size. Then:
 1. `view_icon` at every size the library uses. Does it read at a glance? Do parts blur together at the smallest size?
 2. `check_icon` and fix everything under Style fit (weight, busy, corners, paint, clear space, keyline) with `edit_icon`. If an icon is heavier or busier than the references, take parts away rather than making them thinner.
 3. Look at it next to its references. If it looks bigger, darker or busier than its neighbours, fix that even when the numbers pass.
+
+## Refining several icons at once
+
+When asked to clean up a group, `view_icon` all of them and two or three references first, then fix them as a set: the same weight, corner radius, detail and size in the canvas across the group. Edit each with `edit_icon`, check each with `check_icon`, and look at them side by side before handing over.
 
 ## 5. Hand over
 

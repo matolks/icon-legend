@@ -302,4 +302,20 @@ describe('screens', () => {
     expect(pick).toContain('My icons')
     expect(renderToStaticMarkup(<IconMenu name="Bell" items={[]} className="lib-x" />)).toContain('More for Bell')
   })
+
+  it('refines several icons together, starting from the ones picked', async () => {
+    const { RefineManyDialog } = await import('./RefineManyDialog')
+    const { newIcon, withShapes } = await import('./core/model')
+    const { makeRect } = await import('./core/geometry')
+    const a = withShapes(newIcon('Home', { sizes: [24] }), 24, [{ ...makeRect({ x: 4, y: 4, w: 16, h: 16 }, 2), fill: false, stroke: true }])
+    const b = withShapes(newIcon('Play', { sizes: [24] }), 24, [{ ...makeRect({ x: 4, y: 4, w: 16, h: 16 }, 2), fill: false, stroke: true }])
+    const lib = { id: 'mine', name: 'Mine', icons: [a, b], style: { sizes: [24] } }
+    const html = renderToStaticMarkup(<RefineManyDialog ed={{ library: lib, size: 24 } as never} start={[a.id, b.id]} onClose={() => {}} />)
+    expect(html).toContain('Refine several icons')
+    expect(html).toContain('come back matching')
+    expect(html).toContain('2 of 2 selected')
+    expect(html).toContain('Clean up')
+    expect(html).toContain('Refine 2')
+    expect(html).toContain('Close without saving')
+  })
 })

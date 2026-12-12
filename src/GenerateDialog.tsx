@@ -259,8 +259,8 @@ export function GenerateDialog({ ed, initialNames, onClose }: { ed: Editor; init
         </span>
       )}
       {(it.state === 'ready' || it.state === 'failed') && !busy && (
-        <button className="gen-retry" onClick={() => retry(n)} title="Draw this one again">
-          Again
+        <button className="gen-retry" onClick={() => retry(n)} title="Draw this one again. Ticked ones stay.">
+          Try again
         </button>
       )}
     </li>
@@ -482,7 +482,11 @@ export function GenerateDialog({ ed, initialNames, onClose }: { ed: Editor; init
           )}
           {step === 'seeds' && !busy && (
             <>
-              {seeds.some((x) => !(x.keep && x.state === 'ready')) && <button onClick={redrawSeeds}>Redraw the others</button>}
+              {seeds.some((x) => !(x.keep && x.state === 'ready')) && (
+                <button onClick={redrawSeeds} title="New drawings for the ones you haven’t ticked. Ticked ones stay.">
+                  Try again on the unticked
+                </button>
+              )}
               {later.length > 0 ? (
                 <button className="primary" disabled={!keptSeeds.length} title={keptSeeds.length ? 'The ones you kept guide these' : 'Keep at least one first, so the rest match it'} onClick={rest}>
                   {keptSeeds.length ? `Next: draw the rest (${later.length})` : 'Keep one to go on'}

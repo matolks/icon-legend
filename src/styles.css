@@ -1556,3 +1556,11 @@ button.ask-tab:hover:not(:disabled) { background: var(--sheet); border-color: va
 .ask-paint, .ask-level { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .ask-paint .hint { margin: 0 4px 0 0; }
 .ask-paint .link, .ask-paint .hint:last-child { margin-left: 4px; font-size: 11.5px; }
+
+/* Refine several: one row per icon, its drawing as it is, then the options. */
+.refine-many .rm-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; max-height: 60vh; overflow: auto; }
+.refine-many .rm-row { display: grid; grid-template-columns: 110px 1fr auto; align-items: center; gap: 10px; }
+.refine-many .rm-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.refine-many .rm-opts { display: flex; gap: 6px; }
+.refine-many .rm-row > small { grid-column: 2 / -1; }
+.ask-help { margin: 4px 0 0; }

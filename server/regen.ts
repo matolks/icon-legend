@@ -1,8 +1,9 @@
 import type { Shape } from '../src/core/model'
 import { describeShapes } from '../src/core/ops'
+import { toFilled } from '../src/core/filled'
 import { KEEP, type IconPaint, type RefineLevel } from '../src/core/paint'
 import { draw, type Draft } from './agent'
-import { addUsage, NO_USAGE, type Model, type Usage } from './claude'
+import { addUsage, ModelError, NO_USAGE, type Model, type Usage } from './claude'
 
 /**
  * New drawings of an icon from scratch: several versions side by side, each told to take a
@@ -52,7 +53,7 @@ export function styleContext(siblings: StyleIcon[] = [], current?: Shape[], sket
   }
   if (current?.length && sketch)
     parts.push(
-      `The current drawing. Follow its idea and composition, but rebuild it cleanly: use the recipe shapes (rect, ellipse, star, polygon…) where they fit instead of freehand paths, snap to whole or half pixels, and keep ${paint === 'filled' ? 'it filled, as solid silhouettes' : "strokes and corners in the library's style"}: ${JSON.stringify(describeShapes(current).map(({ kind, fill, stroke, d }) => ({ kind, fill, stroke, d })))}`,
+      `The current drawing. Follow its idea and composition, but rebuild it cleanly: use the recipe shapes (rect, ellipse, star, polygon…) where they fit instead of freehand paths, snap to whole or half pixels, and keep ${paint === 'filled' ? 'it filled: the outer edge as one solid silhouette and the lines inside it cut out as gaps, never a filled-in blob' : "strokes and corners in the library's style"}: ${JSON.stringify(describeShapes(current).map(({ kind, fill, stroke, d }) => ({ kind, fill, stroke, d })))}`,
     )
   else if (current?.length) parts.push(`The drawing being replaced (ideas only; don't copy it): ${JSON.stringify(describeShapes(current).map(({ fill, stroke, d }) => ({ fill, stroke, d })))}`)
   return parts.join('\n')
@@ -77,6 +78,7 @@ export async function makeVersions(job: MakeJob, model: Model, deflate: (b: Uint
           effort: 'medium',
           rounds: 2,
           paint: job.paint,
+          ...(sketch ? { source: job.current } : {}),
         },
         model,
         deflate,
@@ -111,11 +113,13 @@ export type RefineJob = {
 /** Refine results; `strayed` counts versions left out because they lost the original's silhouette. */
 export type Refined = Made & { strayed: number }
 
-const TIDY = 'Tidy this exact drawing; don\'t redraw it. Keep every shape, its outline and its place. Only snap edges to the half-pixel grid (the grid op), and move or scale the whole drawing so it is centred, sized like the others and inside the edge padding. Don\'t delete, add or reshape anything.'
+const TIDY = 'Tidy this exact drawing; don\'t redraw it. Keep every shape, its outline and its place. Only snap edges to the half-pixel grid (the grid op), and move or scale the whole drawing so it is centred, sized like the others and inside the edge padding. Don\'t delete, add or reshape anything. Separate parts stay separate, with the gaps between them as drawn, even thin ones.'
 const CLEAN = [
   'Clean up this drawing; don\'t redraw it. Keep its silhouette: every part stays where it is, about the same size and outline.',
   'Where a path is messy (wobbly curves, extra points, tiny jags), replace it with a cleaner one that traces the same outline with fewer points: delete it, then add the new path with the same id.',
   'Then fix weight and spacing: thin bits that would vanish, gaps that would close up, edges off the half-pixel grid, ink in the edge padding.',
+  'Parts drawn as separate shapes with a gap between them (stacked layers, a limb against a prop) stay separate shapes: keep each gap at least as wide as drawn, trace a new edge alongside its neighbour, never across it, and never merge them.',
+  'Work at this canvas size and stroke width; don\'t scale the detail up to suit a bigger grid.',
 ].join(' ')
 const CLEAN_LINES = ['Trace the outline as closely as you can.', 'Simplify a little more: fewer points, smoother curves.', 'Also even out proportions and balance slightly, without moving parts far.']
 
@@ -131,6 +135,8 @@ export async function refineVersions(job: RefineJob, model: Model, deflate: (b: 
     return { ...made, strayed: 0 }
   }
   const min = KEEP[job.level]
+  // Going from outlines to filled, the silhouette to keep is the filled one, not the thin lines.
+  const target = job.paint === 'filled' ? toFilled(job.shapes, job.size, job.strokeWidth).shapes : job.shapes
   const base = job.level === 'tidy' ? TIDY : CLEAN
   const context = styleContext(job.siblings, undefined, false, job.paint)
   const runs = await Promise.allSettled(
@@ -145,7 +151,8 @@ export async function refineVersions(job: RefineJob, model: Model, deflate: (b: 
           effort: 'medium',
           rounds: 3,
           paint: job.paint,
-          keep: { shapes: job.shapes, min },
+          keep: { shapes: target, min },
+          source: job.shapes,
         },
         model,
         deflate,
@@ -169,4 +176,54 @@ export async function refineVersions(job: RefineJob, model: Model, deflate: (b: 
   }
   if (!versions.length && !strayed) throw runs.map((r) => (r as PromiseRejectedResult).reason)[0]
   return { versions, failed, usage, strayed }
+}
+
+export type SetIcon = { id: string; name: string; shapes: Shape[]; paint?: IconPaint; strokeWidth?: number }
+export type SetJob = Omit<RefineJob, 'name' | 'shapes' | 'paint'> & { icons: SetIcon[] }
+export type SetResult = { id: string; versions: Draft[]; failed: string[]; strayed: number; error?: string }
+export type RefinedSet = { results: SetResult[]; usage: Usage }
+
+const SET_LINE = 'This icon is refined together with the others named above as one set: make them consistent with each other in stroke weight, corner rounding, size on the canvas, how they sit on the grid and how much detail they carry.'
+
+/**
+ * Refine several icons as one set. Each icon is still refined on its own (three options, held to
+ * its silhouette at Tidy and Clean up), but sees the others in the set first, then the library's,
+ * so they come back matching each other. A few icons run at a time.
+ */
+export async function refineSet(job: SetJob, model: Model, deflate: (b: Uint8Array) => Uint8Array, atOnce = 3): Promise<RefinedSet> {
+  const results: SetResult[] = new Array(job.icons.length)
+  let usage = NO_USAGE
+  let next = 0
+  const one = async (i: number) => {
+    const icon = job.icons[i]
+    const others = job.icons.filter((x) => x.id !== icon.id && x.shapes.length).map(({ name, shapes }) => ({ name, shapes }))
+    try {
+      const r = await refineVersions(
+        {
+          name: icon.name,
+          shapes: icon.shapes,
+          size: job.size,
+          strokeWidth: icon.strokeWidth ?? job.strokeWidth,
+          level: job.level,
+          paint: icon.paint,
+          ask: [SET_LINE, job.ask ?? ''].filter(Boolean).join(' '),
+          // The set first, so it wins the four places; the library's own icons fill the rest.
+          siblings: [...others.slice(0, 3), ...(job.siblings ?? [])].slice(0, 4),
+          count: job.count,
+        },
+        model,
+        deflate,
+      )
+      usage = addUsage(usage, r.usage)
+      results[i] = { id: icon.id, versions: r.versions, failed: r.failed, strayed: r.strayed }
+    } catch (e) {
+      if (e instanceof ModelError) throw e
+      results[i] = { id: icon.id, versions: [], failed: [], strayed: 0, error: (e as Error)?.message || 'failed' }
+    }
+  }
+  const worker = async () => {
+    while (next < job.icons.length) await one(next++)
+  }
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(atOnce, job.icons.length)) }, worker))
+  return { results, usage }
 }
