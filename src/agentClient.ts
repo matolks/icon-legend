@@ -2,6 +2,7 @@ import type { Finding } from './core/checks'
 import type { IconPaint, RefineLevel } from './core/paint'
 import type { Shape } from './core/model'
 import type { TagPlan } from './core/tags'
+import type { StyleBar } from './core/taste'
 
 /**
  * Calls to the local agent server (npm run agent), through Vite's /api proxy. The browser
@@ -9,7 +10,7 @@ import type { TagPlan } from './core/tags'
  */
 
 export type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number }
-export type Draft = { shapes: Shape[]; note: string; errors: string[]; findings: Finding[]; rounds: number; usage: Usage; overlap?: number }
+export type Draft = { shapes: Shape[]; note: string; errors: string[]; findings: Finding[]; rounds: number; usage: Usage; overlap?: number; score?: number; why?: string }
 export type Health = {
   ready: boolean
   model: string | null
@@ -67,18 +68,21 @@ export type TagAsk = { icons: { id: string; name: string; tags?: string[] }[]; m
 export type TagAnswer = { plan: TagPlan; note: string; usage: Usage }
 export const askTags = (ask: TagAsk, signal?: AbortSignal) => call<TagAnswer>('/api/tags', ask, signal)
 
-export type StyleIcon = { name: string; shapes: Shape[] }
+export type StyleIcon = { name: string; shapes: Shape[]; strokeWidth?: number }
+/** One version's verdict from the better-than gate: its style score and why it was held back, if it was. */
+export type Verdict = { version: number; score: number; better: boolean; fits: boolean; why: string }
 /** sketch: current is a rough sketch to clean up, not a drawing to replace. */
-export type MakeAsk = { name: string; size: number; strokeWidth: number; ask?: string; current?: Shape[]; siblings?: StyleIcon[]; count?: number; sketch?: boolean; paint?: IconPaint }
-export type Made = { versions: Draft[]; failed: string[]; usage: Usage }
+export type MakeAsk = { name: string; size: number; strokeWidth: number; ask?: string; current?: Shape[]; siblings?: StyleIcon[]; count?: number; sketch?: boolean; paint?: IconPaint; style?: StyleBar }
+/** held: versions the better-than gate held back, each with its reason in why. */
+export type Made = { versions: Draft[]; failed: string[]; usage: Usage; held?: Draft[]; verdicts?: Verdict[]; bar?: number; previousScore?: number; judged?: boolean }
 export const askMake = (ask: MakeAsk, signal?: AbortSignal) => call<Made>('/api/make', ask, signal)
 /** `parts`: shape ids to refine one at a time while the rest stay put. */
-export type RefineAsk = { name: string; shapes: Shape[]; size: number; strokeWidth: number; level: RefineLevel; paint?: IconPaint; ask?: string; siblings?: StyleIcon[]; count?: number; parts?: string[] }
+export type RefineAsk = { name: string; shapes: Shape[]; size: number; strokeWidth: number; level: RefineLevel; paint?: IconPaint; ask?: string; siblings?: StyleIcon[]; count?: number; parts?: string[]; style?: StyleBar }
 export type Refined = Made & { strayed: number }
 export const askRefine = (ask: RefineAsk, signal?: AbortSignal) => call<Refined>('/api/refine', ask, signal)
 /** A plain name for each shape ("top bun", "lettuce"), keyed by shape id. */
 export const askParts = (ask: { name: string; shapes: Shape[]; size: number; strokeWidth: number }, signal?: AbortSignal) => call<{ labels: Record<string, string>; usage: Usage }>('/api/parts', ask, signal)
 /** Several icons refined as one set, each seeing the others, so they come back matching. */
-export type SetAsk = { icons: { id: string; name: string; shapes: Shape[]; paint?: IconPaint; strokeWidth?: number }[]; size: number; strokeWidth: number; level: RefineLevel; ask?: string; siblings?: StyleIcon[]; count?: number }
-export type SetResult = { id: string; versions: Draft[]; failed: string[]; strayed: number; error?: string }
+export type SetAsk = { icons: { id: string; name: string; shapes: Shape[]; paint?: IconPaint; strokeWidth?: number }[]; size: number; strokeWidth: number; level: RefineLevel; ask?: string; siblings?: StyleIcon[]; count?: number; style?: StyleBar }
+export type SetResult = { id: string; versions: Draft[]; failed: string[]; strayed: number; error?: string; held?: Draft[]; verdicts?: Verdict[] }
 export const askRefineMany = (ask: SetAsk, signal?: AbortSignal) => call<{ results: SetResult[]; usage: Usage }>('/api/refine-many', ask, signal)

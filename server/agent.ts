@@ -4,12 +4,15 @@ import { applyOps, describeShapes, withStroke, type Op } from '../src/core/ops'
 import { rasterize, textGrid, toPng } from '../src/core/render'
 import { svgFor } from '../src/core/export'
 import { blobCheck } from '../src/core/filled'
+import { keylineCheck } from '../src/core/craft'
 import { overlap, paintRules, type IconPaint } from '../src/core/paint'
+import { measure, styleScore, type Fingerprint, type Weights } from '../src/core/fingerprint'
 import { addUsage, NO_USAGE, ONLY_JSON, type Block, type Effort, type Model, type Msg, type Usage } from './claude'
 import { SYSTEM } from './prompt'
 
 /** overlap: how much of the original silhouette the draft kept (0 to 1), when the job asked to keep it. */
-export type Draft = { shapes: Shape[]; note: string; errors: string[]; findings: Finding[]; rounds: number; usage: Usage; overlap?: number }
+/** `score`: the style score against the library's fingerprint, when there is one (0 to 100). */
+export type Draft = { shapes: Shape[]; note: string; errors: string[]; findings: Finding[]; rounds: number; usage: Usage; overlap?: number; score?: number; why?: string }
 
 export type DrawJob = {
   shapes: Shape[]
@@ -38,6 +41,8 @@ export type DrawJob = {
    * models that take pictures; a fix that breaks a check is dropped.
    */
   review?: number
+  /** The library's fingerprint: a look-and-fix change that moves the drawing away from it is dropped. */
+  style?: { fingerprint: Fingerprint; weights?: Weights }
 }
 
 export type Deflate = (b: Uint8Array) => Uint8Array
@@ -73,17 +78,28 @@ export function picture(shapes: Shape[], size: number, strokeWidth: number, defl
  */
 export function compare(before: Shape[], after: Shape[], size: number, strokeWidth: number, deflate: Deflate): Block {
   if (!before.length) return picture(after, size, strokeWidth, deflate)
-  const scale = size <= 24 ? 12 : Math.max(2, Math.round(288 / size))
-  const a = rasterize(before.filter((s) => !s.hidden), size, strokeWidth, scale)
-  const b = rasterize(after.filter((s) => !s.hidden), size, strokeWidth, scale)
-  // A blank column one pixel cell wide between them keeps the grid lined up on both.
-  const w = a.w * 2 + scale
-  const ink = new Uint8Array(w * a.h)
-  for (let y = 0; y < a.h; y++) {
-    ink.set(a.ink.subarray(y * a.w, (y + 1) * a.w), y * w)
-    ink.set(b.ink.subarray(y * b.w, (y + 1) * b.w), y * w + a.w + scale)
-  }
-  const png = toPng({ w, h: a.h, ink }, deflate, scale)
+  return tiles([[{ shapes: before, strokeWidth }, { shapes: after, strokeWidth }]], size, deflate)
+}
+
+/**
+ * Drawings laid out in rows in one PNG, all at the same enlarged scale with the pixel grid. A
+ * blank cell between tiles keeps the grid lined up on every one; a short row leaves blanks.
+ */
+export function tiles(rows: { shapes: Shape[]; strokeWidth: number }[][], size: number, deflate: Deflate, scale = size <= 24 ? 12 : Math.max(2, Math.round(288 / size))): Block {
+  const cell = Math.round(size * scale)
+  const across = Math.max(...rows.map((r) => r.length))
+  const w = across * cell + (across - 1) * scale
+  const h = rows.length * cell + (rows.length - 1) * scale
+  const ink = new Uint8Array(w * h)
+  rows.forEach((row, ry) =>
+    row.forEach((t, rx) => {
+      const r = rasterize(t.shapes.filter((s) => !s.hidden), size, t.strokeWidth, scale)
+      const x0 = rx * (cell + scale)
+      const y0 = ry * (cell + scale)
+      for (let y = 0; y < r.h; y++) ink.set(r.ink.subarray(y * r.w, (y + 1) * r.w), (y0 + y) * w + x0)
+    }),
+  )
+  const png = toPng({ w, h, ink }, deflate, scale)
   return { type: 'image', source: { type: 'base64', media_type: 'image/png', data: toBase64(png) } }
 }
 
@@ -98,6 +114,12 @@ export const svgText = (shapes: Shape[], size: number, strokeWidth: number) =>
  * The drawing as the model reads it: its shapes with ids, the same drawing as SVG, and, for a
  * model that can't take pictures, the ink pixel by pixel as text.
  */
+/** The editor's checks, plus the keyline, which the editor shows in its Style fit instead. */
+const draftChecks = (shapes: Shape[], size: number, strokeWidth: number): Finding[] => {
+  const key = keylineCheck(shapes.filter((s) => !s.hidden), size)
+  return [...checkShapes(shapes, size, strokeWidth), ...(key ? [key] : [])]
+}
+
 export function stateText(shapes: Shape[], size: number, strokeWidth: number, only?: string[], grid = false): string {
   const lines = [`Canvas ${size}x${size}, stroke width ${strokeWidth}.`]
   if (!shapes.length) lines.push('The canvas is empty.')
@@ -172,7 +194,7 @@ export async function draw(job: DrawJob, model: Model, deflate: Deflate): Promis
       // Shapes the model adds join the editable set for the next round.
       if (only) only.push(...res.added.filter((id) => !only.includes(id)))
     }
-    findings = checkShapes(shapes, size, strokeWidth)
+    findings = draftChecks(shapes, size, strokeWidth)
     // A refine has to keep the drawing's silhouette; one that wandered off is sent back.
     if (job.keep) {
       kept = overlap(job.keep.shapes, shapes, size, strokeWidth)
@@ -222,15 +244,19 @@ export async function draw(job: DrawJob, model: Model, deflate: Deflate): Promis
     if (!parsed.ops.length) break
     const res = applyOps(shapes, withStroke(parsed.ops, strokeWidth), size, only)
     if (res.errors.length) break
-    let next = checkShapes(res.shapes, size, strokeWidth)
+    let next = draftChecks(res.shapes, size, strokeWidth)
     let nextKept = kept
     if (job.keep) {
       nextKept = overlap(job.keep.shapes, res.shapes, size, strokeWidth)
       if (nextKept < job.keep.min) next = [...next, { level: 'error', message: 'strayed' }]
     }
     if (job.paint === 'filled' && blobCheck(source, res.shapes, size, strokeWidth)) next = [...next, { level: 'error', message: 'blob' }]
-    // A fix that breaks a check isn't a fix: keep the draft as it was.
+    // A fix that breaks a check isn't a fix: keep the draft as it was. Nor is one that moves it away from the library's style.
     if (next.some((f) => f.level === 'error')) break
+    if (job.style) {
+      const was = styleScore(measure(shapes, size, strokeWidth), job.style.fingerprint, job.style.weights)
+      if (styleScore(measure(res.shapes, size, strokeWidth), job.style.fingerprint, job.style.weights) < was) break
+    }
     shapes = res.shapes
     findings = next
     kept = nextKept

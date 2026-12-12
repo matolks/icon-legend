@@ -36,6 +36,7 @@ Everything is saved in your browser. A database and Claude are optional.
 | **No repeats, on purpose variations** | Same, near or look-alike names are caught before anything is drawn. Variations like Bell off sit under the original. |
 | **Copy between libraries** | ⌘C and ⌘V across libraries, or Copy and Move to library. Repeats are caught and you choose to match the new look or keep the old one. |
 | **Style check** | Every icon that's off, furthest first: stroke, corners, edge space, weight, busyness. Fix one or all in one undo step. |
+| **Only better versions** | Every new version is scored against your library and judged next to your drawing and its closest icons. Rough ones are held back, and it learns from what you keep. |
 | **Theme from your code** | Drop your CSS, Tailwind config or tokens file, or let your agent fill `theme.json`. Preview icons in your own colours, light and dark. |
 | **Where icons go** | Which size goes in buttons, tabs and list rows, plus tap area and spacing rules. Ships with every export and over MCP. |
 | **Works with your agent** | An MCP server for Claude Code, Codex, Cursor and Claude Desktop, with skills for drawing and theme setup. No API key needed. |
@@ -171,7 +172,7 @@ Import `my-icons.json` on the Libraries screen to see an agent's work in the app
 <br>
 
 - **Several libraries.** Point `--library` at a library file that holds more than one (**Export… → Library file** with several ticked), or use `--libraries /path/to/folder` with one file each. Every tool takes the library by id or name.
-- **Skills.** `skills/icon-design` teaches the agent how to draw for your library (also the `draw_icons` prompt). `skills/icon-theme-setup` reads your app into a theme (also the `setup_theme` prompt). For Claude Code, copy them into your app:
+- **Skills.** `skills/icon-design` teaches the agent how to draw for your library (also the `draw_icons` prompt). `skills/icon-theme-setup` reads your app into a theme (also the `setup_theme` prompt). `skills/icon-guidelines` holds the craft rules that Material Symbols, SF Symbols, IBM Carbon and Lucide agree on, in our own words, with the check that catches each (also the `icon_guidelines` prompt). For Claude Code, copy them into your app:
 
   ```sh
   mkdir -p .claude/skills && cp -r /path/to/icon-legend/skills/* .claude/skills/
@@ -295,6 +296,12 @@ The panel on the right changes with what's selected. It can **combine** shapes, 
 **Refine** on a whole icon goes as far as you pick: **Tidy** keeps every shape and only snaps it to the grid and fixes padding and size, **Clean up** keeps the silhouette but traces messy paths more simply and fixes thin bits and gaps, and **Redraw** draws the idea again. Tidy and Clean up are checked against your drawing, and a version that loses its shape is sent back, then left out. Parts drawn as separate shapes keep the gaps between them, so a 16 px icon built from stacked layers keeps its layers. Under the levels, **Parts** lets you refine some parts one at a time while the rest stay put: pick the parts, or press **Name parts** first and Claude names each one by what it draws (top bun, lettuce). After each draft, Claude looks at it enlarged beside your drawing, names up to three things that are off and fixes only those; a fix that breaks a check is dropped. Models that can't take pictures skip that look. Every make and refine also shows Claude two of your own icons (`src/core/fixtures`) as the bar for how much detail a small icon carries.
 
 The three options show under the preview. **Keep this one** puts the picked option in your drawing (⌘Z undoes it), **Try again** draws new options in place of the ones you haven't pinned, **Save as new icon** adds it as a variation, and **Close without saving** leaves the drawing as it was.
+
+**Only better versions are shown.** Each new version gets a style score: how close its stroke weight, ink, gaps, detail, parts, corners, angles and centring sit to your library, measured from your reference icons (or the icons drawn at that size). A version has to score at least about as well as your drawing and reach the library's bar, the score most of your own icons get. A judge then sees it next to your drawing and the three library icons closest to it, and it has to call it better and a fit. Versions that don't make it are held back with the reason, and **Show them anyway** brings them up. Tidy refines skip this, since they only snap what's there.
+
+**It learns from your picks.** Each **Keep this one** records the option you kept against the ones you passed over, and **Try again** records what you turned down. After a few picks the score weighs what you care about more, and the judge is told what you tend to keep ("keeps versions with more detail"). Picks stay in this browser, per library.
+
+**Craft checks.** Besides stroke, padding and soft edges, the checks flag a round edge that stops exactly on a flat edge's line (it looks short, so let it pass by half a pixel), a slight kink where a curve should flow through a point, ink that leans to one side, and, on Claude's drafts, a main shape off its keyline (a circle 20 across at 24, a square 18). `skills/icon-guidelines` says where each rule comes from.
 
 **Refine several…** on the library page refines up to 12 icons together. Each one sees the others, so they come back matching in stroke, corners, size and detail. Pick one option per icon or leave it as it is; **Keep** applies them all as one undo step.
 
@@ -479,7 +486,7 @@ src/            the app (React)
   core/         shapes, geometry, booleans, checks, export, themes, edit ops
 server/         the local helper and its Claude, Claude Code and Codex backends
   mcp/          the MCP server
-skills/         skills for coding agents: drawing icons and theme setup
+skills/         skills for coding agents: drawing icons, craft guidelines and theme setup
 supabase/       schema.sql for the optional database
 scripts/        dev runner and one-off tools
 docs/mark/      the app mark as SVG and as a library file

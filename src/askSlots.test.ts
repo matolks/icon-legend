@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fillSlots, planRedraw, type Slot } from './AskPanel'
+import { fillSlots, planRedraw, showHeld, type Slot } from './AskPanel'
 
 const d = (note: string) => ({ shapes: [], note, errors: [], findings: [], usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }) as never
 
@@ -22,5 +22,13 @@ describe('Ask Claude options', () => {
     const after = fillSlots(slots, redo, [d('x')])
     expect(after.map((x) => (x.draft as { note: string } | null)?.note ?? x.state)).toEqual(['x', 'b', 'failed'])
     expect(after[1].kept).toBe(true)
+  })
+
+  it('puts versions the style bar held back into the empty tiles when asked', () => {
+    const slots = fillSlots(planRedraw([]).slots, [0, 1, 2], [d('passed')])
+    expect(slots.map((x) => x.state)).toEqual(['ready', 'failed', 'failed'])
+    const shown = showHeld(slots, [d('held 1'), d('held 2'), d('held 3')])
+    expect(shown.map((x) => x.draft?.note)).toEqual(['passed', 'held 1', 'held 2'])
+    expect(shown.every((x) => x.state === 'ready')).toBe(true)
   })
 })

@@ -1,6 +1,6 @@
 import { shapesFor, type Icon, type Library } from './model'
 
-type Sibling = { name: string; shapes: ReturnType<typeof shapesFor> }
+type Sibling = { name: string; shapes: ReturnType<typeof shapesFor>; strokeWidth: number }
 const MAX_REFS = 4
 
 /** The library's reference icons that exist, in the order they were marked. */
@@ -20,7 +20,7 @@ export function toggleReference(lib: Library, id: string): string[] | null {
 export function referenceSiblings(lib: Library, size: number, not?: string): Sibling[] {
   return referencesOf(lib)
     .filter((i) => i.id !== not && i.variants[size] !== undefined)
-    .map((i) => ({ name: i.name || 'Untitled', shapes: shapesFor(i, size) }))
+    .map((i) => ({ name: i.name || 'Untitled', shapes: shapesFor(i, size), strokeWidth: i.variants[size].strokeWidth }))
     .filter((r) => r.shapes.length > 0 && r.shapes.length <= 30)
 }
 
@@ -47,5 +47,5 @@ export function pickSiblings(lib: Library, size: number, not?: string, tags: str
     .sort((a, b) => b.score - a.score || a.order - b.order)
   return [...refs, ...rest]
     .slice(0, Math.max(n, Math.min(refs.length, MAX_REFS)))
-    .map(({ i, shapes }) => ({ name: i.name || 'Untitled', shapes }))
+    .map(({ i, shapes }) => ({ name: i.name || 'Untitled', shapes, strokeWidth: i.variants[size].strokeWidth }))
 }

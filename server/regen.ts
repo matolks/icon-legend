@@ -4,6 +4,7 @@ import { toFilled } from '../src/core/filled'
 import { KEEP, type IconPaint, type RefineLevel } from '../src/core/paint'
 import { draw, type Draft } from './agent'
 import { examplesText } from './examples'
+import { barFor, gate, type StyleBar, type Verdict } from './gate'
 import { addUsage, ModelError, NO_USAGE, type Model, type Usage } from './claude'
 
 /**
@@ -12,7 +13,7 @@ import { addUsage, ModelError, NO_USAGE, type Model, type Usage } from './claude
  * icon, and (in batches) to fill a library from a list of names.
  */
 
-export type StyleIcon = { name: string; shapes: Shape[] }
+export type StyleIcon = { name: string; shapes: Shape[]; strokeWidth?: number }
 export type MakeJob = {
   name: string
   size: number
@@ -28,8 +29,33 @@ export type MakeJob = {
   sketch?: boolean
   /** Outline or filled. Filled icons are drawn as solid silhouettes. */
   paint?: IconPaint
+  /** The library's fingerprint and bar; versions that don't beat them are held back. */
+  style?: StyleBar
 }
-export type Made = { versions: Draft[]; failed: string[]; usage: Usage }
+/**
+ * `held`: versions the better-than gate held back, with `verdicts` saying why (one per version,
+ * kept and held, in the order drawn). `bar` is the library's bar and `previousScore` the drawing's.
+ */
+export type Made = { versions: Draft[]; failed: string[]; usage: Usage; held?: Draft[]; verdicts?: Verdict[]; bar?: number; previousScore?: number; judged?: boolean }
+
+/** Put the versions through the better-than gate. */
+async function gated(made: Made, job: { name: string; size: number; strokeWidth: number; previous: Shape[]; siblings?: StyleIcon[]; paint?: IconPaint; style?: StyleBar }, model: Model, deflate: (b: Uint8Array) => Uint8Array): Promise<Made> {
+  if (!made.versions.length) return made
+  const g = await gate(made.versions, job, model, deflate)
+  const scored = (d: Draft, i: number) => ({ ...d, score: g.verdicts[i].score })
+  const all = made.versions.map(scored)
+  const pass = (i: number) => g.verdicts[i].better && g.verdicts[i].fits
+  return {
+    ...made,
+    versions: all.filter((_, i) => pass(i)),
+    held: all.map((d, i) => ({ ...d, why: g.verdicts[i].why })).filter((_, i) => !pass(i)),
+    verdicts: g.verdicts,
+    bar: g.bar,
+    ...(g.previous === undefined ? {} : { previousScore: g.previous }),
+    judged: g.judged,
+    usage: addUsage(made.usage, g.usage),
+  }
+}
 
 const LINES = [
   'Take the most familiar, expected way to show it, drawn cleanly.',
@@ -71,6 +97,8 @@ export async function makeVersions(job: MakeJob, model: Model, deflate: (b: Uint
   const count = Math.max(1, Math.min(4, job.count ?? 3))
   const sketch = !!job.sketch && !!job.current?.length
   const context = styleContext(job.siblings, job.current, sketch, job.paint)
+  const ref = barFor({ ...job, previous: [] })
+  const style = ref ? { fingerprint: ref.f, weights: job.style?.weights } : undefined
   const runs = await Promise.allSettled(
     Array.from({ length: count }, (_, n) =>
       draw(
@@ -86,6 +114,7 @@ export async function makeVersions(job: MakeJob, model: Model, deflate: (b: Uint
           effort: 'medium',
           rounds: 2,
           review: 1,
+          style,
           paint: job.paint,
           ...(sketch ? { source: job.current } : {}),
         },
@@ -105,7 +134,8 @@ export async function makeVersions(job: MakeJob, model: Model, deflate: (b: Uint
   }
   // Every run failing is an error worth a status code; some failing is shown beside the rest.
   if (!versions.length) throw runs.map((r) => (r as PromiseRejectedResult).reason)[0]
-  return { versions, failed, usage }
+  // A redraw of a sketch has to beat the sketch; a new drawing only has to reach the bar.
+  return gated({ versions, failed, usage }, { name: job.name, size: job.size, strokeWidth: job.strokeWidth, previous: sketch ? job.current! : [], siblings: job.siblings, paint: job.paint, style: job.style }, model, deflate)
 }
 
 export type RefineJob = {
@@ -123,6 +153,8 @@ export type RefineJob = {
    * order, so a later part sees the earlier ones already refined. Empty or missing: the whole icon.
    */
   parts?: string[]
+  /** The library's fingerprint and bar. Clean up has to beat the drawing and the bar; Tidy only snaps, so it isn't gated. */
+  style?: StyleBar
 }
 /** Refine results; `strayed` counts versions left out because they lost the original's silhouette. */
 export type Refined = Made & { strayed: number }
@@ -145,7 +177,7 @@ const CLEAN_LINES = ['Trace the outline as closely as you can.', 'Simplify a lit
 export async function refineVersions(job: RefineJob, model: Model, deflate: (b: Uint8Array) => Uint8Array): Promise<Refined> {
   const count = Math.max(1, Math.min(4, job.count ?? 3))
   if (job.level === 'redraw' || !job.shapes.length) {
-    const made = await makeVersions({ name: job.name, size: job.size, strokeWidth: job.strokeWidth, ask: job.ask, current: job.shapes, siblings: job.siblings, count, sketch: true, paint: job.paint }, model, deflate)
+    const made = await makeVersions({ name: job.name, size: job.size, strokeWidth: job.strokeWidth, ask: job.ask, current: job.shapes, siblings: job.siblings, count, sketch: true, paint: job.paint, style: job.style }, model, deflate)
     return { ...made, strayed: 0 }
   }
   const min = KEEP[job.level]
@@ -155,6 +187,8 @@ export async function refineVersions(job: RefineJob, model: Model, deflate: (b: 
   const context = styleContext(job.siblings, undefined, false, job.paint)
   const line = (n: number) => (job.level === 'clean' && count > 1 ? CLEAN_LINES[n % CLEAN_LINES.length] : '')
   const review = job.level === 'tidy' ? 0 : 1
+  const ref = barFor({ name: job.name, size: job.size, strokeWidth: job.strokeWidth, previous: job.shapes, siblings: job.siblings, paint: job.paint, style: job.style })
+  const style = ref ? { fingerprint: ref.f, weights: job.style?.weights } : undefined
   const ids = new Set(job.shapes.map((s) => s.id))
   const parts = (job.parts ?? []).filter((id, i, all) => ids.has(id) && all.indexOf(id) === i)
   const whole = (n: number) =>
@@ -168,6 +202,7 @@ export async function refineVersions(job: RefineJob, model: Model, deflate: (b: 
         effort: 'medium',
         rounds: 3,
         review,
+        style,
         paint: job.paint,
         keep: { shapes: target, min },
         source: job.shapes,
@@ -197,6 +232,7 @@ export async function refineVersions(job: RefineJob, model: Model, deflate: (b: 
           effort: 'medium',
           rounds: 2,
           review,
+          style,
           paint: job.paint,
           keep: { shapes: target, min },
           source: job.shapes,
@@ -230,12 +266,14 @@ export async function refineVersions(job: RefineJob, model: Model, deflate: (b: 
     } else versions.push(r.value)
   }
   if (!versions.length && !strayed) throw runs.map((r) => (r as PromiseRejectedResult).reason)[0]
-  return { versions, failed, usage, strayed }
+  if (job.level === 'tidy') return { versions, failed, usage, strayed }
+  const g = await gated({ versions, failed, usage }, { name: job.name, size: job.size, strokeWidth: job.strokeWidth, previous: job.shapes, siblings: job.siblings, paint: job.paint, style: job.style }, model, deflate)
+  return { ...g, strayed }
 }
 
 export type SetIcon = { id: string; name: string; shapes: Shape[]; paint?: IconPaint; strokeWidth?: number }
 export type SetJob = Omit<RefineJob, 'name' | 'shapes' | 'paint'> & { icons: SetIcon[] }
-export type SetResult = { id: string; versions: Draft[]; failed: string[]; strayed: number; error?: string }
+export type SetResult = { id: string; versions: Draft[]; failed: string[]; strayed: number; error?: string; held?: Draft[]; verdicts?: Verdict[] }
 export type RefinedSet = { results: SetResult[]; usage: Usage }
 
 const SET_LINE = 'This icon is refined together with the others named above as one set: make them consistent with each other in stroke weight, corner rounding, size on the canvas, how they sit on the grid and how much detail they carry.'
@@ -265,12 +303,14 @@ export async function refineSet(job: SetJob, model: Model, deflate: (b: Uint8Arr
           // The set first, so it wins the four places; the library's own icons fill the rest.
           siblings: [...others.slice(0, 3), ...(job.siblings ?? [])].slice(0, 4),
           count: job.count,
+          // The library's bar holds for the whole set; the nearest icons are picked per icon.
+          ...(job.style ? { style: { ...job.style, closest: undefined } } : {}),
         },
         model,
         deflate,
       )
       usage = addUsage(usage, r.usage)
-      results[i] = { id: icon.id, versions: r.versions, failed: r.failed, strayed: r.strayed }
+      results[i] = { id: icon.id, versions: r.versions, failed: r.failed, strayed: r.strayed, ...(r.held?.length ? { held: r.held, verdicts: r.verdicts } : {}) }
     } catch (e) {
       if (e instanceof ModelError) throw e
       results[i] = { id: icon.id, versions: [], failed: [], strayed: 0, error: (e as Error)?.message || 'failed' }
