@@ -185,6 +185,16 @@ export function useEditor(libraryId: string) {
    * A variation of an icon (Bell off of Bell): every size copied, or `shapes` at `size` as its
    * main drawing, linked to the original so it's grouped under it. Opens it.
    */
+  /** Outline or filled for this icon; undefined goes back to reading it from the drawing. */
+  const setIconPaint = useCallback(
+    (paint: Icon['paint']) =>
+      editIcon(({ paint: _old, ...rest }) => {
+        void _old
+        return paint ? { ...rest, paint } : rest
+      }),
+    [editIcon],
+  )
+
   const makeVariation = useCallback(
     (id: string, name: string, drawn?: { size: number; shapes: Shape[] }) => {
       const from = libRef.current.icons.find((i) => i.id === id)
@@ -426,6 +436,7 @@ export function useEditor(libraryId: string) {
     addIcon,
     duplicateIcon,
     makeVariation,
+    setIconPaint,
     addIconWith,
     addIcons,
     addPasted,

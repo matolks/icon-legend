@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { paintOf } from './core/paint'
 import { AgentError, askMake, type Draft } from './agentClient'
 import { lookHint } from './core/look'
 import { shapesFor, type Icon } from './core/model'
@@ -54,7 +55,7 @@ export function VariationDialog({ ed, icon, onClose, say }: { ed: Editor; icon: 
     try {
       const how = HOW[word.toLowerCase()] ?? `the "${word}" version`
       const ask = [`A variation of "${base}": ${how}. Keep the same idea, size, weight and style; change only what this variation needs.`, lookHint(ed.library.style, size)].filter(Boolean).join(' ')
-      const m = await askMake({ name, size, strokeWidth, ask, current: shapes.length ? shapes : undefined, siblings: pickSiblings(ed.library, size, icon.id, icon.tags), sketch: true, count: 3 }, stop.current.signal)
+      const m = await askMake({ name, size, strokeWidth, ask, current: shapes.length ? shapes : undefined, siblings: pickSiblings(ed.library, size, icon.id, icon.tags), sketch: true, count: 3, paint: paintOf(icon, size, ed.library.style) }, stop.current.signal)
       setDrafts(m.versions)
       setPick(0)
       if (!m.versions.length) setError('No drawings came back. Try again, or start from a copy.')

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { paintOfSet } from './core/paint'
 import { AgentError, askMake, usageText, type Draft, type StyleIcon, type Usage } from './agentClient'
 import { draftFit, fitScore, redrawHint, typicalOf, type FitIssue } from './core/fit'
 import { scaleShapes, shapesFor, styleSizes, styleStroke, type Library, type Shape } from './core/model'
@@ -146,7 +147,9 @@ export function GenerateDialog({ ed, initialNames, onClose }: { ed: Editor; init
     const typical = check ? typicalOf(ed.library) : undefined
     const hintAt = (s: number) => [note.trim(), tag.trim() && `These are all "${tag.trim()}" icons.`, lookHint(ed.library.style, s)].filter(Boolean).join(' ')
     const one = async (name: string, s: number, ask: string, guide: StyleIcon[]) => {
-      const m = await askMake({ name, size: s, strokeWidth: styleStroke(ed.library.style, s), ask: ask || undefined, siblings: guide, count: 1 }, signal)
+      // Filled or outline: the library's setting, else what most of the reference icons are.
+      const paint = ed.library.style?.paint ?? paintOfSet(guide.map((g) => g.shapes))
+      const m = await askMake({ name, size: s, strokeWidth: styleStroke(ed.library.style, s), ask: ask || undefined, siblings: guide, count: 1, paint }, signal)
       addUsage(m)
       return m.versions[0]
     }

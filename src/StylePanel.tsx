@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { paintOf } from './core/paint'
 import { askMake } from './agentClient'
 import { isBlank } from './core/export'
 import { atSize, endsVars, lookHint, lookOfLibrary, mergeLook, restyleIcon, restyleLibrary, type LookField } from './core/look'
@@ -103,7 +104,7 @@ export function StylePanel({ ed, start, onClose }: { ed: Editor; start?: { style
       pick.map((icon) => {
         const s = icon.source
         const ask = ['Redraw this icon in the library’s new look. Keep the same idea and layout.', lookHint(merged, s)].filter(Boolean).join(' ')
-        return askMake({ name: icon.name, size: s, strokeWidth: styleStroke(merged, s), ask, current: shapesFor(icon, s), count: 1 })
+        return askMake({ name: icon.name, size: s, strokeWidth: styleStroke(merged, s), ask, current: shapesFor(icon, s), count: 1, paint: icon.paint ?? merged.paint ?? paintOf(icon, s) })
       }),
     )
     const next = new Map<string, Shape[]>()

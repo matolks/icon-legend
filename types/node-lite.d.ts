@@ -73,7 +73,8 @@ declare module 'node:child_process' {
 declare module 'node:fs/promises' {
   export function mkdtemp(prefix: string): Promise<string>
   export function readFile(path: string, enc: 'utf8'): Promise<string>
-  export function writeFile(path: string, data: string): Promise<void>
+  export function readFile(path: string): Promise<Uint8Array>
+  export function writeFile(path: string, data: string | Uint8Array): Promise<void>
   export function rm(path: string, opts?: { recursive?: boolean; force?: boolean }): Promise<void>
 }
 

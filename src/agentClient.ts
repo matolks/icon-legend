@@ -1,4 +1,5 @@
 import type { Finding } from './core/checks'
+import type { IconPaint, RefineLevel } from './core/paint'
 import type { Shape } from './core/model'
 import type { TagPlan } from './core/tags'
 
@@ -8,7 +9,7 @@ import type { TagPlan } from './core/tags'
  */
 
 export type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number }
-export type Draft = { shapes: Shape[]; note: string; errors: string[]; findings: Finding[]; rounds: number; usage: Usage }
+export type Draft = { shapes: Shape[]; note: string; errors: string[]; findings: Finding[]; rounds: number; usage: Usage; overlap?: number }
 export type Health = {
   ready: boolean
   model: string | null
@@ -51,7 +52,7 @@ export const setModel = (backend: 'api' | 'claude' | 'codex', model: string) => 
 /** Add Icon Legend to Claude Code or Codex with their own mcp add command. fix: remove the old entry first. */
 export const addToAgent = (agent: 'claude-code' | 'codex', fix = false) => call<{ ok: boolean; message: string }>('/api/agents/add', { agent, fix })
 
-export type EditAsk = { shapes: Shape[]; size: number; strokeWidth: number; selection: string[]; prompt: string }
+export type EditAsk = { shapes: Shape[]; size: number; strokeWidth: number; selection: string[]; prompt: string; paint?: IconPaint }
 export const askEdit = (ask: EditAsk, signal?: AbortSignal) => call<Draft>('/api/edit', ask, signal)
 
 export const usageText = (u: Usage) => {
@@ -65,6 +66,9 @@ export const askTags = (ask: TagAsk, signal?: AbortSignal) => call<TagAnswer>('/
 
 export type StyleIcon = { name: string; shapes: Shape[] }
 /** sketch: current is a rough sketch to clean up, not a drawing to replace. */
-export type MakeAsk = { name: string; size: number; strokeWidth: number; ask?: string; current?: Shape[]; siblings?: StyleIcon[]; count?: number; sketch?: boolean }
+export type MakeAsk = { name: string; size: number; strokeWidth: number; ask?: string; current?: Shape[]; siblings?: StyleIcon[]; count?: number; sketch?: boolean; paint?: IconPaint }
 export type Made = { versions: Draft[]; failed: string[]; usage: Usage }
 export const askMake = (ask: MakeAsk, signal?: AbortSignal) => call<Made>('/api/make', ask, signal)
+export type RefineAsk = { name: string; shapes: Shape[]; size: number; strokeWidth: number; level: RefineLevel; paint?: IconPaint; ask?: string; siblings?: StyleIcon[]; count?: number }
+export type Refined = Made & { strayed: number }
+export const askRefine = (ask: RefineAsk, signal?: AbortSignal) => call<Refined>('/api/refine', ask, signal)

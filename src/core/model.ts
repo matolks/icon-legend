@@ -37,7 +37,16 @@ export type Shape = { id: string; contours: Contour[]; fill: boolean; stroke: bo
 export type Variant = { strokeWidth: number; shapes: Shape[] | null }
 /** `tags` group icons on Home, so the library can be filtered. */
 /** `variantOf`: the id of the icon this is a variation of (Bell off of Bell). Grouped under it. */
-export type Icon = { id: string; name: string; source: number; variants: Record<number, Variant>; tags?: string[]; variantOf?: string }
+export type Icon = {
+  id: string
+  name: string
+  source: number
+  variants: Record<number, Variant>
+  tags?: string[]
+  variantOf?: string
+  /** Outline or filled for this icon, when it differs from what its drawing shows. Missing: read from the drawing. */
+  paint?: 'outline' | 'filled'
+}
 /** `tagColors` holds the colours picked for tags; a tag without one gets a steady default from {@link tagColor}. */
 /**
  * How a library draws: which sizes every icon gets and the stroke at each. Missing values

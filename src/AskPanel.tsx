@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { AgentError, askEdit, askMake, health, usageText, type Draft, type Usage } from './agentClient'
+import { AgentError, askEdit, askMake, askRefine, health, usageText, type Draft, type Usage } from './agentClient'
 import type { Selection } from './Canvas'
 import { lookHint, lookOfIcon, notesHint } from './core/look'
 import type { Shape } from './core/model'
+import { detectPaint, paintOf, paintRules, REFINE_LEVELS, type IconPaint, type RefineLevel } from './core/paint'
 import { pickSiblings } from './core/siblings'
 import { Panel } from './Panel'
 import { StylePanel } from './StylePanel'
@@ -55,6 +56,8 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
   // After a refine is used, offer to take its look for the whole library.
   const [offer, setOffer] = useState(false)
   const [styling, setStyling] = useState(false)
+  // How far a whole-icon Refine may go, from tidying to redrawing.
+  const [level, setLevel] = useState<RefineLevel>('clean')
   const base = useRef<{ shapes: Shape[]; iconId: string; size: number } | null>(null)
   const abort = useRef<AbortController | null>(null)
   const strip = useRef<HTMLDivElement>(null)
@@ -62,6 +65,8 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
   const { size, shapes, icon, variant } = ed
   const named = !!icon.name?.trim() && icon.name.trim().toLowerCase() !== 'untitled'
   const selected = sel.shapes.length
+  const paint: IconPaint = paintOf(icon, size, ed.library.style)
+  const seen = detectPaint(shapes)
 
   // Say up front if the helper isn't set up, instead of after a press.
   useEffect(() => {
@@ -101,7 +106,7 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
         // A change to the selected shapes: separate tries at the same ask.
         const notes = notesHint(ed.library.style)
         const prompt = `${said || 'Refine the selected shapes: cleaner geometry, reads better at real size, same idea.'}${notes ? `\n\n(${notes})` : ''}`
-        const tries = await Promise.allSettled(Array.from({ length: count }, () => askEdit({ shapes, size, strokeWidth: variant.strokeWidth, selection: sel.shapes, prompt }, signal)))
+        const tries = await Promise.allSettled(Array.from({ length: count }, () => askEdit({ shapes, size, strokeWidth: variant.strokeWidth, selection: sel.shapes, prompt, paint }, signal)))
         for (const t of tries) {
           if (t.status === 'fulfilled') {
             versions.push(t.value)
@@ -109,11 +114,21 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
           }
         }
         if (!versions.length) throw tries.find((t) => t.status === 'rejected')!.reason
+      } else if (mode === 'refine') {
+        // The whole icon: edited in place and held to its silhouette, unless it may be redrawn.
+        const siblings = pickSiblings(ed.library, size, icon.id, icon.tags)
+        const ask = [said, lookHint({ ...ed.library.style, paint: undefined }, size)].filter(Boolean).join(' ')
+        const m = await askRefine({ name: icon.name || 'Untitled', shapes, size, strokeWidth: variant.strokeWidth, level, paint, ask: ask || undefined, siblings, count }, signal)
+        versions = m.versions
+        usage = m.usage
+        if (m.strayed) say(m.strayed === 1 ? 'One version lost the icon’s shape, so it was left out.' : `${m.strayed} versions lost the icon’s shape, so they were left out.`)
+        if (!versions.length) throw new AgentError('Every version drifted too far from your drawing. Try again, or pick Redraw to let it change the shape.')
       } else {
         const siblings = pickSiblings(ed.library, size, icon.id, icon.tags)
-        const ask = [said, lookHint(ed.library.style, size)].filter(Boolean).join(' ')
+        // This icon's own paint wins over the library's, so a filled icon in an outline library stays filled.
+        const ask = [said, lookHint({ ...ed.library.style, paint: undefined }, size)].filter(Boolean).join(' ')
         const m = await askMake(
-          { name: icon.name || 'Untitled', size, strokeWidth: variant.strokeWidth, ask: ask || undefined, current: shapes.length ? shapes : undefined, siblings, sketch: mode !== 'new', count },
+          { name: icon.name || 'Untitled', size, strokeWidth: variant.strokeWidth, ask: ask || undefined, current: shapes.length ? shapes : undefined, siblings, sketch: mode !== 'new', count, paint },
           signal,
         )
         versions = m.versions
@@ -185,11 +200,38 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
             <button onClick={() => abort.current?.abort()}>Stop</button>
           </div>
         ) : (
+          <>
+          <div className="ask-paint" role="radiogroup" aria-label="Drawn as">
+            <span className="hint">Drawn as</span>
+            {(['outline', 'filled'] as const).map((p) => (
+              <button key={p} role="radio" aria-checked={paint === p} className={paint === p ? 'chip on' : 'chip'} onClick={() => ed.setIconPaint(p === seen && !icon.paint ? undefined : p)} title={paintRules(p, size)}>
+                {p === 'outline' ? 'Outline' : 'Filled'}
+              </button>
+            ))}
+            {icon.paint ? (
+              <button className="link" onClick={() => ed.setIconPaint(undefined)} title="Go back to reading it from the drawing">
+                Auto
+              </button>
+            ) : (
+              <span className="hint" title="Read from the drawing. Pick one to set it for this icon.">
+                auto
+              </span>
+            )}
+          </div>
+          {!selected && shapes.length > 0 && (
+            <div className="ask-level" role="radiogroup" aria-label="How far Refine goes">
+              {REFINE_LEVELS.map((l) => (
+                <button key={l.id} role="radio" aria-checked={level === l.id} className={level === l.id ? 'chip on' : 'chip'} onClick={() => setLevel(l.id)} title={l.hint}>
+                  {l.label}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="ask-modes">
             <button
               disabled={!shapes.length}
               onClick={() => run('refine')}
-              title={selected ? `Claude changes the ${selected === 1 ? 'selected shape' : `${selected} selected shapes`} three ways` : shapes.length ? 'Keeps your idea and tidies it up three ways, in the library’s style' : 'Draw or sketch something first'}
+              title={selected ? `Claude changes the ${selected === 1 ? 'selected shape' : `${selected} selected shapes`} three ways` : shapes.length ? `${REFINE_LEVELS.find((l) => l.id === level)!.hint}, three ways` : 'Draw or sketch something first'}
             >
               Refine
             </button>
@@ -204,6 +246,7 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
               Style tips
             </button>
           </div>
+          </>
         )}
         {showDirection ? (
           <input className="ask-input" value={direction} autoFocus placeholder="Direction, like “rounder” or “fewer parts” (optional)" onChange={(e) => setDirection(e.target.value)} disabled={!!busy} />

@@ -292,6 +292,10 @@ The panel on the right changes with what's selected. It can **combine** shapes, 
 
 **Ask Claude** has three modes: **Refine** cleans up what's there (or just the selected shapes), **Generate new** draws it fresh from its name, and **Style tips** says what's off against the library and can redraw it to fit. A direction ("make it rounder") is optional.
 
+**Refine** on a whole icon goes as far as you pick: **Tidy** keeps every shape and only snaps it to the grid and fixes padding and size, **Clean up** keeps the silhouette but traces messy paths more simply and fixes thin bits and gaps, and **Redraw** draws the idea again. Tidy and Clean up are checked against your drawing, and a version that loses its shape is sent back, then left out.
+
+**Drawn as** sets an icon to **Outline** or **Filled**. It's read from the drawing unless you pick one, so a filled icon in an outline library stays filled. Filled icons are drawn as solid silhouettes, with details cut out and gaps at least 1.5 px at 24. Claude gets the shapes, the same drawing as SVG, and a picture of it, including through Claude Code and Codex.
+
 You always get three options to step through beside **Current**, your drawing, which always stays. Press **Keep** under the ones you like and ask again: only the others are redrawn. Nothing changes until you press **Use this** (one undo step) or **Keep as new icon**, which adds it as a variation.
 
 </details>
