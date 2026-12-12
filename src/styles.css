@@ -98,6 +98,8 @@ input.name:hover, input.name:focus { background: var(--sheet); border-color: var
 .ex-note.error { color: var(--magenta); }
 .ex-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .ex-gap { flex: 1; }
+.ex-swatch { width: 14px; height: 14px; flex: none; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--hairline); }
+.snap input[type=color] { width: 24px; height: 20px; padding: 0; border: 1px solid var(--hairline); border-radius: 3px; background: none; }
 .delete-dialog { width: min(440px, calc(100vw - 32px)); }
 .del-head { display: flex; gap: 14px; align-items: flex-start; }
 .del-head h2 { margin: 0 0 6px; font: 700 19px/1.15 var(--display); letter-spacing: -0.02em; font-variation-settings: 'wdth' 80; color: var(--ink); }

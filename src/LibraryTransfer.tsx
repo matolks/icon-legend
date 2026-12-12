@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { downloadLibraryFile, downloadLibrarySvgs } from './download'
+import { downloadLibraryFile, downloadLibraryPngs, downloadLibrarySvgs } from './download'
 import { readLibrary, type LibEntry } from './libraries'
 import type { Library } from './core/model'
 
@@ -45,6 +45,16 @@ export function ExportLibraries({ entries, onClose }: { entries: LibEntry[]; onC
     setNote(n ? { text: `Downloaded ${plural(n, 'SVG')} in a ZIP, a folder per library.` } : { text: 'Those libraries have no drawn icons yet.', error: true })
   }
 
+  const asPngs = async () => {
+    setNote({ text: 'Making PNGs…' })
+    try {
+      const n = await downloadLibraryPngs(libs())
+      setNote(n ? { text: `Downloaded ${plural(n, 'PNG')} at 1x, 2x and 3x in a ZIP, in each library's theme icon colour.` } : { text: 'Those libraries have no drawn icons yet.', error: true })
+    } catch (e) {
+      setNote({ text: `No PNGs were made: ${(e as Error).message}`, error: true })
+    }
+  }
+
   return (
     <dialog ref={dialog} className="export-dialog" aria-labelledby="libx-title" onClose={onClose} onClick={onClick}>
       <div className="ex-body">
@@ -52,7 +62,7 @@ export function ExportLibraries({ entries, onClose }: { entries: LibEntry[]; onC
           <h2 id="libx-title">Export libraries</h2>
           <button aria-label="Close" className="ex-x" onClick={close}>×</button>
         </header>
-        <p className="hint">A library file keeps everything: icons, every size, tags, sizes and themes. SVGs are just the drawings, ready for an app.</p>
+        <p className="hint">A library file keeps everything: icons, every size, tags, sizes and themes. SVGs are just the drawings, ready for an app. PNGs come at 1x, 2x and 3x in the theme's icon colour.</p>
 
         <label className="ex-all">
           <input
@@ -82,6 +92,7 @@ export function ExportLibraries({ entries, onClose }: { entries: LibEntry[]; onC
         <p className={note?.error ? 'ex-note error' : 'ex-note'} role="status" aria-live="polite">{note?.text}</p>
         <footer className="ex-foot">
           <span className="ex-gap" />
+          <button disabled={!picked.length} onClick={asPngs}>PNGs (.zip)</button>
           <button disabled={!picked.length} onClick={asSvgs}>SVGs (.zip)</button>
           <button className="primary" disabled={!picked.length} onClick={asFile}>Library file</button>
         </footer>
