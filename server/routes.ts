@@ -11,7 +11,8 @@ import { askTags, type TagIcon } from './tags'
 
 export type Deps = { model: Model | null; backend?: 'api' | 'claude' | 'codex' | null; whyNoModel?: string; deflate: (b: Uint8Array) => Uint8Array; agents?: () => Promise<unknown>; addAgent?: (id: unknown) => Promise<{ ok: boolean; message: string }>
   setBackend?: (b: unknown) => Promise<{ ok: boolean; message: string }>
-  choice?: () => { choice: string; fixed: boolean }
+  setModel?: (backend: unknown, model: unknown) => Promise<{ ok: boolean; message: string }>
+  choice?: () => { choice: string; fixed: boolean; models?: Record<string, string>; modelFixed?: Record<string, boolean> }
 }
 
 export type Reply = { status: number; body: unknown }
@@ -83,6 +84,12 @@ export async function route(method: string, path: string, body: unknown, deps: D
     if (method === 'POST' && path === '/api/backend') {
       if (!deps.setBackend) return fail(404, 'No such route.')
       const r = await deps.setBackend((body as { backend?: unknown } | null)?.backend)
+      return r.ok ? ok(r) : fail(400, r.message)
+    }
+    if (method === 'POST' && path === '/api/model') {
+      if (!deps.setModel) return fail(404, 'No such route.')
+      const b = body as { backend?: unknown; model?: unknown } | null
+      const r = await deps.setModel(b?.backend, b?.model)
       return r.ok ? ok(r) : fail(400, r.message)
     }
     if (method === 'GET' && path === '/api/agents') return deps.agents ? ok(await deps.agents()) : fail(404, 'No such route.')

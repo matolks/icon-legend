@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import SCHEMA from '../supabase/schema.sql?raw'
-import { addToAgent, agentsStatus, health, setBackend, type AgentsAnswer, type AgentStatus, type Health } from './agentClient'
+import { addToAgent, agentsStatus, health, setBackend, setModel, type AgentsAnswer, type AgentStatus, type Health } from './agentClient'
+import { DEFAULT_API_MODEL, MODEL_ENV, MODEL_OPTIONS, modelLabel, type ModelBackend } from '../server/models'
 import { databaseProblem, databaseReady, databaseSource, listLibraries, loadLibrary, sqlEditorUrl, testConnection, type RemoteLibrary, type SetupReport } from './database'
 import { clearDbSettings, writeDbSettings } from './dbSettings'
 import { FIRST_RUN_EVENT, readFirstRun, writeFirstRun } from './firstRun'
@@ -492,7 +493,8 @@ export function buttonsPlan(state: Health | string | null, info: AgentsAnswer | 
   if (typeof state === 'string') return plan('off', "The helper isn't running, so these buttons can't draw yet.", [{ id: 'start', title: 'Start the helper', done: false }])
   if (state.ready) {
     const who = state.backend ? BACKEND_NAMES[state.backend] : 'the helper'
-    return plan('ready', `Drawing with ${who}${state.model ? ` · ${state.model}` : ''}.`)
+    const model = modelText(state)
+    return plan('ready', `Drawing with ${who}${model ? ` · ${model}` : ''}.`)
   }
   const running = { id: 'running', title: 'Helper running', done: true }
   const why = state.why ?? 'Nothing can draw yet.'
@@ -502,6 +504,72 @@ export function buttonsPlan(state: Health | string | null, info: AgentsAnswer | 
   if (info.helper.codex) return plan('step', why, [running, { id: 'use-codex', title: 'Draw with Codex', done: false }])
   if (info.helper.key) return plan('step', why, [running, { id: 'use-api', title: 'Draw with your API key', done: false }])
   return plan('step', why, [running, { id: 'install-claude', title: 'Install Claude Code and sign in', done: false }])
+}
+
+/** The model in use, in words: its label, or "its default model" for a tool left on its own default. */
+export function modelText(h: Health): string {
+  const b = h.backend
+  if (b && h.models) return b !== 'api' && !h.models[b] ? 'its default model' : modelLabel(b, h.models[b])
+  return h.model && h.model !== 'Claude Code' && h.model !== 'Codex' ? h.model : ''
+}
+
+/** The model one way draws with: a short list, Other for any name the tool takes, or the server/.env line that sets it. */
+function ModelPicker({ backend, h, busy, onPick }: { backend: ModelBackend; h: Health; busy: boolean; onPick: (b: ModelBackend, m: string) => void }) {
+  const value = h.models?.[backend] ?? ''
+  const options = MODEL_OPTIONS[backend]
+  const shown = backend === 'api' && !value ? DEFAULT_API_MODEL : value
+  const listed = options.find((o) => o.id === shown)
+  const [other, setOther] = useState(!listed)
+  const [text, setText] = useState(listed ? '' : value)
+  if (h.modelFixed?.[backend])
+    return (
+      <div className="set-model">
+        <div className="set-model-row">
+          <span>Model</span>
+          <code>{value}</code>
+        </div>
+        <p className="hint">Set by {MODEL_ENV[backend]} in server/.env. Remove that line to choose here.</p>
+      </div>
+    )
+  return (
+    <div className="set-model">
+      <label className="set-model-row">
+        <span>Model</span>
+        <select
+          value={other ? 'other' : shown}
+          disabled={busy}
+          onChange={(e) => {
+            if (e.target.value === 'other') return setOther(true)
+            setOther(false)
+            onPick(backend, e.target.value)
+          }}
+        >
+          {options.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.label}
+            </option>
+          ))}
+          <option value="other">Other…</option>
+        </select>
+      </label>
+      {other ? (
+        <form
+          className="set-model-other"
+          onSubmit={(e) => {
+            e.preventDefault()
+            onPick(backend, text.trim())
+          }}
+        >
+          <input value={text} onChange={(e) => setText(e.target.value)} placeholder={backend === 'codex' ? 'Any model Codex takes' : backend === 'api' ? 'like claude-sonnet-5-5' : 'like opus or claude-opus-5-5'} aria-label="Model name" spellCheck={false} />
+          <button type="submit" disabled={busy || !text.trim() || text.trim() === value}>
+            Use
+          </button>
+        </form>
+      ) : (
+        <p className="hint">{listed?.note}</p>
+      )}
+    </div>
+  )
 }
 
 /** Which coding agent to recommend: Claude Code, unless only Codex is on this computer. */
@@ -620,6 +688,19 @@ function AgentSection() {
         void load(true)
       })
   }
+  const chooseModel = (b: ModelBackend, model: string) => {
+    setBusy('pick')
+    setDrawFlash(null)
+    setModel(b, model)
+      .then(
+        (r) => setDrawFlash({ ok: r.ok, text: r.message }),
+        (e: Error) => setDrawFlash({ ok: false, text: e.message }),
+      )
+      .finally(() => {
+        setBusy('')
+        void load(true)
+      })
+  }
   const info = typeof list === 'object' ? list : null
   const setup = mcpSetup(info?.folder)
   const h = typeof state === 'object' ? state : null
@@ -675,17 +756,20 @@ function AgentSection() {
           const using = id !== 'auto' && h.ready && h.backend === id
           const codexAppOnly = id === 'codex' && info && !info.helper.codex && info.agents.some((a) => a.id === 'codex' && a.configured !== null)
           return (
-            <label key={id} className="set-agent-row set-pick">
-              <div className="set-agent-head">
-                <input type="radio" name="draw-with" checked={(h.choice ?? 'auto') === id} disabled={!!h.fixed || busy === 'pick'} onChange={() => pick(id)} />
-                <b>{id === 'auto' ? 'Auto' : helper!.name}</b>
-                {id === 'claude' && <span className="set-tag">Recommended</span>}
-                {id === 'auto' ? <span className="set-how">API key, then Claude Code, then Codex</span> : have !== null && <span className={`set-pill ${have ? 'on' : 'idle'}`}>{have ? helper!.yes : helper!.no}</span>}
-                {using && <span className="set-badge ok">In use</span>}
-              </div>
+            <div key={id} className="set-agent-row">
+              <label className="set-pick">
+                <div className="set-agent-head">
+                  <input type="radio" name="draw-with" checked={(h.choice ?? 'auto') === id} disabled={!!h.fixed || busy === 'pick'} onChange={() => pick(id)} />
+                  <b>{id === 'auto' ? 'Auto' : helper!.name}</b>
+                  {id === 'claude' && <span className="set-tag">Recommended</span>}
+                  {id === 'auto' ? <span className="set-how">API key, then Claude Code, then Codex</span> : have !== null && <span className={`set-pill ${have ? 'on' : 'idle'}`}>{have ? helper!.yes : helper!.no}</span>}
+                  {using && <span className="set-badge ok">In use</span>}
+                </div>
+              </label>
               {codexAppOnly && <p className="hint">Needs the codex command: npm i -g @openai/codex, then codex login.</p>}
               {id === 'api' && have === false && <p className="hint">Add ANTHROPIC_API_KEY to server/.env, then restart.</p>}
-            </label>
+              {id !== 'auto' && !using && have !== false && <ModelPicker backend={id} h={h} busy={busy === 'pick'} onPick={chooseModel} />}
+            </div>
           )
         })}
       </div>
@@ -699,13 +783,16 @@ function AgentSection() {
       p={bp}
       onCheck={recheck}
       flash={drawFlash}
-      steps={bp.steps.length > 0 && <Steps steps={bp.steps} body={buttonsBody} />}
+      steps={
+        bp.steps.length > 0 ? <Steps steps={bp.steps} body={buttonsBody} /> : h?.ready && h.backend && h.models && <ModelPicker key={h.backend} backend={h.backend} h={h} busy={busy === 'pick'} onPick={chooseModel} />
+      }
       other={picker || undefined}
       otherLabel="Change who draws"
       how={
         <>
           <p className="hint">The buttons talk to a small helper on your computer. npm run dev starts it with the app; {START} starts it alone.</p>
           <p className="hint">The helper asks Claude Code, Codex or the Anthropic API to draw. Claude Code and Codex use your own sign-in and count toward your limits. An API key stays in server/.env, never in the browser.</p>
+          <p className="hint">Each way keeps its own model. The API uses Opus 5.5 unless you pick another; Claude Code and Codex use their own default. ICON_AGENT_MODEL, ICON_AGENT_CLAUDE_MODEL and ICON_AGENT_CODEX_MODEL in server/.env win over the pick here.</p>
         </>
       }
     />

@@ -88,13 +88,23 @@ Being signed in to Claude Code covers the app buttons, not the coding agent side
 | Codex | The `codex` command: `npm i -g @openai/codex`, then `codex login` | Your ChatGPT plan |
 | API key | A key from [platform.claude.com](https://platform.claude.com) in `server/.env` | Pay per use |
 
+**Models.** Each option keeps its own model, picked on the App buttons card. The card shows the one in use.
+
+| Option | Default | You can pick |
+| --- | --- | --- |
+| API key | Opus 5.5 (`claude-opus-5-5`) | Sonnet 5.5, Haiku 5.5, Fable 5.2, or any model id |
+| Claude Code | Whatever Claude Code is set to | Opus, Sonnet, Haiku, or any name `claude --model` takes |
+| Codex | Whatever Codex is set to | Any name `codex --model` takes |
+
+`ICON_AGENT_MODEL` (API key), `ICON_AGENT_CLAUDE_MODEL` and `ICON_AGENT_CODEX_MODEL` in `server/.env` win over the pick. For older setups, `ICON_AGENT_MODEL` still sets Claude Code when nothing else does.
+
 <details>
 <summary>More on the helper</summary>
 
 <br>
 
 - For a key, copy `server/.env.example` to `server/.env` and fill in `ANTHROPIC_API_KEY`. The key never reaches the browser.
-- Your pick is saved in `.icon-legend/helper.json`. `ICON_AGENT_BACKEND=api`, `claude` or `codex` in `server/.env` wins over it.
+- Your picks are saved in `.icon-legend/helper.json`. `ICON_AGENT_BACKEND=api`, `claude` or `codex` in `server/.env` wins over it.
 - Codex means the `codex` command, not the Codex app on its own.
 - The helper looks for `claude` and `codex` on your PATH and where their installers usually put them. Set `ICON_AGENT_CLAUDE_BIN` or `ICON_AGENT_CODEX_BIN` in `server/.env` if yours is elsewhere.
 - Everyone uses their own key or sign-in. The helper only runs the command; it never reads your Claude Code or Codex login.

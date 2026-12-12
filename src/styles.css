@@ -1467,3 +1467,13 @@ button.ask-tab:hover:not(:disabled) { background: var(--sheet); border-color: va
 .set-more-body .hint:first-child { margin-top: 0; }
 .set-setup .set-pick .set-agent-head b { flex: none; }
 .set-setup .set-pick .set-agent-head .set-pill, .set-setup .set-pick .set-agent-head .set-how { margin: 0 0 0 auto; }
+/* The model picker on the App buttons card. */
+.set-model { margin-top: 12px; }
+.set-agent-row .set-model { margin: 8px 0 2px 24px; }
+.set-model-row { display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
+.set-model-row > span { min-width: 44px; font: 500 10px/1 var(--data); letter-spacing: 0.04em; text-transform: uppercase; color: var(--graphite); }
+.set-model-row select { flex: 0 1 220px; padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--sheet); color: var(--ink); font: 500 12.5px/1.2 var(--body); }
+.set-model-row code { font: 400 11.5px/1.4 var(--data); }
+.set-model .hint { margin: 6px 0 0 54px; }
+.set-model-other { display: flex; gap: 8px; margin: 8px 0 0 54px; }
+.set-model-other input { flex: 0 1 220px; min-width: 0; padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--sheet); font: 400 12px/1.2 var(--data); }

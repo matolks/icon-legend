@@ -9,7 +9,18 @@ import type { TagPlan } from './core/tags'
 
 export type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number }
 export type Draft = { shapes: Shape[]; note: string; errors: string[]; findings: Finding[]; rounds: number; usage: Usage }
-export type Health = { ready: boolean; model: string | null; backend?: 'api' | 'claude' | 'codex' | null; why?: string; choice?: 'auto' | 'api' | 'claude' | 'codex'; fixed?: boolean }
+export type Health = {
+  ready: boolean
+  model: string | null
+  backend?: 'api' | 'claude' | 'codex' | null
+  why?: string
+  choice?: 'auto' | 'api' | 'claude' | 'codex'
+  fixed?: boolean
+  /** The model each way draws with; '' is that tool's own default. */
+  models?: Record<'api' | 'claude' | 'codex', string>
+  /** Set in server/.env, so not changeable in Settings. */
+  modelFixed?: Record<'api' | 'claude' | 'codex', boolean>
+}
 
 export const START_HINT = 'Start the helper with npm run agent, or run the app with npm run dev, which starts it too.'
 
@@ -35,6 +46,8 @@ export type { AgentsAnswer, AgentStatus } from '../server/agents'
 export const agentsStatus = () => call<import('../server/agents').AgentsAnswer>('/api/agents')
 /** Pick how the app's buttons draw: auto, api, claude or codex. Remembered by the helper. */
 export const setBackend = (backend: string) => call<{ ok: boolean; message: string }>('/api/backend', { backend })
+/** Pick the model one way draws with. '' goes back to that tool's default. Remembered by the helper. */
+export const setModel = (backend: 'api' | 'claude' | 'codex', model: string) => call<{ ok: boolean; message: string }>('/api/model', { backend, model })
 /** Add Icon Legend to Claude Code or Codex with their own mcp add command. */
 export const addToAgent = (agent: 'claude-code' | 'codex') => call<{ ok: boolean; message: string }>('/api/agents/add', { agent })
 
