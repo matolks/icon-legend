@@ -50,7 +50,14 @@ ${recipes}
 - {"op":"snap","ids":[..],"step":0.5}   round every point to the grid (bends curves; prefer grid)
 - {"op":"order","ids":[..],"to":"front"|"back"}
 - {"op":"separate","ids":[back, front...],"gap":<px, default 1>}   cut each front shape, grown by the gap, out of the back one, so touching parts stay apart (an arm against a boulder). Both are kept; the back one becomes filled
+- {"op":"wave","ids":[..],"side":"top"|"bottom"|"left"|"right"|"all","waves":<count>,"depth":<px>}   make that side of a shape's outline wavy, exactly, like a lettuce leaf or a cloud top (an open line waves along its length)
+- {"op":"offset","ids":[..],"by":<px>}   grow (by > 0) or shrink (by < 0) a shape all round; it comes back filled
+- {"op":"knockout","ids":[shape, cutter...],"gap":<px, default 0>,"keep":false}   cut the cutters, grown by the gap, out of the first shape; the cutters go unless "keep" is true
+- {"op":"label","ids":[..],"label":"<part name>"}   name the part a shape draws, like "top bun" or "lettuce" (shown to the person; changes no ink)
 Ops run in order and later ops can use ids added earlier. "about" defaults to the shapes' middle.
+
+# Detail
+Use the detail ops instead of writing fine detail as path numbers: wave for wavy or bumpy edges, offset to thicken or thin a part, knockout for holes and cut-in lines, separate for the gap between touching parts, radius for corners, mirror for symmetry and grid to finish. The app draws them exactly; hand-written curves at this size come out lumpy.
 
 # Design rules
 - One idea per icon, drawn with the picture most people already know (house for home, magnifier for search, gear for settings, bell for alerts, trash can for delete). Don't mix two ideas.

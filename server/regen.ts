@@ -3,6 +3,7 @@ import { describeShapes } from '../src/core/ops'
 import { toFilled } from '../src/core/filled'
 import { KEEP, type IconPaint, type RefineLevel } from '../src/core/paint'
 import { draw, type Draft } from './agent'
+import { examplesText } from './examples'
 import { addUsage, ModelError, NO_USAGE, type Model, type Usage } from './claude'
 
 /**
@@ -46,11 +47,18 @@ const SKETCH_LINES = [
 /** The style reference: sibling icons as shape lists, trimmed so the prompt stays small. */
 export function styleContext(siblings: StyleIcon[] = [], current?: Shape[], sketch = false, paint?: IconPaint): string {
   const parts: string[] = []
-  const usable = siblings.filter((s) => s.shapes.length && s.shapes.length <= 30).slice(0, 4)
+  // The library's own icons, the ones with the most to them first: those show its detail best.
+  const usable = siblings
+    .filter((s) => s.shapes.length && s.shapes.length <= 30)
+    .map((s, i) => ({ s, i, weight: s.shapes.reduce((n, x) => n + x.contours.reduce((m, c) => m + c.nodes.length, 0), 0) }))
+    .sort((a, b) => b.weight - a.weight || a.i - b.i)
+    .slice(0, 4)
+    .map(({ s }) => s)
   if (usable.length) {
     parts.push('Icons already in this library, to match in stroke, corner rounding, fill and how much detail they carry:')
     for (const s of usable) parts.push(`${s.name}: ${JSON.stringify(describeShapes(s.shapes).map(({ kind, fill, stroke, d }) => ({ kind, fill, stroke, d })))}`)
   }
+  parts.push(examplesText(paint))
   if (current?.length && sketch)
     parts.push(
       `The current drawing. Follow its idea and composition, but rebuild it cleanly: use the recipe shapes (rect, ellipse, star, polygon…) where they fit instead of freehand paths, snap to whole or half pixels, and keep ${paint === 'filled' ? 'it filled: the outer edge as one solid silhouette and the lines inside it cut out as gaps, never a filled-in blob' : "strokes and corners in the library's style"}: ${JSON.stringify(describeShapes(current).map(({ kind, fill, stroke, d }) => ({ kind, fill, stroke, d })))}`,
@@ -77,6 +85,7 @@ export async function makeVersions(job: MakeJob, model: Model, deflate: (b: Uint
           context,
           effort: 'medium',
           rounds: 2,
+          review: 1,
           paint: job.paint,
           ...(sketch ? { source: job.current } : {}),
         },
@@ -109,6 +118,11 @@ export type RefineJob = {
   ask?: string
   siblings?: StyleIcon[]
   count?: number
+  /**
+   * Shape ids to refine one at a time, the rest held still. Each version goes through them in
+   * order, so a later part sees the earlier ones already refined. Empty or missing: the whole icon.
+   */
+  parts?: string[]
 }
 /** Refine results; `strayed` counts versions left out because they lost the original's silhouette. */
 export type Refined = Made & { strayed: number }
@@ -139,26 +153,67 @@ export async function refineVersions(job: RefineJob, model: Model, deflate: (b: 
   const target = job.paint === 'filled' ? toFilled(job.shapes, job.size, job.strokeWidth).shapes : job.shapes
   const base = job.level === 'tidy' ? TIDY : CLEAN
   const context = styleContext(job.siblings, undefined, false, job.paint)
-  const runs = await Promise.allSettled(
-    Array.from({ length: count }, (_, n) =>
-      draw(
+  const line = (n: number) => (job.level === 'clean' && count > 1 ? CLEAN_LINES[n % CLEAN_LINES.length] : '')
+  const review = job.level === 'tidy' ? 0 : 1
+  const ids = new Set(job.shapes.map((s) => s.id))
+  const parts = (job.parts ?? []).filter((id, i, all) => ids.has(id) && all.indexOf(id) === i)
+  const whole = (n: number) =>
+    draw(
+      {
+        shapes: job.shapes,
+        size: job.size,
+        strokeWidth: job.strokeWidth,
+        ask: [`This is "${job.name}".`, base, line(n), job.ask ?? ''].filter(Boolean).join(' '),
+        context: context || undefined,
+        effort: 'medium',
+        rounds: 3,
+        review,
+        paint: job.paint,
+        keep: { shapes: target, min },
+        source: job.shapes,
+      },
+      model,
+      deflate,
+    )
+  // One part at a time, the rest held still; each part starts from the drawing as the last one left it.
+  const byPart = async (n: number): Promise<Draft> => {
+    let shapes = job.shapes
+    let out: Draft | undefined
+    const notes: string[] = []
+    let usage = NO_USAGE
+    let rounds = 0
+    const errors: string[] = []
+    for (const id of parts) {
+      const label = shapes.find((s) => s.id === id)?.label
+      const part = label ? `the ${label} (shape ${id})` : `shape ${id}`
+      const d = await draw(
         {
-          shapes: job.shapes,
+          shapes,
           size: job.size,
           strokeWidth: job.strokeWidth,
-          ask: [`This is "${job.name}".`, base, job.level === 'clean' && count > 1 ? CLEAN_LINES[n % CLEAN_LINES.length] : '', job.ask ?? ''].filter(Boolean).join(' '),
+          only: [id],
+          ask: [`This is "${job.name}". Work on one part only: ${part}. The other shapes are fixed and can't change; keep this part fitting against them, gaps included.`, base, line(n), job.ask ?? ''].filter(Boolean).join(' '),
           context: context || undefined,
           effort: 'medium',
-          rounds: 3,
+          rounds: 2,
+          review,
           paint: job.paint,
           keep: { shapes: target, min },
           source: job.shapes,
         },
         model,
         deflate,
-      ),
-    ),
-  )
+      )
+      shapes = d.shapes
+      usage = addUsage(usage, d.usage)
+      rounds += d.rounds
+      errors.push(...d.errors)
+      if (d.note) notes.push(label ? `${label[0].toUpperCase()}${label.slice(1)}: ${d.note}` : d.note)
+      out = d
+    }
+    return { ...out!, shapes, note: notes.join(' '), errors, usage, rounds }
+  }
+  const runs = await Promise.allSettled(Array.from({ length: count }, (_, n) => (parts.length ? byPart(n) : whole(n))))
   const versions: Draft[] = []
   const failed: string[] = []
   let strayed = 0
