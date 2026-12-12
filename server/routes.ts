@@ -9,7 +9,7 @@ import { askTags, type TagIcon } from './tags'
  * Every route takes and returns JSON.
  */
 
-export type Deps = { model: Model | null; backend?: 'api' | 'claude' | 'codex' | null; whyNoModel?: string; deflate: (b: Uint8Array) => Uint8Array; agents?: () => Promise<unknown>; addAgent?: (id: unknown) => Promise<{ ok: boolean; message: string }>
+export type Deps = { model: Model | null; backend?: 'api' | 'claude' | 'codex' | null; whyNoModel?: string; deflate: (b: Uint8Array) => Uint8Array; agents?: () => Promise<unknown>; addAgent?: (id: unknown, fix?: boolean) => Promise<{ ok: boolean; message: string }>
   setBackend?: (b: unknown) => Promise<{ ok: boolean; message: string }>
   setModel?: (backend: unknown, model: unknown) => Promise<{ ok: boolean; message: string }>
   choice?: () => { choice: string; fixed: boolean; models?: Record<string, string>; modelFixed?: Record<string, boolean> }
@@ -95,7 +95,8 @@ export async function route(method: string, path: string, body: unknown, deps: D
     if (method === 'GET' && path === '/api/agents') return deps.agents ? ok(await deps.agents()) : fail(404, 'No such route.')
     if (method === 'POST' && path === '/api/agents/add') {
       if (!deps.addAgent) return fail(404, 'No such route.')
-      const r = await deps.addAgent((body as { agent?: unknown } | null)?.agent)
+      const b = body as { agent?: unknown; fix?: unknown } | null
+      const r = await deps.addAgent(b?.agent, b?.fix === true)
       return r.ok ? ok(r) : fail(400, r.message)
     }
     if (method === 'POST' && path === '/api/edit') return await edit((body ?? {}) as EditBody, deps)

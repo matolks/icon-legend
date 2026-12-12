@@ -107,14 +107,18 @@ const agents = () =>
   )
 
 // The one write to another app: on a button press, the agent's own `mcp add` command adds Icon Legend.
-const add = (id: unknown) =>
-  addAgent(id, {
-    folder: process.cwd(),
-    join,
-    exists: existsSync,
-    env: { ...env, ICON_AGENT_CLAUDE_BIN: bins.claude ?? undefined, ICON_AGENT_CODEX_BIN: bins.codex ?? undefined },
-    run: (cmd, args, opts) => runCommand(cmd, args, { ...opts, env: cliEnv(process.env) }),
-  })
+const add = (id: unknown, fix?: boolean) =>
+  addAgent(
+    id,
+    {
+      folder: process.cwd(),
+      join,
+      exists: existsSync,
+      env: { ...env, ICON_AGENT_CLAUDE_BIN: bins.claude ?? undefined, ICON_AGENT_CODEX_BIN: bins.codex ?? undefined },
+      run: (cmd, args, opts) => runCommand(cmd, args, { ...opts, env: cliEnv(process.env) }),
+    },
+    fix,
+  )
 
 // The picker on Settings > Agents: switch how the buttons draw, and remember it.
 async function setBackend(next: unknown) {

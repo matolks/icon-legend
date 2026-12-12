@@ -78,7 +78,7 @@ describe('screens', () => {
     expect(html).toContain('Suggested')
   })
 
-  it('says which coding agents are connected, and how to connect the rest', async () => {
+  it('says which coding agents are connected, with one Add or Fix each', async () => {
     const { agentLine, ago, mcpSetup } = await import('./Settings')
     const now = Date.parse('2026-12-11T12:00:00Z')
     expect(ago('2026-12-11T11:55:00Z', now)).toBe('5 min ago')
@@ -86,18 +86,26 @@ describe('screens', () => {
     expect(used).toMatchObject({ on: true, pill: 'Connected' })
     expect(used.note).toMatch(/^Using the tools/)
     expect(agentLine({ id: 'claude-code', name: 'Claude Code', where: '~/.claude.json', configured: true })).toMatchObject({ on: true, pill: 'Added', note: expect.stringMatching(/Start a new Claude Code session/) })
+    expect(agentLine({ id: 'claude-code', name: 'Claude Code', configured: false }, false, true)).toMatchObject({ pill: 'Not added', action: 'add' })
     expect(agentLine({ id: 'cursor', name: 'Cursor', where: '~/.cursor/mcp.json', configured: false })).toMatchObject({ on: false, pill: 'Not added' })
-    expect(agentLine({ id: 'claude-code', name: 'Claude Code', where: '~/.claude.json', configured: false }, true).note).toMatch(/already drawing for this app's buttons/)
-    expect(agentLine({ id: 'codex', name: 'Codex', where: '~/.codex/config.toml', configured: false }, false, false).note).toMatch(/npm i -g @openai\/codex/)
+    expect(agentLine({ id: 'cursor', name: 'Cursor', configured: false }).action).toBeUndefined()
+    expect(agentLine({ id: 'claude-code', name: 'Claude Code', where: '~/.claude.json', configured: false }, true).note).toMatch(/drawing for the app's buttons/)
+    expect(agentLine({ id: 'codex', name: 'Codex', where: '~/.codex/config.toml', configured: false }, false, false)).toMatchObject({ pill: 'Not added', note: expect.stringMatching(/npm i -g @openai\/codex/) })
     expect(agentLine({ id: 'cursor', name: 'Cursor', configured: null }).note).toBe('Not found on this computer.')
+    // Codex installed but no config.toml yet: it can still be added, not "Not installed".
+    expect(agentLine({ id: 'codex', name: 'Codex', configured: null }, true, true)).toMatchObject({ pill: 'Not added', action: 'add' })
+    // Added from another copy of icon-legend, or not built here: Fix.
+    expect(agentLine({ id: 'claude-code', name: 'Claude Code', configured: true, stale: true }, false, true)).toMatchObject({ pill: 'Needs a fix', action: 'fix' })
+    expect(agentLine({ id: 'codex', name: 'Codex', configured: true }, false, true, false)).toMatchObject({ pill: 'Needs a fix', action: 'fix' })
+    expect(agentLine({ id: 'cursor', name: 'Cursor', configured: true, stale: true }).action).toBeUndefined()
     const s = mcpSetup('/u/icon-legend')
     expect(s.codexToml).toBe('[mcp_servers.icon-legend]\ncommand = "node"\nargs = ["/u/icon-legend/server/dist/mcp.mjs", "--library", "/u/icon-legend/my-icons.json"]')
     expect(s.claude).toBe('claude mcp add --scope user icon-legend -- node "/u/icon-legend/server/dist/mcp.mjs" --library "/u/icon-legend/my-icons.json"')
     expect(JSON.parse(s.json).mcpServers['icon-legend'].args[0]).toBe('/u/icon-legend/server/dist/mcp.mjs')
   })
 
-  it('gives each setup card one state and only the steps left', async () => {
-    const { buttonsPlan, agentsPlan } = await import('./Settings')
+  it('gives each setup card one state and one line', async () => {
+    const { buttonsPlan, agentsPlan, agentRows } = await import('./Settings')
     const agents = (over: Partial<import('./agentClient').AgentsAnswer['helper']>, claude: boolean | null, seen?: string) => ({
       folder: '/u/icon-legend',
       built: true,
@@ -105,29 +113,63 @@ describe('screens', () => {
       agents: [
         { id: 'claude-code' as const, name: 'Claude Code', configured: claude, seen },
         { id: 'codex' as const, name: 'Codex', configured: null },
+        { id: 'cursor' as const, name: 'Cursor', configured: null },
       ],
     })
     expect(buttonsPlan(null, null).pill).toBe('Checking…')
     expect(buttonsPlan('down', null)).toMatchObject({ state: 'off', pill: 'Off', steps: [{ id: 'start' }] })
-    expect(buttonsPlan({ ready: true, model: 'sonnet', backend: 'claude' }, null)).toMatchObject({ state: 'ready', pill: 'Ready', line: 'Drawing with Claude Code, with your sign-in · sonnet.' })
+    expect(buttonsPlan({ ready: true, model: 'sonnet', backend: 'claude' }, null)).toMatchObject({ state: 'ready', pill: 'Ready', line: 'Drawing with Claude Code · sonnet.' })
+    // Something else can draw: the row of choices is the fix, so no steps.
     const off = buttonsPlan({ ready: false, model: '', why: 'Codex was picked.' }, agents({}, false))
-    expect(off).toMatchObject({ state: 'step', pill: 'Needs one step', line: 'Codex was picked.' })
-    expect(off.steps.map((s) => [s.id, s.done])).toEqual([['running', true], ['use-claude', false]])
+    expect(off).toMatchObject({ state: 'step', pill: 'Needs a step', line: 'Codex was picked.', steps: [] })
     expect(buttonsPlan({ ready: false, model: '' }, agents({ claude: false }, null)).steps[1].id).toBe('install-claude')
 
     const { modelText } = await import('./Settings')
     const models = { api: '', claude: '', codex: '' }
-    expect(buttonsPlan({ ready: true, model: 'Claude Code', backend: 'claude', models }, null).line).toBe('Drawing with Claude Code, with your sign-in · its default model.')
+    expect(buttonsPlan({ ready: true, model: 'Codex', backend: 'codex', choice: 'codex', models }, null).line).toBe('Drawing with Codex · default model.')
+    expect(buttonsPlan({ ready: true, model: 'Claude Code', backend: 'claude', choice: 'auto', models }, null).line).toBe('Auto picked Claude Code · default model.')
     expect(modelText({ ready: true, model: 'claude-opus-5-5', backend: 'api', models })).toBe('Opus 5.5')
     expect(modelText({ ready: true, model: 'sonnet', backend: 'claude', models: { ...models, claude: 'sonnet' } })).toBe('Sonnet')
 
+    expect(agentRows(agents({}, false)).map((a) => a.id)).toEqual(['claude-code', 'codex'])
     expect(agentsPlan('down')).toMatchObject({ state: 'off', pill: 'Not checked' })
-    const add = agentsPlan(agents({}, false))
-    expect(add).toMatchObject({ state: 'step', pill: 'Needs 2 steps' })
-    expect(add.steps.map((s) => s.id)).toEqual(['installed', 'add', 'session'])
-    expect(agentsPlan(agents({}, true))).toMatchObject({ state: 'ready', line: 'Added to Claude Code. Open a new Claude Code session to load it.' })
-    expect(agentsPlan(agents({}, true, new Date().toISOString())).line).toMatch(/is using your libraries/)
-    expect(agentsPlan(agents({ claude: false }, null)).steps[0]).toMatchObject({ id: 'install', done: false })
+    expect(agentsPlan(agents({}, false))).toMatchObject({ state: 'step', pill: 'Needs a step', line: 'No agent has Icon Legend yet. Press Add on Claude Code.' })
+    expect(agentsPlan(agents({}, true))).toMatchObject({ state: 'ready', line: 'Added to Claude Code. Start a new Claude Code session to load it.' })
+    expect(agentsPlan(agents({}, true, new Date().toISOString())).line).toBe('Claude Code is using your libraries.')
+    expect(agentsPlan(agents({ claude: false }, null)).line).toBe('Install Claude Code or Codex, then add Icon Legend to it.')
+    const stale = agents({}, true)
+    stale.agents[0] = { ...stale.agents[0], stale: true } as never
+    expect(agentsPlan(stale)).toMatchObject({ state: 'step', line: 'Claude Code needs a fix.' })
+  })
+
+  it('offers who draws as one row of choices, with a reason on the ones that can’t', async () => {
+    const { choiceBlock, CHOICES } = await import('./Settings')
+    expect(CHOICES.map((c) => c.name)).toEqual(['Claude Code', 'Codex', 'API key', 'Auto'])
+    const info = { folder: '/u', built: true, agents: [], helper: { using: 'claude' as const, key: false, claude: true, codex: false } }
+    const h = { ready: true, model: 'Claude Code', backend: 'claude' as const, choice: 'claude' as const }
+    expect(choiceBlock('claude', h, info)).toBe('')
+    expect(choiceBlock('auto', h, info)).toBe('')
+    expect(choiceBlock('codex', h, info)).toMatch(/npm i -g @openai\/codex/)
+    expect(choiceBlock('api', h, info)).toMatch(/ANTHROPIC_API_KEY/)
+    expect(choiceBlock('codex', h, null)).toBe('')
+    expect(choiceBlock('claude', { ...h, choice: 'api', fixed: true }, info)).toMatch(/ICON_AGENT_BACKEND/)
+  })
+
+  it('shows Default, not Other, for a tool left on its own model, and the full model lists', async () => {
+    const { ModelPicker } = await import('./Settings')
+    const models = { api: '', claude: '', codex: '' }
+    const codex = renderToStaticMarkup(<ModelPicker backend="codex" h={{ ready: true, model: 'Codex', backend: 'codex', models }} busy={false} onPick={() => {}} />)
+    expect(codex).toMatch(/<option value="" selected="">Default<\/option>/)
+    expect(codex).not.toContain('aria-label="Model name"')
+    expect(codex).toContain('GPT-6.3 Astra')
+    const claude = renderToStaticMarkup(<ModelPicker backend="claude" h={{ ready: true, model: 'x', backend: 'claude', models: { ...models, claude: 'claude-opus-4-8' } }} busy={false} onPick={() => {}} />)
+    expect(claude).toMatch(/<option value="claude-opus-4-8" selected="">Opus 4.8<\/option>/)
+    expect(claude).toContain('label="Always the newest"')
+    const custom = renderToStaticMarkup(<ModelPicker backend="codex" h={{ ready: true, model: 'x', backend: 'codex', models: { ...models, codex: 'my-model' } }} busy={false} onPick={() => {}} />)
+    expect(custom).toContain('value="my-model"')
+    const fixed = renderToStaticMarkup(<ModelPicker backend="api" h={{ ready: true, model: 'x', backend: 'api', models: { ...models, api: 'claude-opus-5' }, modelFixed: { api: true, claude: false, codex: false } }} busy={false} onPick={() => {}} />)
+    expect(fixed).toContain('ICON_AGENT_MODEL')
+    expect(fixed).not.toContain('<select')
   })
 
   it('shows what new icons will match before drawing', async () => {
