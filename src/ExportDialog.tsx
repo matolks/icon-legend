@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_ID } from './libraries'
 import { databaseProblem, databaseReady, listSaved, saveIcons, statusOf, type DbStatus, type SavedIcon } from './database'
 import { isBlank } from './core/export'
-import { downloadIcons, save } from './download'
+import { downloadIcons, downloadIconsPng, save } from './download'
+import { themeIconColor } from './core/png'
 import { libraryToFile } from './core/libraryFile'
 import { Glyph } from './ProofStrip'
 import type { Editor } from './store'
@@ -25,6 +26,11 @@ export function ExportDialog({ ed, onClose }: { ed: Editor; onClose: () => void 
 
   const [chosen, setChosen] = useState<Set<string>>(() => new Set(isBlank(ed.icon) ? [] : [ed.icon.id]))
   const [sizeMode, setSizeMode] = useState<'all' | 'current'>('all')
+  const [format, setFormat] = useState<'svg' | 'png'>('svg')
+  const themeColor = themeIconColor(ed.library.style)
+  const [colorKind, setColorKind] = useState<'theme' | 'black' | 'white' | 'custom'>('theme')
+  const [custom, setCustom] = useState(/^#[0-9a-f]{6}$/i.test(themeColor) ? themeColor : '#000000')
+  const pngColor = { theme: themeColor, black: '#000000', white: '#ffffff', custom }[colorKind]
   const [saved, setSaved] = useState<Map<string, SavedIcon> | null>(null)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null)
@@ -56,8 +62,22 @@ export function ExportDialog({ ed, onClose }: { ed: Editor; onClose: () => void 
     setNote(null)
   }
 
-  const download = () => {
+  const download = async () => {
     const only = sizeMode === 'current' ? ed.size : undefined
+    if (format === 'png') {
+      setBusy(true)
+      setNote(null)
+      try {
+        const count = await downloadIconsPng(picked, only, ed.library.style, ed.library.name, pngColor)
+        if (count) setNote({ text: `Downloaded ${plural(count, 'PNG')} at 1x, 2x and 3x in a ZIP, with usage.md.` })
+        else setNote({ text: `None of those icons has a ${ed.size} px version.`, error: true })
+      } catch (e) {
+        setNote({ text: `No PNGs were made: ${(e as Error).message}`, error: true })
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
     const count = downloadIcons(picked, only, ed.library.style, ed.library.name)
     if (count) setNote({ text: count > 1 ? `Downloaded ${plural(count, 'file')}, with usage.md for which size goes where.` : 'Downloaded 1 file.' })
     else setNote({ text: `None of those icons has a ${ed.size} px version.`, error: true })
@@ -148,6 +168,26 @@ export function ExportDialog({ ed, onClose }: { ed: Editor; onClose: () => void 
               <option value="current">{ed.size} px only</option>
             </select>
           </label>
+          <label className="snap">
+            <span>Format</span>
+            <select value={format} onChange={(e) => setFormat(e.target.value as 'svg' | 'png')}>
+              <option value="svg">SVG</option>
+              <option value="png">PNG (1x, 2x, 3x)</option>
+            </select>
+          </label>
+          {format === 'png' && (
+            <label className="snap" title="SVGs follow the text colour. A PNG needs one fixed colour.">
+              <span>Colour</span>
+              <select value={colorKind} onChange={(e) => setColorKind(e.target.value as typeof colorKind)}>
+                <option value="theme">Theme icon colour</option>
+                <option value="black">Black</option>
+                <option value="white">White</option>
+                <option value="custom">Custom</option>
+              </select>
+              {colorKind === 'custom' && <input type="color" aria-label="Custom colour" value={custom} onChange={(e) => setCustom(e.target.value)} />}
+              {colorKind !== 'custom' && <span className="ex-swatch" style={{ background: pngColor }} aria-hidden />}
+            </label>
+          )}
           <span className="ex-gap" />
           <button title="Every icon, tag colour and style setting in one file, to back up or Load somewhere else" onClick={saveLibraryFile}>
             Library file
@@ -155,7 +195,7 @@ export function ExportDialog({ ed, onClose }: { ed: Editor; onClose: () => void 
           <button disabled={!picked.length || !databaseReady || busy} onClick={addToDatabase}>
             {busy ? 'Adding…' : 'Add to database'}
           </button>
-          <button className="primary" disabled={!picked.length} onClick={download}>Download</button>
+          <button className="primary" disabled={!picked.length || busy} onClick={download}>Download</button>
         </footer>
       </div>
     </dialog>

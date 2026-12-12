@@ -38,7 +38,7 @@ Everything is saved in your browser. A database and Claude are optional.
 | **Theme from your code** | Drop your CSS, Tailwind config or tokens file, or let your agent fill `theme.json`. Preview icons in your own colours, light and dark. |
 | **Where icons go** | Which size goes in buttons, tabs and list rows, plus tap area and spacing rules. Ships with every export and over MCP. |
 | **Works with your agent** | An MCP server for Claude Code, Codex, Cursor and Claude Desktop, with skills for drawing and theme setup. No API key needed. |
-| **Clean export** | SVGs that take the colour of the text around them (`currentColor`), one file or a ZIP per library. |
+| **Clean export** | SVGs that take the colour of the text around them (`currentColor`), one file or a ZIP per library. PNGs too, at 1x, 2x and 3x in a colour you pick. |
 
 ## Quick start
 
@@ -61,7 +61,7 @@ Open **http://localhost:5391**. You'll land on the Libraries screen with a **Get
 1. **Build library.** Name it and say what it's for ("a budgeting app"). The starter sets that fit are marked Suggested.
 2. **Pick starting icons.** Tick whole sets or single names, or add your own. Or start empty and draw.
 3. **Settle the look.** Claude draws the first 4. Keep the ones that look right and redraw the rest.
-4. **Export.** Download SVGs, or a library file to load back later.
+4. **Export.** Download SVGs or PNGs, or a library file to load back later.
 
 <!-- Screenshot: the editor with an icon open. ![Editor](docs/screens/editor.png) -->
 
@@ -222,7 +222,7 @@ A library is a set of icons that belong together, like everything for one app. "
 
 - **Build library** takes two steps: name it and say what it's for, then pick starting icons from 19 starter sets (Essentials, Media, Files, Travel, Health, Status and more), or none. Every name has its own tick, **Show all names** opens every set, and you can add your own.
 - **Import…** adds libraries from a file. If one is already here, you choose to keep both or replace it.
-- **Export…** downloads one, several or all libraries as a **library file** (to load back later or elsewhere) or as **SVGs** in a ZIP, a folder per library.
+- **Export…** downloads one, several or all libraries as a **library file** (to load back later or elsewhere), or as **SVGs** or **PNGs** in a ZIP, a folder per library.
 - The menu next to a library's name renames, duplicates or deletes it, and sets the sizes new icons start with.
 - **Load file…** inside a library brings icons in from a library file. You see what's in it and which are already here, and choose whether those get replaced.
 
@@ -350,7 +350,7 @@ The px for each role come from the theme. The guide also holds a few rules you c
 
 **Tags** group icons, like "navigation" or "files". Click a tag, then click icons to add or remove it. The library page filters by tag, name and file size.
 
-**Export** in a library downloads the icons you pick, at every size or one, as SVG files or a ZIP with `usage.md`. To move a whole library, use Export on the Libraries screen.
+**Export** in a library downloads the icons you pick, at every size or one, as SVG files or a ZIP with `usage.md`. Switch **Format** to PNG for transparent PNGs at 1x, 2x and 3x of each size (`home-24.png`, `home-24@2x.png`, `home-24@3x.png`). A PNG can't follow the text colour, so pick one: the theme's icon colour (default), black, white or your own. SVG stays the default. To move a whole library, use Export on the Libraries screen.
 
 </details>
 
