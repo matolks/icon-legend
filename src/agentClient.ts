@@ -48,8 +48,8 @@ export const agentsStatus = () => call<import('../server/agents').AgentsAnswer>(
 export const setBackend = (backend: string) => call<{ ok: boolean; message: string }>('/api/backend', { backend })
 /** Pick the model one way draws with. '' goes back to that tool's default. Remembered by the helper. */
 export const setModel = (backend: 'api' | 'claude' | 'codex', model: string) => call<{ ok: boolean; message: string }>('/api/model', { backend, model })
-/** Add Icon Legend to Claude Code or Codex with their own mcp add command. */
-export const addToAgent = (agent: 'claude-code' | 'codex') => call<{ ok: boolean; message: string }>('/api/agents/add', { agent })
+/** Add Icon Legend to Claude Code or Codex with their own mcp add command. fix: remove the old entry first. */
+export const addToAgent = (agent: 'claude-code' | 'codex', fix = false) => call<{ ok: boolean; message: string }>('/api/agents/add', { agent, fix })
 
 export type EditAsk = { shapes: Shape[]; size: number; strokeWidth: number; selection: string[]; prompt: string }
 export const askEdit = (ask: EditAsk, signal?: AbortSignal) => call<Draft>('/api/edit', ask, signal)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { effectiveModels, modelLabel, validModel } from './models'
+import { effectiveModels, MODEL_OPTIONS, modelLabel, validModel } from './models'
 
 describe('models for the app buttons', () => {
   it('lets server/.env win, then the saved pick, then each tool’s default', () => {
@@ -29,5 +29,19 @@ describe('models for the app buttons', () => {
     expect(modelLabel('api', 'claude-sonnet-5-5')).toBe('Sonnet 5.5')
     expect(modelLabel('claude', 'opus')).toBe('Opus')
     expect(modelLabel('codex', 'some-model')).toBe('some-model')
+    expect(modelLabel('codex', 'gpt-6.2-sol')).toBe('GPT-6.2 Sol')
+  })
+
+  it('lists each tool’s models once, with names every tool takes', () => {
+    for (const b of ['api', 'claude', 'codex'] as const) {
+      const ids = MODEL_OPTIONS[b].map((o) => o.id)
+      expect(new Set(ids).size).toBe(ids.length)
+      expect(ids.every(validModel)).toBe(true)
+    }
+    expect(MODEL_OPTIONS.api.map((o) => o.id)).toContain('claude-opus-4-8')
+    expect(MODEL_OPTIONS.claude.map((o) => o.id)).toEqual(expect.arrayContaining(['', 'opus', 'fable', 'claude-sonnet-5-5']))
+    expect(MODEL_OPTIONS.codex.map((o) => o.id)).toEqual(expect.arrayContaining(['', 'gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna']))
+    expect(MODEL_OPTIONS.claude[0].label).toBe('Default')
+    expect(MODEL_OPTIONS.codex[0].label).toBe('Default')
   })
 })

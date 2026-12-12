@@ -67,20 +67,20 @@ Open **http://localhost:5391**. You'll land on the Libraries screen with a **Get
 
 ## Set up Claude
 
-Claude works with Icon Legend in two separate ways. You can set up either, both or neither. **Settings → Agents** has a card for each: it says what it does, shows one state (Ready, Needs a step, or Off), and lists only the steps left, with the next one as a button.
+Claude works with Icon Legend in two separate ways. You can set up either, both or neither. **Settings → Agents** has a card for each, with one state (Ready, Needs a step, or Off) and one line saying where things stand.
 
 | | App buttons | Coding agents |
 | --- | --- | --- |
 | **What it does** | Ask Claude and Add icons draw for you, inside the app | Claude Code or Codex use your libraries while you code |
 | **Who calls whom** | The app asks Claude | Your agent calls Icon Legend's tools (MCP) |
 | **What you need** | Claude Code signed in, Codex, or an API key | The agent itself. No key. |
-| **Quickest setup** | Nothing, if Claude Code is signed in | **Add to Claude Code** in Settings |
+| **Quickest setup** | Nothing, if Claude Code is signed in | **Add** next to Claude Code in Settings |
 
 Being signed in to Claude Code covers the app buttons, not the coding agent side. Each needs its own step.
 
 ### App buttons
 
-`npm run dev` starts a small helper next to the app. It uses the first of these it finds, or the one you pick under **Change who draws** on the App buttons card:
+`npm run dev` starts a small helper next to the app. The App buttons card has one row of choices: **Claude Code**, **Codex**, **API key** and **Auto**. One tap switches and checks it. Auto takes your API key if there is one, then Claude Code, then Codex. A choice that can't draw yet is greyed out, and tapping it says why.
 
 | Option | What you need | Cost |
 | --- | --- | --- |
@@ -88,13 +88,13 @@ Being signed in to Claude Code covers the app buttons, not the coding agent side
 | Codex | The `codex` command: `npm i -g @openai/codex`, then `codex login` | Your ChatGPT plan |
 | API key | A key from [platform.claude.com](https://platform.claude.com) in `server/.env` | Pay per use |
 
-**Models.** Each option keeps its own model, picked on the App buttons card. The card shows the one in use.
+**Models.** Each option keeps its own model. The card shows one picker, for the option in use.
 
 | Option | Default | You can pick |
 | --- | --- | --- |
-| API key | Opus 5.5 (`claude-opus-5-5`) | Sonnet 5.5, Haiku 5.5, Fable 5.2, or any model id |
-| Claude Code | Whatever Claude Code is set to | Opus, Sonnet, Haiku, or any name `claude --model` takes |
-| Codex | Whatever Codex is set to | Any name `codex --model` takes |
+| API key | Opus 5.5 (`claude-opus-5-5`) | Sonnet 5.5, Haiku 5.5, Fable 5.2, Fable 5.1, Opus 5, Sonnet 5, Opus 4.8, or any model id |
+| Claude Code | Whatever Claude Code is set to | Opus, Sonnet, Haiku or Fable (always the newest), an exact version like `claude-sonnet-5-5`, or any name `claude --model` takes |
+| Codex | Whatever Codex is set to | GPT-6.3 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna and older ones, or any name `codex --model` takes. Which work can depend on your ChatGPT plan. |
 
 `ICON_AGENT_MODEL` (API key), `ICON_AGENT_CLAUDE_MODEL` and `ICON_AGENT_CODEX_MODEL` in `server/.env` win over the pick. For older setups, `ICON_AGENT_MODEL` still sets Claude Code when nothing else does.
 
@@ -114,7 +114,7 @@ Being signed in to Claude Code covers the app buttons, not the coding agent side
 
 ### Coding agents
 
-The easiest way is **Settings → Agents → Coding agents → Add to Claude Code** (or Codex). It runs that agent's own `mcp add` line for you, then tells you to open a new session. To do it by hand, run these from the `icon-legend` folder:
+The easiest way is **Settings → Agents → Coding agents**: each agent has one row with its state and one button. **Add** runs that agent's own `mcp add` line for you. **Fix** shows up when an agent was set up from another copy of icon-legend, or the MCP server isn't built here; it removes the old entry with the agent's own `mcp remove`, then adds it again. To do it by hand, run these from the `icon-legend` folder:
 
 **Claude Code**
 

@@ -91,24 +91,35 @@ export function readSeen(text: string | null): Seen {
   }
 }
 
-export type AgentStatus = { id: AgentId | 'other'; name: string; where?: string; configured: boolean | null; seen?: string; tools?: boolean }
+export type AgentStatus = { id: AgentId | 'other'; name: string; where?: string; configured: boolean | null; seen?: string; tools?: boolean; stale?: boolean }
+
+/** Paths compared without case or slash direction, and with JSON's doubled backslashes undone. */
+const plain = (s: string) => s.replace(/\\\\/g, '/').replace(/\\/g, '/').toLowerCase()
+
+/** Whether a config that lists Icon Legend runs this copy of it, not one in another folder. */
+export function pointsHere(text: string, folder: string): boolean {
+  return plain(text).includes(plain(`${folder}/server/dist/mcp.mjs`))
+}
 
 /**
  * One row per agent. configured is null when its config file isn't there (likely not
  * installed). seen and tools come from the MCP server's own note of who connected.
  */
-export function agentReport(infos: AgentInfo[], texts: Record<string, string | null>, seen: Seen): AgentStatus[] {
+export function agentReport(infos: AgentInfo[], texts: Record<string, string | null>, seen: Seen, folder?: string): AgentStatus[] {
   const rows: AgentStatus[] = infos.map((a) => {
     const text = texts[a.id]
     const clients = Object.entries(seen).filter(([n]) => clientKind(n) === a.id)
     const last = clients.sort((x, y) => y[1].at.localeCompare(x[1].at))[0]
+    const configured = text == null ? null : hasIconLegend(text, a.format)
     return {
       id: a.id,
       name: a.name,
       where: a.where,
-      configured: text == null ? null : hasIconLegend(text, a.format),
+      configured,
       seen: last?.[1].at,
       tools: clients.some(([, s]) => s.tools) || undefined,
+      // Added, but from another copy of icon-legend: it would read that copy's icons.
+      stale: (configured && folder && text && !pointsHere(text, folder)) || undefined,
     }
   })
   for (const [name, s] of Object.entries(seen)) if (!clientKind(name)) rows.push({ id: 'other', name, configured: true, seen: s.at, tools: s.tools })
@@ -143,7 +154,7 @@ export async function collectAgents(io: AgentsIo, using: Helper['using']): Promi
   return {
     folder: io.folder,
     built: io.exists(io.join(io.folder, 'server', 'dist', 'mcp.mjs')),
-    agents: agentReport(files, texts, seen),
+    agents: agentReport(files, texts, seen, io.folder),
     helper: { using, key: !!(io.env.ANTHROPIC_API_KEY || io.env.ANTHROPIC_AUTH_TOKEN), claude, codex },
   }
 }
@@ -164,8 +175,9 @@ export type AddIo = {
 /**
  * Add Icon Legend to Claude Code (for every project) or Codex with their own `mcp add`
  * command, building the MCP server first if needed. Only on a button press in Settings.
+ * fix: take out the old entry first with the agent's own `mcp remove`, so it points here.
  */
-export async function addAgent(id: unknown, io: AddIo): Promise<{ ok: boolean; message: string }> {
+export async function addAgent(id: unknown, io: AddIo, fix = false): Promise<{ ok: boolean; message: string }> {
   if (id !== 'claude-code' && id !== 'codex') return { ok: false, message: 'Only Claude Code and Codex can be added from here.' }
   const mcp = io.join(io.folder, 'server', 'dist', 'mcp.mjs')
   if (!io.exists(mcp)) {
@@ -177,13 +189,17 @@ export async function addAgent(id: unknown, io: AddIo): Promise<{ ok: boolean; m
   const args = ['node', ...mcpArgs(io.folder, io.join)]
   const bin = id === 'claude-code' ? io.env.ICON_AGENT_CLAUDE_BIN || 'claude' : io.env.ICON_AGENT_CODEX_BIN || 'codex'
   const cmd = id === 'claude-code' ? ['mcp', 'add', '--scope', 'user', 'icon-legend', '--', ...args] : ['mcp', 'add', 'icon-legend', '--', ...args]
-  const r = await io.run(bin, cmd, { cwd: io.folder, timeoutMs: 60_000 })
   const name = id === 'claude-code' ? 'Claude Code' : 'Codex'
+  if (fix) {
+    const gone = await io.run(bin, id === 'claude-code' ? ['mcp', 'remove', '--scope', 'user', 'icon-legend'] : ['mcp', 'remove', 'icon-legend'], { cwd: io.folder, timeoutMs: 60_000 })
+    if (gone.code === 127) return { ok: false, message: `${name} isn't installed here.` }
+  }
+  const r = await io.run(bin, cmd, { cwd: io.folder, timeoutMs: 60_000 })
   if (r.code === 127) return { ok: false, message: `${name} isn't installed here.` }
   const said = `${r.stdout}\n${r.stderr}`
   if (r.code !== 0) {
     if (/already exists/i.test(said)) return { ok: true, message: `${name} already has Icon Legend. Start a new ${name} session to use it.` }
     return { ok: false, message: `${name} said: ${said.trim().split('\n').slice(-2).join(' ').slice(0, 300) || `exit ${r.code}`}` }
   }
-  return { ok: true, message: `Added to ${name}. Start a new ${name} session and ask it to list Icon Legend's tools.` }
+  return { ok: true, message: fix ? `Fixed: ${name} now runs Icon Legend from this folder. Start a new ${name} session to use it.` : `Added to ${name}. Start a new ${name} session to use it.` }
 }

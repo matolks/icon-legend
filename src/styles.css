@@ -1479,6 +1479,17 @@ button.ask-tab:hover:not(:disabled) { background: var(--sheet); border-color: va
 .set-model .hint { margin: 6px 0 0 54px; }
 .set-model-other { display: flex; gap: 8px; margin: 8px 0 0 54px; }
 .set-model-other input { flex: 0 1 220px; min-width: 0; padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--sheet); font: 400 12px/1.2 var(--data); }
+/* Who draws: one row of choices, one tap each. */
+.set-choice { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 14px; padding: 3px; gap: 3px; border-radius: var(--r-md); background: rgb(20 24 27 / 0.06); }
+.set-choice button { height: 32px; padding: 0 8px; border: 0; border-radius: calc(var(--r-md) - 2px); background: transparent; color: var(--graphite); font: 600 12.5px/1 var(--body); white-space: nowrap; transition: background var(--fast) var(--ease), color var(--fast) var(--ease); }
+.set-choice button:hover:not(:disabled):not(.on) { background: rgb(20 24 27 / 0.06); color: var(--ink); }
+.set-choice button.on { background: var(--sheet); color: var(--ink); box-shadow: 0 1px 2px rgb(20 24 27 / 0.12); }
+.set-choice button.blocked { color: rgb(20 24 27 / 0.32); cursor: help; }
+.set-choice button:disabled { opacity: 0.6; }
+.set-setup .set-agent-list { margin-top: 12px; }
+.set-setup .set-agent-row:last-child { border-bottom: 0; }
+.set-setup .set-agent-row .set-agent-head b { flex: 1; }
+.hint.ok { color: #1f6e43; }
 
 /* Deleting a library */
 .libs-grid .home-x { z-index: 1; }

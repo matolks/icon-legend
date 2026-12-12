@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addAgent, agentFiles, agentReport, clientKind, collectAgents, hasIconLegend, noteClient, readSeen } from './agents'
+import { addAgent, agentFiles, agentReport, clientKind, collectAgents, hasIconLegend, noteClient, pointsHere, readSeen } from './agents'
 
 const CODEX = `model = "gpt-5"
 
@@ -48,6 +48,18 @@ describe('finding icon-legend in agent configs', () => {
       ['zed', true, false],
     ])
     expect(rows[1].seen).toBe('2026-12-11T11:00:00Z')
+  })
+
+  it('spots an entry that runs another copy of icon-legend', () => {
+    const here = JSON.stringify({ mcpServers: { 'icon-legend': { command: 'node', args: ['/app/server/dist/mcp.mjs'] } } })
+    const there = here.replace('/app/', '/old/icon-legend/')
+    expect(pointsHere(here, '/app')).toBe(true)
+    expect(pointsHere(there, '/app')).toBe(false)
+    expect(pointsHere(JSON.stringify({ args: ['C:\\Users\\v\\icon-legend\\server\\dist\\mcp.mjs'] }), 'C:\\Users\\v\\icon-legend')).toBe(true)
+    const files = agentFiles('linux', {})
+    const rows = agentReport(files, { 'claude-code': there, codex: null, cursor: here, 'claude-desktop': null }, {}, '/app')
+    expect(rows.find((r) => r.id === 'claude-code')).toMatchObject({ configured: true, stale: true })
+    expect(rows.find((r) => r.id === 'cursor')?.stale).toBeUndefined()
   })
 
   it('collects everything Settings shows without writing anything', async () => {
@@ -103,6 +115,17 @@ describe('adding Icon Legend to an agent', () => {
   it('takes "already exists" as done and says when the CLI is missing', async () => {
     expect((await addAgent('codex', io(true, () => ({ code: 1, stderr: 'Error: server icon-legend already exists' })).io)).ok).toBe(true)
     expect(await addAgent('codex', io(true, () => ({ code: 127 })).io)).toEqual({ ok: false, message: "Codex isn't installed here." })
+  })
+
+  it('fixes an old entry by removing it with the agent’s own command, then adding it again', async () => {
+    const t = io(true, () => ({ code: 0 }))
+    const r = await addAgent('claude-code', t.io, true)
+    expect(r).toMatchObject({ ok: true, message: expect.stringMatching(/^Fixed/) })
+    expect(t.calls.map((c) => c.args.slice(0, 2).join(' '))).toEqual(['mcp remove', 'mcp add'])
+    expect(t.calls[0].args).toEqual(['mcp', 'remove', '--scope', 'user', 'icon-legend'])
+    const c = io(true, (_cmd, args) => ({ code: args[1] === 'remove' ? 1 : 0, stderr: 'not found' }))
+    expect((await addAgent('codex', c.io, true)).ok).toBe(true)
+    expect(c.calls[0].args).toEqual(['mcp', 'remove', 'icon-legend'])
   })
 
   it('only adds to Claude Code or Codex', async () => {
