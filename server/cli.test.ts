@@ -3,7 +3,7 @@ import { deflateSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { makeRect } from '../src/core/geometry'
 import { draw } from './agent'
-import { completeJson, ModelError, scriptedModel } from './claude'
+import { completeJson, ModelError, scriptedModel, type Ask } from './claude'
 import { binPlaces, claudeCliModel, cliEnv, codexCliModel, findBin, flatten, pickModel, runCommand, type Run, type RunResult } from './cli'
 import { route } from './routes'
 import { askTags } from './tags'
@@ -19,6 +19,7 @@ function fakeRun(answer: (cmd: string, args: string[], input: string) => Partial
 }
 
 const ask = { system: 'Answer in JSON.', messages: [{ role: 'user' as const, content: 'hi' }] }
+const withPicture: Ask = { system: 's', messages: [{ role: 'user', content: [{ type: 'text', text: 'draw' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }, { type: 'text', text: 'Ask: x' }] }] }
 
 describe('picking a backend', () => {
   const tools = (have: string[]) => fakeRun((cmd) => ({ code: have.includes(cmd) ? 0 : 127 }))
@@ -54,7 +55,18 @@ describe('Claude Code backend', () => {
     expect(f.calls[0].input).toBe('hi')
     expect(f.calls[0].env?.ANTHROPIC_API_KEY).toBeUndefined()
     expect(f.calls[0].env?.PATH).toBe('/bin')
-    expect(m.images).toBe(false)
+    expect(m.images).toBe(true)
+  })
+  it('sends pictures as stream JSON and reads the result line', async () => {
+    const out = [JSON.stringify({ type: 'system', subtype: 'init' }), JSON.stringify({ type: 'result', is_error: false, result: '{"ops":[]}', usage: { input_tokens: 5 } })].join('\n')
+    const f = fakeRun(() => ({ stdout: out }))
+    const r = await claudeCliModel({ run: f.run }).complete(withPicture)
+    expect(r.text).toBe('{"ops":[]}')
+    expect(f.calls[0].args).toEqual(expect.arrayContaining(['--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose']))
+    const msg = JSON.parse(f.calls[0].input!) as { type: string; message: { content: { type: string; text?: string }[] } }
+    expect(msg.type).toBe('user')
+    expect(msg.message.content.map((b) => b.type)).toEqual(['text', 'image', 'text'])
+    expect(msg.message.content[0].text).toContain('draw')
   })
   it('explains a missing sign-in or tool', async () => {
     await expect(claudeCliModel({ run: fakeRun(() => ({ code: 1, stderr: 'Invalid API key · Please run /login' })).run }).complete(ask)).rejects.toThrow(/log in/)
@@ -76,6 +88,31 @@ describe('Codex backend', () => {
     // No system prompt flag: the instructions go first in the prompt.
     expect(f.calls[0].input).toMatch(/^<instructions>\nAnswer in JSON\./)
     expect(f.calls[0].env?.OPENAI_API_KEY).toBeUndefined()
+  })
+  it('attaches pictures as image files and names them in the prompt', async () => {
+    const { readFile, writeFile } = await import('node:fs/promises')
+    let png = 0
+    const f = fakeRun(async (_cmd, args) => {
+      const img = args.find((a) => a.startsWith('--image='))!.slice('--image='.length)
+      png = (await readFile(img)).length
+      await writeFile(args[args.indexOf('--output-last-message') + 1], '{"ops":[]}')
+      return { code: 0 }
+    })
+    expect((await codexCliModel({ run: f.run }).complete(withPicture)).text).toBe('{"ops":[]}')
+    expect(png).toBe(3)
+    expect(f.calls[0].input).toContain('[picture 1, attached as image 1]')
+    expect(f.calls[0].args.at(-1)).toBe('-')
+  })
+  it('asks again in text when this Codex takes no images', async () => {
+    const { writeFile } = await import('node:fs/promises')
+    const f = fakeRun(async (_cmd, args) => {
+      if (args.some((a) => a.startsWith('--image='))) return { code: 2, stderr: "error: unexpected argument '--image' found" }
+      await writeFile(args[args.indexOf('--output-last-message') + 1], '{"ops":[]}')
+      return { code: 0 }
+    })
+    expect((await codexCliModel({ run: f.run }).complete(withPicture)).text).toBe('{"ops":[]}')
+    expect(f.calls).toHaveLength(2)
+    expect(f.calls[1].input).toContain('[picture left out]')
   })
   it('says when it gave no answer', async () => {
     await expect(codexCliModel({ run: fakeRun(() => ({ code: 1, stderr: 'Not logged in' })).run }).complete(ask)).rejects.toThrow(/codex login/)

@@ -1,5 +1,6 @@
 import type { Shape } from '../src/core/model'
 import { describeShapes } from '../src/core/ops'
+import { KEEP, type IconPaint, type RefineLevel } from '../src/core/paint'
 import { draw, type Draft } from './agent'
 import { addUsage, NO_USAGE, type Model, type Usage } from './claude'
 
@@ -23,6 +24,8 @@ export type MakeJob = {
   count?: number
   /** current is the person's rough sketch: follow its idea and layout, and clean it up. */
   sketch?: boolean
+  /** Outline or filled. Filled icons are drawn as solid silhouettes. */
+  paint?: IconPaint
 }
 export type Made = { versions: Draft[]; failed: string[]; usage: Usage }
 
@@ -30,7 +33,7 @@ const LINES = [
   'Take the most familiar, expected way to show it, drawn cleanly.',
   'Try a different idea or composition from the obvious one: another metaphor, angle or crop.',
   'Make it as simple as it can be while still reading clearly at 16 px.',
-  'Lean on bolder, filled forms where the style allows.',
+  'Lean on bolder forms where the style allows.',
 ]
 
 const SKETCH_LINES = [
@@ -40,7 +43,7 @@ const SKETCH_LINES = [
 ]
 
 /** The style reference: sibling icons as shape lists, trimmed so the prompt stays small. */
-export function styleContext(siblings: StyleIcon[] = [], current?: Shape[], sketch = false): string {
+export function styleContext(siblings: StyleIcon[] = [], current?: Shape[], sketch = false, paint?: IconPaint): string {
   const parts: string[] = []
   const usable = siblings.filter((s) => s.shapes.length && s.shapes.length <= 30).slice(0, 4)
   if (usable.length) {
@@ -48,15 +51,17 @@ export function styleContext(siblings: StyleIcon[] = [], current?: Shape[], sket
     for (const s of usable) parts.push(`${s.name}: ${JSON.stringify(describeShapes(s.shapes).map(({ kind, fill, stroke, d }) => ({ kind, fill, stroke, d })))}`)
   }
   if (current?.length && sketch)
-    parts.push(`The person's rough sketch, drawn by hand. Follow its idea and composition, but rebuild it cleanly: use the recipe shapes (rect, ellipse, star, polygon…) where they fit instead of freehand paths, snap to whole or half pixels, and keep strokes and corners in the library's style: ${JSON.stringify(describeShapes(current).map(({ kind, d }) => ({ kind, d })))}`)
-  else if (current?.length) parts.push(`The drawing being replaced (ideas only; don't copy it): ${JSON.stringify(describeShapes(current).map(({ d }) => d))}`)
+    parts.push(
+      `The current drawing. Follow its idea and composition, but rebuild it cleanly: use the recipe shapes (rect, ellipse, star, polygon…) where they fit instead of freehand paths, snap to whole or half pixels, and keep ${paint === 'filled' ? 'it filled, as solid silhouettes' : "strokes and corners in the library's style"}: ${JSON.stringify(describeShapes(current).map(({ kind, fill, stroke, d }) => ({ kind, fill, stroke, d })))}`,
+    )
+  else if (current?.length) parts.push(`The drawing being replaced (ideas only; don't copy it): ${JSON.stringify(describeShapes(current).map(({ fill, stroke, d }) => ({ fill, stroke, d })))}`)
   return parts.join('\n')
 }
 
 export async function makeVersions(job: MakeJob, model: Model, deflate: (b: Uint8Array) => Uint8Array): Promise<Made> {
   const count = Math.max(1, Math.min(4, job.count ?? 3))
   const sketch = !!job.sketch && !!job.current?.length
-  const context = styleContext(job.siblings, job.current, sketch)
+  const context = styleContext(job.siblings, job.current, sketch, job.paint)
   const runs = await Promise.allSettled(
     Array.from({ length: count }, (_, n) =>
       draw(
@@ -71,6 +76,7 @@ export async function makeVersions(job: MakeJob, model: Model, deflate: (b: Uint
           context,
           effort: 'medium',
           rounds: 2,
+          paint: job.paint,
         },
         model,
         deflate,
@@ -89,4 +95,78 @@ export async function makeVersions(job: MakeJob, model: Model, deflate: (b: Uint
   // Every run failing is an error worth a status code; some failing is shown beside the rest.
   if (!versions.length) throw runs.map((r) => (r as PromiseRejectedResult).reason)[0]
   return { versions, failed, usage }
+}
+
+export type RefineJob = {
+  name: string
+  shapes: Shape[]
+  size: number
+  strokeWidth: number
+  level: RefineLevel
+  paint?: IconPaint
+  ask?: string
+  siblings?: StyleIcon[]
+  count?: number
+}
+/** Refine results; `strayed` counts versions left out because they lost the original's silhouette. */
+export type Refined = Made & { strayed: number }
+
+const TIDY = 'Tidy this exact drawing; don\'t redraw it. Keep every shape, its outline and its place. Only snap edges to the half-pixel grid (the grid op), and move or scale the whole drawing so it is centred, sized like the others and inside the edge padding. Don\'t delete, add or reshape anything.'
+const CLEAN = [
+  'Clean up this drawing; don\'t redraw it. Keep its silhouette: every part stays where it is, about the same size and outline.',
+  'Where a path is messy (wobbly curves, extra points, tiny jags), replace it with a cleaner one that traces the same outline with fewer points: delete it, then add the new path with the same id.',
+  'Then fix weight and spacing: thin bits that would vanish, gaps that would close up, edges off the half-pixel grid, ink in the edge padding.',
+].join(' ')
+const CLEAN_LINES = ['Trace the outline as closely as you can.', 'Simplify a little more: fewer points, smoother curves.', 'Also even out proportions and balance slightly, without moving parts far.']
+
+/**
+ * Refine a whole icon, by how far it may go. Tidy and Clean up edit the drawing in place and
+ * have to keep its silhouette: a version that strays below the floor is fixed in another round,
+ * and left out if it still strays. Redraw draws it again from the current drawing.
+ */
+export async function refineVersions(job: RefineJob, model: Model, deflate: (b: Uint8Array) => Uint8Array): Promise<Refined> {
+  const count = Math.max(1, Math.min(4, job.count ?? 3))
+  if (job.level === 'redraw' || !job.shapes.length) {
+    const made = await makeVersions({ name: job.name, size: job.size, strokeWidth: job.strokeWidth, ask: job.ask, current: job.shapes, siblings: job.siblings, count, sketch: true, paint: job.paint }, model, deflate)
+    return { ...made, strayed: 0 }
+  }
+  const min = KEEP[job.level]
+  const base = job.level === 'tidy' ? TIDY : CLEAN
+  const context = styleContext(job.siblings, undefined, false, job.paint)
+  const runs = await Promise.allSettled(
+    Array.from({ length: count }, (_, n) =>
+      draw(
+        {
+          shapes: job.shapes,
+          size: job.size,
+          strokeWidth: job.strokeWidth,
+          ask: [`This is "${job.name}".`, base, job.level === 'clean' && count > 1 ? CLEAN_LINES[n % CLEAN_LINES.length] : '', job.ask ?? ''].filter(Boolean).join(' '),
+          context: context || undefined,
+          effort: 'medium',
+          rounds: 3,
+          paint: job.paint,
+          keep: { shapes: job.shapes, min },
+        },
+        model,
+        deflate,
+      ),
+    ),
+  )
+  const versions: Draft[] = []
+  const failed: string[] = []
+  let strayed = 0
+  let usage = NO_USAGE
+  for (const r of runs) {
+    if (r.status === 'rejected') {
+      failed.push((r.reason as Error)?.message ?? 'failed')
+      continue
+    }
+    usage = addUsage(usage, r.value.usage)
+    if ((r.value.overlap ?? 1) < min) {
+      strayed++
+      failed.push(`A version lost the original's shape (${Math.round((r.value.overlap ?? 0) * 100)}% overlap) and was left out.`)
+    } else versions.push(r.value)
+  }
+  if (!versions.length && !strayed) throw runs.map((r) => (r as PromiseRejectedResult).reason)[0]
+  return { versions, failed, usage, strayed }
 }

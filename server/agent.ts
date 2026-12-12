@@ -1,11 +1,14 @@
 import { checkShapes, type Finding } from '../src/core/checks'
 import type { Shape } from '../src/core/model'
 import { applyOps, describeShapes, type Op } from '../src/core/ops'
-import { rasterize, toPng } from '../src/core/render'
+import { rasterize, textGrid, toPng } from '../src/core/render'
+import { svgFor } from '../src/core/export'
+import { overlap, paintRules, type IconPaint } from '../src/core/paint'
 import { addUsage, NO_USAGE, ONLY_JSON, type Block, type Effort, type Model, type Msg, type Usage } from './claude'
 import { SYSTEM } from './prompt'
 
-export type Draft = { shapes: Shape[]; note: string; errors: string[]; findings: Finding[]; rounds: number; usage: Usage }
+/** overlap: how much of the original silhouette the draft kept (0 to 1), when the job asked to keep it. */
+export type Draft = { shapes: Shape[]; note: string; errors: string[]; findings: Finding[]; rounds: number; usage: Usage; overlap?: number }
 
 export type DrawJob = {
   shapes: Shape[]
@@ -22,6 +25,10 @@ export type DrawJob = {
   rounds?: number
   /** Show the model a picture of the icon. Costs a little; helps a lot with shape edits. */
   look?: boolean
+  /** Outline or filled: the model gets that style's rules. */
+  paint?: IconPaint
+  /** Keep this silhouette: a draft whose ink overlaps it less than `min` (0 to 1) is sent back to fix. */
+  keep?: { shapes: Shape[]; min: number }
 }
 
 type Deflate = (b: Uint8Array) => Uint8Array
@@ -51,12 +58,27 @@ export function picture(shapes: Shape[], size: number, strokeWidth: number, defl
   return { type: 'image', source: { type: 'base64', media_type: 'image/png', data: toBase64(png) } }
 }
 
-function stateText(shapes: Shape[], size: number, strokeWidth: number, only?: string[]): string {
+/** The drawing as an SVG file, the way it exports. */
+export const svgText = (shapes: Shape[], size: number, strokeWidth: number) =>
+  svgFor({ id: 'draft', name: 'draft', source: size, variants: { [size]: { strokeWidth, shapes: shapes.filter((s) => !s.hidden) } } }, size).trim()
+
+/**
+ * The drawing as the model reads it: its shapes with ids, the same drawing as SVG, and, for a
+ * model that can't take pictures, the ink pixel by pixel as text.
+ */
+export function stateText(shapes: Shape[], size: number, strokeWidth: number, only?: string[], grid = false): string {
   const lines = [`Canvas ${size}x${size}, stroke width ${strokeWidth}.`]
-  lines.push(shapes.length ? `Shapes, bottom to top:\n${JSON.stringify(describeShapes(shapes))}` : 'The canvas is empty.')
+  if (!shapes.length) lines.push('The canvas is empty.')
+  else {
+    lines.push(`Shapes, bottom to top:\n${JSON.stringify(describeShapes(shapes))}`)
+    lines.push(`The same drawing as SVG:\n${svgText(shapes, size, strokeWidth)}`)
+    if (grid) lines.push(`How it renders at real size, one character per pixel (# ink, + partly, . empty):\n${textGrid(shapes.filter((s) => !s.hidden), size, strokeWidth)}`)
+  }
   if (only?.length) lines.push(`Selected (only these may change): ${JSON.stringify(only)}`)
   return lines.join('\n')
 }
+
+const pct = (n: number) => `${Math.round(n * 100)}%`
 
 /**
  * Ask, apply, check, and when the draft has problems show the model what came out and let it
@@ -70,9 +92,11 @@ export async function draw(job: DrawJob, model: Model, deflate: Deflate): Promis
   const only = job.only?.length ? [...job.only] : undefined
   const rounds = Math.max(1, Math.min(4, job.rounds ?? 2))
 
-  const first: Block[] = [{ type: 'text', text: stateText(job.shapes, size, strokeWidth, only) }]
+  const first: Block[] = [{ type: 'text', text: stateText(job.shapes, size, strokeWidth, only, !look) }]
   if (look && job.shapes.length) first.push(picture(job.shapes, size, strokeWidth, deflate))
   if (job.context) first.push({ type: 'text', text: job.context })
+  const rules = paintRules(job.paint, size)
+  if (rules) first.push({ type: 'text', text: rules })
   first.push({ type: 'text', text: `Ask: ${job.ask}` })
   const messages: Msg[] = [{ role: 'user', content: first }]
 
@@ -82,6 +106,7 @@ export async function draw(job: DrawJob, model: Model, deflate: Deflate): Promis
   let findings: Finding[] = []
   let usage = NO_USAGE
   let round = 0
+  let kept: number | undefined
 
   while (round < rounds) {
     round++
@@ -114,16 +139,22 @@ export async function draw(job: DrawJob, model: Model, deflate: Deflate): Promis
       if (only) only.push(...res.added.filter((id) => !only.includes(id)))
     }
     findings = checkShapes(shapes, size, strokeWidth)
+    // A refine has to keep the drawing's silhouette; one that wandered off is sent back.
+    if (job.keep) {
+      kept = overlap(job.keep.shapes, shapes, size, strokeWidth)
+      if (kept < job.keep.min)
+        findings = [...findings, { level: 'error', message: `The silhouette strayed from the original: only ${pct(kept)} of the ink still overlaps (keep at least ${pct(job.keep.min)}). Keep each part's outline where it was, and clean it up instead of redrawing it.` }]
+    }
 
     const bad = errors.length > 0 || findings.some((f) => f.level === 'error')
     if (!bad || round >= rounds) break
 
-    const fix: Block[] = [{ type: 'text', text: `That was applied. ${stateText(shapes, size, strokeWidth, only)}` }]
+    const fix: Block[] = [{ type: 'text', text: `That was applied. ${stateText(shapes, size, strokeWidth, only, !look)}` }]
     if (look) fix.push(picture(shapes, size, strokeWidth, deflate))
     const problems = [...errors, ...findings.map((f) => `${f.level}: ${f.message}${f.ids ? ` (${f.ids.join(', ')})` : ''}`)]
     fix.push({ type: 'text', text: `Problems:\n- ${problems.join('\n- ')}\nReply with more ops that fix them, applied on top of the current shapes. Reply with "ops": [] if it's right as it is.` })
     messages.push({ role: 'user', content: fix })
   }
 
-  return { shapes, note, errors, findings, rounds: round, usage }
+  return { shapes, note, errors, findings, rounds: round, usage, ...(kept === undefined ? {} : { overlap: kept }) }
 }

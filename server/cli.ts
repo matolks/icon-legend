@@ -1,9 +1,9 @@
 import { spawn } from 'node:child_process'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
-import { claudeModel, ModelError, type Ask, type Model, type Msg } from './claude'
+import { claudeModel, ModelError, type Ask, type Block, type Model, type Msg } from './claude'
 
 /**
  * The helper's other ways to reach a model: the Claude Code or Codex command-line tool, run
@@ -54,17 +54,51 @@ export function cliEnv(env: Env): Env {
 }
 
 /**
- * The conversation as one prompt. CLIs take text, so pictures are left out (draw() knows not
- * to send them) and earlier turns are written out in order.
+ * The conversation as one prompt, earlier turns written out in order. Pictures become a
+ * marker; `pictures` names them (say, "attached as picture 2"), or they are left out.
  */
-export function flatten(ask: Ask, withSystem: boolean): string {
-  const text = (m: Msg) => (typeof m.content === 'string' ? m.content : m.content.map((b) => (b.type === 'text' ? b.text : '[picture left out]')).join('\n\n'))
+export function flatten(ask: Ask, withSystem: boolean, pictures?: (n: number) => string): string {
+  let n = 0
+  const text = (m: Msg) =>
+    typeof m.content === 'string' ? m.content : m.content.map((b) => (b.type === 'text' ? b.text : pictures ? `[${pictures(++n)}]` : '[picture left out]')).join('\n\n')
   const parts: string[] = []
   if (withSystem) parts.push(`<instructions>\n${ask.system}\n</instructions>`)
   if (ask.messages.length === 1) parts.push(text(ask.messages[0]))
   else for (const m of ask.messages) parts.push(`<${m.role}>\n${text(m)}\n</${m.role}>`)
   if (ask.messages.length > 1) parts.push('Reply as the assistant to the last user message.')
   return parts.join('\n\n')
+}
+
+/** The pictures in a conversation, in order. */
+export const picturesOf = (ask: Ask) =>
+  ask.messages.flatMap((m) => (typeof m.content === 'string' ? [] : m.content.filter((b): b is Extract<Block, { type: 'image' }> => b.type === 'image')))
+
+/**
+ * The conversation as one Claude Code message: the text written out in order, each picture
+ * right after the text that leads to it.
+ */
+export function claudeInput(ask: Ask): string {
+  const blocks: Block[] = []
+  let text: string[] = []
+  const flush = () => {
+    if (text.length) blocks.push({ type: 'text', text: text.join('\n\n') })
+    text = []
+  }
+  const many = ask.messages.length > 1
+  for (const m of ask.messages) {
+    if (many) text.push(`<${m.role}>`)
+    for (const b of typeof m.content === 'string' ? [{ type: 'text' as const, text: m.content }] : m.content) {
+      if (b.type === 'text') text.push(b.text)
+      else {
+        flush()
+        blocks.push({ type: 'image', source: b.source })
+      }
+    }
+    if (many) text.push(`</${m.role}>`)
+  }
+  if (many) text.push('Reply as the assistant to the last user message.')
+  flush()
+  return `${JSON.stringify({ type: 'user', message: { role: 'user', content: blocks } })}\n`
 }
 
 const short = (s: string) => s.trim().split('\n').slice(-3).join(' ').slice(0, 300)
@@ -77,15 +111,19 @@ export function claudeCliModel(cfg: CliConfig = {}): Model {
   const bin = cfg.bin || 'claude'
   return {
     name: cfg.model || 'Claude Code',
-    images: false,
+    images: true,
     async complete(ask) {
-      const args = ['-p', '--output-format', 'json', '--system-prompt', ask.system]
+      // With pictures, the message goes in as stream JSON, which carries images; the reply's
+      // last line is the same result object the plain JSON output gives.
+      const pics = picturesOf(ask).length > 0
+      const args = pics ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--system-prompt', ask.system] : ['-p', '--output-format', 'json', '--system-prompt', ask.system]
       if (cfg.model) args.push('--model', cfg.model)
-      const r = await run(bin, args, { input: flatten(ask, false), cwd: tmpdir(), env: cliEnv(cfg.env ?? process.env) })
+      const r = await run(bin, args, { input: pics ? claudeInput(ask) : flatten(ask, false), cwd: tmpdir(), env: cliEnv(cfg.env ?? process.env) })
       if (r.code === 127) throw new ModelError('Claude Code isn’t installed, or isn’t on your PATH.')
       let data: { result?: string; is_error?: boolean; usage?: Record<string, number> } = {}
       try {
-        data = JSON.parse(r.stdout) as typeof data
+        const out = pics ? (r.stdout.trim().split('\n').reverse().find((l) => l.includes('"type":"result"')) ?? '') : r.stdout
+        data = JSON.parse(out) as typeof data
       } catch {
         throw new ModelError(`Claude Code didn’t answer: ${short(r.stderr || r.stdout) || `exit ${r.code}`}. If it isn’t signed in, run claude once and log in.`)
       }
@@ -105,15 +143,26 @@ export function codexCliModel(cfg: CliConfig = {}): Model {
   const bin = cfg.bin || 'codex'
   return {
     name: cfg.model || 'Codex',
-    images: false,
+    images: true,
     async complete(ask) {
       const dir = await mkdtemp(join(tmpdir(), 'icon-legend-codex-'))
       const outFile = join(dir, 'reply.txt')
       try {
-        const args = ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '--output-last-message', outFile]
-        if (cfg.model) args.push('--model', cfg.model)
-        args.push('-')
-        const r = await run(bin, args, { input: flatten(ask, true), cwd: dir, env: cliEnv(cfg.env ?? process.env) })
+        // Pictures go along as image files, named in the prompt where they belong.
+        const pics = picturesOf(ask)
+        const files = pics.map((_, n) => join(dir, `picture-${n + 1}.png`))
+        await Promise.all(pics.map((p, n) => writeFile(files[n], Uint8Array.from(atob(p.source.data), (c) => c.charCodeAt(0)))))
+        const exec = async (withPics: boolean) => {
+          const args = ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '--output-last-message', outFile]
+          if (cfg.model) args.push('--model', cfg.model)
+          if (withPics) args.push(`--image=${files.join(',')}`)
+          args.push('-')
+          const input = flatten(ask, true, withPics ? (n) => `picture ${n}, attached as image ${n}` : undefined)
+          return run(bin, args, { input, cwd: dir, env: cliEnv(cfg.env ?? process.env) })
+        }
+        let r = await exec(files.length > 0)
+        // An older Codex without image support: ask again in text only.
+        if (files.length && r.code !== 0 && r.code !== 127 && /image|unexpected argument/i.test(r.stderr)) r = await exec(false)
         if (r.code === 127) throw new ModelError('Codex isn’t installed, or isn’t on your PATH.')
         const text = await readFile(outFile, 'utf8').catch(() => '')
         if (r.code !== 0 || !text.trim()) throw new ModelError(`Codex didn’t answer: ${short(r.stderr || r.stdout) || `exit ${r.code}`}. If it isn’t signed in, run codex login.`)

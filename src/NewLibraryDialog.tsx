@@ -38,7 +38,7 @@ export function NewLibraryDialog({ defaultName, onOpen, onClose }: { defaultName
     setDrawNote('')
     const style = { ...lookToStyle(look, { sizes: [24] }), about: about.trim() || undefined }
     const ask = lookHint(style, 24)
-    const results = await Promise.allSettled(SAMPLE_NAMES.map((n) => askMake({ name: n, size: 24, strokeWidth: look.stroke, ask, count: 1 })))
+    const results = await Promise.allSettled(SAMPLE_NAMES.map((n) => askMake({ name: n, size: 24, strokeWidth: look.stroke, ask, count: 1, paint: style.paint })))
     const made = results.flatMap((r, k) => (r.status === 'fulfilled' && r.value.versions[0] ? [sampleIcon(SAMPLE_NAMES[k], r.value.versions[0].shapes, look)] : []))
     const failed = results.find((r) => r.status === 'rejected') as PromiseRejectedResult | undefined
     if (made.length) setDrawn(made)
