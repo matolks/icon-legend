@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { blobCheck, blobLimit, cutouts, cutWidth, hasDetail, innerDetail, toFilled } from './filled'
+import { blobCheck, blobLimit, cutouts, cutWidth, hasDetail, innerDetail, pieces, toFilled } from './filled'
+import { gridShapes, shapeD } from './geometry'
 import { restyleIcon } from './look'
 import type { Shape } from './model'
 import { rasterize } from './render'
@@ -113,5 +114,36 @@ describe('restyling to filled', () => {
   it('warns when it fills a shape that had nothing inside', () => {
     const icon = sampleIcon('Search', at('Search', outline), { ...look, paint: 'outline' })
     expect(restyleIcon(icon, { paint: 'filled' }, ['paint']).notes.join(' ')).toMatch(/nothing inside/)
+  })
+})
+
+describe('separate parts', () => {
+  const lunch = svgToShapes(readFileSync('src/core/fixtures/lunch-16.svg', 'utf8'), 16)
+  const square = (id: string, x: number, y: number, w: number): Shape => ({ id, contours: [{ closed: true, nodes: [[x, y], [x + w, y], [x + w, y + w], [x, y + w]].map(([a, b]) => ({ x: a, y: b, r: 0 })) }], fill: false, stroke: true })
+
+  it('keeps a gap where two outlined objects overlap, instead of fusing them', () => {
+    const two = [square('a', 3, 3, 10), square('b', 9, 9, 10)]
+    const made = toFilled(two, 24, 1.5).shapes
+    expect(pieces(made, 24, 1.5)).toBe(2)
+  })
+
+  it('counts his icons’ separate pieces', () => {
+    expect(pieces(challenge, 24, 2.47)).toBe(4)
+    expect(pieces(lunch, 16, 0.75)).toBe(3)
+  })
+
+  it('flags filled parts that stood apart and now touch, like the arm against the boulder', () => {
+    expect(blobCheck(challenge, challenge, 24, 2.47)).toBeNull()
+    expect(blobCheck(lunch, lunch, 16, 0.75)).toBeNull()
+    // One solid bar across the middle joins every part into one.
+    const bar: Shape = { ...square('bar', 2, 10, 20), contours: [{ closed: true, nodes: [[2, 10], [22, 10], [22, 13], [2, 13]].map(([x, y]) => ({ x, y, r: 0 })) }], fill: true, stroke: false }
+    expect(blobCheck(challenge, [...challenge, bar], 24, 2.47)).toMatch(/stood apart/)
+  })
+
+  it('snaps stacked filled layers as one, so the thin gaps between them stay', () => {
+    const snapped = gridShapes(lunch, 0.75)
+    expect(pieces(snapped, 16, 0.75)).toBe(3)
+    // Each part still moves onto the grid with the rest.
+    expect(snapped.map((s) => shapeD(s))).not.toEqual(lunch.map((s) => shapeD(s)))
   })
 })

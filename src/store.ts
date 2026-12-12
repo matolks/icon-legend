@@ -366,6 +366,19 @@ export function useEditor(libraryId: string) {
     [update],
   )
 
+  /** New drawings for several icons at once (Refine several), as one undo step. */
+  const setManyShapes = useCallback(
+    (picks: { id: string; size: number; shapes: Shape[] }[]) =>
+      update((l) => ({
+        ...l,
+        icons: l.icons.map((i) => {
+          const p = picks.find((x) => x.id === i.id)
+          return p ? withShapes(i, p.size, p.shapes) : i
+        }),
+      })),
+    [update],
+  )
+
   /** Bring some icons in line with the library's style for the fields given, as one undo step. */
   const fixToStyle = useCallback(
     (fixes: { id: string; fields: LookField[] }[]) =>
@@ -447,6 +460,7 @@ export function useEditor(libraryId: string) {
     setStyle,
     restyle,
     fixToStyle,
+    setManyShapes,
     setLocked,
     setNotes,
     setUsage,

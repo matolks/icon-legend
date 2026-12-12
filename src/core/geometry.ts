@@ -412,17 +412,38 @@ export function offGridEdges(s: Shape, strokeWidth: number, step = 0.5): number[
  */
 export function gridShapes(shapes: Shape[], strokeWidth: number, step = 0.5): Shape[] {
   const q = (v: number) => Math.round(Math.round(v / step) * step * 1000) / 1000
-  return shapes.map((s) => {
-    const b = boundsOf([s])
-    if (!b) return s
-    const h = inkSpread(s, strokeWidth)
-    const axis = (lo: number, len: number) => {
-      const a = q(lo - h) + h
-      const z = q(lo + len + h) - h
-      return z - a > 1e-6 && len > 1e-6 ? { a, k: (z - a) / len } : { a, k: 1 }
+  const axis = (lo: number, len: number, h: number) => {
+    const a = q(lo - h) + h
+    const z = q(lo + len + h) - h
+    return z - a > 1e-6 && len > 1e-6 ? { a, k: (z - a) / len } : { a, k: 1 }
+  }
+  // Filled parts stacked close together (layers of a sandwich, an arm cut away from a boulder)
+  // move as one, so the thin gaps between them stay as drawn. Snapped one by one, each part
+  // stretches its own way and the gaps open or close.
+  const solid = (s: Shape) => s.fill && !s.stroke
+  const boxes = shapes.map((s) => boundsOf([s]))
+  const near = (a: Box, b: Box) => a.x <= b.x + b.w + 1 && b.x <= a.x + a.w + 1 && a.y <= b.y + b.h + 1 && b.y <= a.y + a.h + 1
+  const group = shapes.map((_, i) => i)
+  const root = (i: number): number => (group[i] === i ? i : (group[i] = root(group[i])))
+  for (let i = 0; i < shapes.length; i++)
+    for (let j = i + 1; j < shapes.length; j++) {
+      const a = boxes[i]
+      const b = boxes[j]
+      if (a && b && solid(shapes[i]) && solid(shapes[j]) && near(a, b)) group[root(i)] = root(j)
     }
-    const x = axis(b.x, b.w)
-    const y = axis(b.y, b.h)
+  const moves = new Map<number, { x: { a: number; k: number }; y: { a: number; k: number }; b: Box } | null>()
+  return shapes.map((s, i) => {
+    if (!boxes[i]) return s
+    const r = root(i)
+    if (!moves.has(r)) {
+      const members = shapes.filter((_, j) => root(j) === r)
+      const b = boundsOf(members)
+      const h = Math.max(...members.map((m) => inkSpread(m, strokeWidth)))
+      moves.set(r, b ? { x: axis(b.x, b.w, h), y: axis(b.y, b.h, h), b } : null)
+    }
+    const m = moves.get(r)
+    if (!m) return s
+    const { x, y, b } = m
     if (x.a === b.x && y.a === b.y && x.k === 1 && y.k === 1) return s
     return mapPoints(s, (p) => ({ x: x.a + (p.x - b.x) * x.k, y: y.a + (p.y - b.y) * y.k }))
   })

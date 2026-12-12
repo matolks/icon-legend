@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { AgentError, askEdit, askMake, askRefine, health, usageText, type Draft, type Usage } from './agentClient'
+import { addUsage, AgentError, askEdit, askMake, askRefine, health, NO_USAGE, usageText, type Draft, type Usage } from './agentClient'
 import type { Selection } from './Canvas'
 import { lookHint, lookOfIcon, notesHint } from './core/look'
 import type { Shape } from './core/model'
@@ -33,8 +33,6 @@ export function fillSlots(slots: Slot[], redo: number[], versions: Draft[]): Slo
 }
 
 const COUNT = 3
-const NO_USAGE: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
-const addUsage = (a: Usage, b: Usage): Usage => ({ input: a.input + b.input, output: a.output + b.output, cacheRead: a.cacheRead + b.cacheRead, cacheWrite: a.cacheWrite + b.cacheWrite })
 const WORKING: Record<Mode, string> = { refine: 'Refining…', new: 'Drawing new versions…', fit: 'Redrawing to fit…' }
 
 /**
@@ -61,6 +59,7 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
   const base = useRef<{ shapes: Shape[]; iconId: string; size: number } | null>(null)
   const abort = useRef<AbortController | null>(null)
   const strip = useRef<HTMLDivElement>(null)
+  const lastHint = useRef('')
 
   const { size, shapes, icon, variant } = ed
   const named = !!icon.name?.trim() && icon.name.trim().toLowerCase() !== 'untitled'
@@ -87,9 +86,10 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
     if (busy) return
     // Asking again keeps the options you kept, where they are, and redraws the rest.
     const { slots, redo } = planRedraw(options?.slots ?? [])
-    if (!redo.length) return say('All three are kept. Unkeep one to draw it again.')
+    if (!redo.length) return say('All three are pinned. Unpin one to draw it again.')
     const was = pick !== null && !redo.includes(pick) ? pick : null
     setBusy(mode)
+    lastHint.current = hint
     setError('')
     setOffer(false)
     setOptions({ mode, slots, usage: options?.usage ?? NO_USAGE })
@@ -161,7 +161,7 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
     ed.editShapes(() => chosen.shapes)
     const ids = new Set(chosen.shapes.map((s) => s.id))
     setSel({ shapes: sel.shapes.filter((id) => ids.has(id)), nodes: [] })
-    say(`Used option ${(pick ?? 0) + 1}. ⌘Z brings the old drawing back.`)
+    say(`Kept option ${(pick ?? 0) + 1}. ⌘Z brings the old drawing back.`)
     setOffer(options.mode !== 'new')
     setOptions(null)
   }
@@ -187,6 +187,7 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
     strip.current?.querySelector<HTMLButtonElement>(`[data-slot="${next ?? 'current'}"]`)?.focus()
   }
 
+  const redoCount = planRedraw(slots).redo.length
   const previewShapes = chosen ? chosen.shapes : (base.current?.shapes ?? shapes)
   const problems = chosen ? [...chosen.errors, ...chosen.findings.filter((f) => f.level === 'error').map((f) => f.message)] : []
 
@@ -227,7 +228,7 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
               ))}
             </div>
           )}
-          <div className="ask-modes">
+          {!options && <div className="ask-modes">
             <button
               disabled={!shapes.length}
               onClick={() => run('refine')}
@@ -245,7 +246,7 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
             <button className={tips ? 'on' : undefined} aria-pressed={tips} onClick={() => setTips(!tips)} title="How this icon fits the library’s style">
               Style tips
             </button>
-          </div>
+          </div>}
           </>
         )}
         {showDirection ? (
@@ -318,27 +319,36 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
               </span>
               {slots.map((x, n) =>
                 x.draft ? (
-                  <button key={n} className={x.kept ? 'ask-keep on' : 'ask-keep'} aria-pressed={x.kept} disabled={!!busy} onClick={() => toggleKeep(n)} title={x.kept ? 'Kept. Asking again leaves it.' : 'Keep it when asking again'}>
-                    {x.kept ? '✓ Kept' : 'Keep'}
+                  <button key={n} className={x.kept ? 'ask-keep on' : 'ask-keep'} aria-pressed={x.kept} disabled={!!busy} onClick={() => toggleKeep(n)} title={x.kept ? 'Pinned. Try again leaves it where it is.' : 'Pin it so Try again leaves it'}>
+                    {x.kept ? '✓ Pinned' : 'Pin'}
                   </button>
                 ) : (
                   <span key={n} className="ask-keep fixed" />
                 ),
               )}
             </div>
-            <p className="hint">← → to step through. Keep the ones you like, then Refine or Generate new redraws only the rest.</p>
+            <p className="hint ask-help">
+              <b>Keep this one</b> puts the option you picked in your drawing (⌘Z undoes it). <b>Try again</b> draws new options in place of the ones you haven’t pinned. <b>Close without saving</b> leaves your drawing as it was. ← → steps through them.
+            </p>
             {chosen?.note && <p className="ask-note">{chosen.note}</p>}
             {problems.map((p) => (
               <p key={p} className="hint warn">{p}</p>
             ))}
             <div className="row end">
               <span className="hint ask-usage" title="Tokens used for this ask">{usageText(options.usage)}</span>
-              <button disabled={!!busy} onClick={() => setOptions(null)}>Discard</button>
-              <button disabled={!chosen} onClick={keepNew} title="Add it as a variation of this icon and leave this one as it is">
-                Keep as new icon
+              <button disabled={!!busy} onClick={() => setOptions(null)} title="Close the options and leave your drawing as it was">
+                Close without saving
               </button>
-              <button className="primary" disabled={!chosen || !!busy} title={chosen ? `Replace the ${size} px drawing (⌘Z undoes it)` : 'Pick an option first'} onClick={useIt}>
-                Use this
+              {!busy && redoCount > 0 && (
+                <button onClick={() => run(options.mode, lastHint.current)} title="New options in place of the ones you haven’t pinned">
+                  Try again{redoCount < slots.length ? ` (${redoCount})` : ''}
+                </button>
+              )}
+              <button disabled={!chosen} onClick={keepNew} title="Add it as a variation of this icon and leave this one as it is">
+                Save as new icon
+              </button>
+              <button className="primary" disabled={!chosen || !!busy} title={chosen ? `Replace the ${size} px drawing with option ${(pick ?? 0) + 1} (⌘Z undoes it)` : 'Click an option above first'} onClick={useIt}>
+                {chosen ? 'Keep this one' : 'Pick an option'}
               </button>
             </div>
           </div>

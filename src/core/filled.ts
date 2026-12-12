@@ -125,13 +125,27 @@ export function toFilled(shapes: Shape[], size: number, stroke: number): { shape
   const parts = partsOf(visible, stroke)
   const deepest = Math.max(0, ...parts.map((p) => p.depth))
 
-  // The silhouette: every top-level solid filled out to its outer edge, plus top-level lines and dots.
-  let made = unite(
-    parts
-      .filter((p) => p.depth === 0)
-      .map((p) => (p.s.fill && !p.s.stroke ? p.s : p.solid ? solidOf(p.s, stroke) : inkOf(p.s, stroke)))
-      .filter((s): s is Shape => !!s),
-  )
+  // The silhouette: every top-level solid filled out to its outer edge, plus top-level lines and
+  // dots. Separate objects that overlap (two pages, a hand on a boulder) keep a gap round the
+  // one in front, so each still reads; lines and closed-up paths (a roof, a tail) join on.
+  let objects: Shape | null = null
+  const attached: Shape[] = []
+  for (const p of parts.filter((p) => p.depth === 0)) {
+    const filledAlready = p.s.fill && !p.s.stroke
+    const piece = filledAlready ? p.s : p.solid ? solidOf(p.s, stroke) : inkOf(p.s, stroke)
+    if (!piece) continue
+    const object = filledAlready ? !isDot(p.s, stroke) : p.solid && isClosed(p.s)
+    if (!object) {
+      attached.push(piece)
+      continue
+    }
+    if (objects) {
+      const grown = outlineStroke({ ...piece, fill: true, stroke: true }, g * 2)
+      objects = grown ? cut(objects, [grown]) : objects
+    }
+    objects = objects ? unite([objects, piece]) : piece
+  }
+  let made = unite([objects, ...attached].filter((s): s is Shape => !!s))
   // Then, level by level: inside a solid, holes and lines are cut out and dots get a gap round
   // them; inside a hole, it's the other way round and they're drawn back in.
   for (let d = 1; d <= deepest; d++) {
@@ -222,6 +236,34 @@ export function cutouts(shapes: Shape[], size: number, stroke: number): number {
   return n / (scale * scale)
 }
 
+/** How many separate pieces of ink a drawing has, leaving out crumbs under half a pixel. */
+export function pieces(shapes: Shape[], size: number, stroke: number): number {
+  const scale = Math.max(2, Math.round(96 / size))
+  const r = rasterize(shapes.filter((s) => !s.hidden), size, stroke, scale, 1)
+  const { w, h } = r
+  const seen = new Uint8Array(w * h)
+  const min = (scale * scale) / 2
+  let n = 0
+  for (let start = 0; start < w * h; start++) {
+    if (seen[start] || r.ink[start] <= 127) continue
+    let count = 0
+    const stack = [start]
+    seen[start] = 1
+    while (stack.length) {
+      const i = stack.pop()!
+      count++
+      const x = i % w
+      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
+        if (j < 0 || j >= w * h || seen[j] || r.ink[j] <= 127) continue
+        seen[j] = 1
+        stack.push(j)
+      }
+    }
+    if (count >= min) n++
+  }
+  return n
+}
+
 /** Below this much cut-out area (square px at 24, scaled by size) a filled drawing reads as a blob. */
 export const blobLimit = (size: number) => 6 * (size / 24) ** 2
 
@@ -237,8 +279,18 @@ export function hasDetail(shapes: Shape[], size: number, stroke: number): boolea
  * drawing it came from had lines or counters inside. Null when it's fine.
  */
 export function blobCheck(source: Shape[], draft: Shape[], size: number, stroke: number): string | null {
-  if (!source.some((s) => !s.hidden) || !hasDetail(source, size, stroke)) return null
-  if (cutouts(draft, size, stroke) >= blobLimit(size)) return null
+  if (!source.some((s) => !s.hidden)) return null
   const g = Math.round(cutWidth(size, stroke) * 4) / 4
-  return `This is a filled blob: the solid has no cut-out detail, but the drawing it came from has detail inside. Keep the silhouette and cut that detail out of it as gaps and counters at least ${g} px wide (combine with "subtract").`
+  if (hasDetail(source, size, stroke) && cutouts(draft, size, stroke) < blobLimit(size))
+    return `This is a filled blob: the solid has no cut-out detail, but the drawing it came from has detail inside. Keep the silhouette and cut that detail out of it as gaps and counters at least ${g} px wide (combine with "subtract").`
+  // A filled source whose parts stand apart (an arm with a gap round it against a boulder)
+  // has to keep them apart: fused parts stop reading as separate things.
+  const filledSource = !source.some((s) => !s.hidden && s.stroke && !s.fill)
+  if (filledSource) {
+    const was = pieces(source, size, stroke)
+    const now = pieces(draft, size, stroke)
+    if (was > 1 && now < was)
+      return `Parts that stood apart now touch: the original had ${was} separate pieces of ink and this has ${now}. Keep a gap of at least ${Math.max(1, Math.round(((size / 24) * 4)) / 4)} px where parts meet (an arm against what it pushes, a head above the body) with the separate op.`
+  }
+  return null
 }

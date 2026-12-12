@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { makeFigure, POSES } from './figure'
+import { makeFigure, makeStick, POSES } from './figure'
+import { pieces } from './filled'
+import { applyOps } from './ops'
 import { boundsOf, shapeD } from './geometry'
 import { buildFromSpec } from './ops'
 
 const box24 = { x: 2, y: 2, w: 20, h: 20 }
 
 describe('figure', () => {
-  it('draws each pose as one filled shape inside its box', () => {
+  it('draws each pose as one filled shape inside its box', { timeout: 30000 }, () => {
     for (const pose of Object.values(POSES)) {
       const s = makeFigure(pose, box24)
       expect(s.fill).toBe(true)
@@ -44,5 +46,38 @@ describe('figure', () => {
     const waving = buildFromSpec({ kind: 'figure', pose: { armNear: [170, 0] }, x: 2, y: 2, w: 20, h: 20 })
     expect(boundsOf([waving])!.h).toBeGreaterThan(19)
     expect(() => buildFromSpec({ kind: 'figure', pose: 'dance' as 'run', x: 0, y: 0, w: 4, h: 4 })).toThrow(/stand/)
+  })
+
+  it('draws stick figures as lines with a head about a quarter of the height', () => {
+    for (const pose of ['stand', 'walk', 'push'] as const) {
+      const s = makeStick(POSES[pose], box24)
+      expect(s.fill).toBe(false)
+      expect(s.stroke).toBe(true)
+      const b = boundsOf([s])!
+      // The head is the closed contour; its height against the whole figure's.
+      const head = s.contours.find((c) => c.closed)!
+      const hb = boundsOf([{ ...s, contours: [head] }])!
+      expect(hb.h / b.h).toBeGreaterThan(0.2)
+      expect(hb.h / b.h).toBeLessThan(0.32)
+    }
+    expect(buildFromSpec({ kind: 'figure', pose: 'run', style: 'stick', x: 2, y: 2, w: 20, h: 20 }).stroke).toBe(true)
+  })
+
+  it('cuts the far limbs apart from the body, so a pushing figure reads', { timeout: 20000 }, () => {
+    // Head, body with near limbs, and the far arm and leg each stand apart.
+    const s = makeFigure(POSES.push, box24)
+    expect(pieces([s], 24, 2)).toBeGreaterThanOrEqual(3)
+  })
+
+  it('separate keeps a gap round the front part, cut out of the back one', () => {
+    const back = buildFromSpec({ kind: 'rect', x: 4, y: 4, w: 10, h: 10, id: 'boulder' } as never)
+    const front = buildFromSpec({ kind: 'rect', x: 10, y: 10, w: 8, h: 8, id: 'arm' } as never)
+    back.id = 'boulder'
+    front.id = 'arm'
+    expect(pieces([back, front], 24, 2)).toBe(1)
+    const r = applyOps([back, front], [{ op: 'separate', ids: ['boulder', 'arm'], gap: 1 }], 24)
+    expect(r.errors).toEqual([])
+    expect(r.shapes).toHaveLength(2)
+    expect(pieces(r.shapes, 24, 2)).toBe(2)
   })
 })

@@ -27,7 +27,7 @@ If the ask can't be done with these ops, reply {"note": "<why>", "ops": []}.
 - {"kind":"line","from":[x,y],"to":[x,y]}  (stroked)
 - {"kind":"path","contours":[{"points":[[x,y], {"x":..,"y":..,"in":[x,y],"out":[x,y],"r":..}, ...],"closed":true}]}  in/out are absolute curve handles, r rounds a corner
 - {"kind":"recipe","type":"<name>","params":{..},"x":..,"y":..,"w":..,"h":..}
-- {"kind":"figure","pose":"stand"|"walk"|"run"|{"lean":deg,"armNear":[shoulder,elbow],"armFar":[..],"legNear":[hip,knee],"legFar":[..]},"x":..,"y":..,"w":..,"h":..,"thickness":<limb width px>,"facing":"right"|"left"}  a filled person of rounded limbs and a round head. Angles are degrees from straight down, positive swings forward; knees bend negative. Use it for any person or activity icon and adjust the angles.
+- {"kind":"figure","pose":"stand"|"walk"|"run"|"push"|"sit"|"wave"|{"lean":deg,"armNear":[shoulder,elbow],"armFar":[..],"legNear":[hip,knee],"legFar":[..]},"x":..,"y":..,"w":..,"h":..,"style":"filled"|"stick","thickness":<limb width px, filled>,"gap":<px between far limbs and body, filled>,"facing":"right"|"left"}  a person built on a fixed skeleton. "filled": rounded limbs and a round head, the far arm and leg cut apart from the body by a gap. "stick": single stroked lines at the icon's stroke width with a round head about a quarter of the height (use it in outline icons). Angles are degrees from straight down, positive swings forward; elbows and knees bend relative to the bone above, knees negative.
 Any shape may add "fill": true|false, "stroke": true|false and an "id" you pick (short, like "handle").
 
 Recipes:
@@ -49,12 +49,15 @@ ${recipes}
 - {"op":"grid","ids":[..]}   move and stretch shapes slightly so their edges land on the ½ grid and draw crisp (ids optional: all)
 - {"op":"snap","ids":[..],"step":0.5}   round every point to the grid (bends curves; prefer grid)
 - {"op":"order","ids":[..],"to":"front"|"back"}
+- {"op":"separate","ids":[back, front...],"gap":<px, default 1>}   cut each front shape, grown by the gap, out of the back one, so touching parts stay apart (an arm against a boulder). Both are kept; the back one becomes filled
 Ops run in order and later ops can use ids added earlier. "about" defaults to the shapes' middle.
 
 # Design rules
 - One idea per icon, drawn with the picture most people already know (house for home, magnifier for search, gear for settings, bell for alerts, trash can for delete). Don't mix two ideas.
 - Use the least detail that still reads at the real size. At 16 px keep to a few big parts; at 24 px and up a little more is fine.
 - Leave gaps of at least one stroke width between parts so they don't merge.
+- People: always use the figure shape, never freehand paths or a pile of ellipses. Pick a named pose or set clear joint angles (a bend of 30° or more reads; less looks like a mistake), keep the head round and separate from the body, and don't let limbs run together. Outline icons use "stick", filled icons "filled". Size the figure first, then put props (a ball, a boulder, a desk) beside it.
+- Where a figure meets a prop, or one filled part overlaps another (a hand on a boulder, a person in front of another), keep a gap of at least 1 px at 24 between them so both read: use the separate op with the back part first.
 - Size and center by eye: a circle or triangle needs to be a little bigger than a square to look the same size, and a play triangle sits slightly right of the middle.
 - Prefer straight lines, whole arcs and angles in 15° steps. Keep lines in one piece unless a break helps it read.
 - Match the other icons: same stroke, corner radius, line ends and fill, and about as much ink and as many parts.

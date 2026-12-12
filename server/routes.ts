@@ -1,7 +1,7 @@
 import type { Shape } from '../src/core/model'
 import { draw, type Draft } from './agent'
 import { ModelError, type Model } from './claude'
-import { makeVersions, refineVersions, type StyleIcon } from './regen'
+import { makeVersions, refineSet, refineVersions, type SetIcon, type StyleIcon } from './regen'
 import type { IconPaint, RefineLevel } from '../src/core/paint'
 import { askTags, type TagIcon } from './tags'
 
@@ -108,6 +108,36 @@ async function refine(body: RefineBody, deps: Deps): Promise<Reply> {
   return ok(refined)
 }
 
+type SetBody = { icons?: unknown; size?: unknown; strokeWidth?: unknown; level?: unknown; ask?: unknown; siblings?: unknown; count?: unknown }
+
+async function refineMany(body: SetBody, deps: Deps): Promise<Reply> {
+  if (!deps.model) return fail(503, deps.whyNoModel ?? 'No model set up.')
+  if (!isNum(body.size) || !isNum(body.strokeWidth)) return fail(400, 'Send size and strokeWidth.')
+  const icons = Array.isArray(body.icons)
+    ? body.icons
+        .filter((i): i is SetIcon => !!i && typeof i === 'object' && typeof (i as SetIcon).id === 'string' && isShapes((i as SetIcon).shapes))
+        .map((i) => ({ id: i.id, name: typeof i.name === 'string' && i.name.trim() ? i.name.trim().slice(0, 120) : 'Untitled', shapes: i.shapes, paint: paintOf(i.paint), strokeWidth: isNum(i.strokeWidth) ? i.strokeWidth : undefined }))
+    : []
+  if (icons.length < 1) return fail(400, 'Send the icons to refine, with ids and shapes.')
+  if (icons.length > 12) return fail(400, 'Refine up to 12 icons at once.')
+  const level: RefineLevel = body.level === 'tidy' || body.level === 'redraw' ? body.level : 'clean'
+  return ok(
+    await refineSet(
+      {
+        icons,
+        size: body.size,
+        strokeWidth: body.strokeWidth,
+        level,
+        ask: typeof body.ask === 'string' ? body.ask.slice(0, 1000) : undefined,
+        siblings: siblingsOf(body.siblings),
+        count: isNum(body.count) ? body.count : 3,
+      },
+      deps.model,
+      deps.deflate,
+    ),
+  )
+}
+
 export async function route(method: string, path: string, body: unknown, deps: Deps): Promise<Reply> {
   try {
     if (method === 'GET' && path === '/api/health') return ok({ ok: true, ready: !!deps.model, model: deps.model?.name ?? null, backend: deps.model ? (deps.backend ?? null) : null, why: deps.model ? undefined : deps.whyNoModel, ...deps.choice?.() })
@@ -132,6 +162,7 @@ export async function route(method: string, path: string, body: unknown, deps: D
     if (method === 'POST' && path === '/api/edit') return await edit((body ?? {}) as EditBody, deps)
     if (method === 'POST' && path === '/api/make') return await make((body ?? {}) as MakeBody, deps)
     if (method === 'POST' && path === '/api/refine') return await refine((body ?? {}) as RefineBody, deps)
+    if (method === 'POST' && path === '/api/refine-many') return await refineMany((body ?? {}) as SetBody, deps)
     if (method === 'POST' && path === '/api/tags') return await tags((body ?? {}) as TagBody, deps)
     return fail(404, 'No such route.')
   } catch (e) {

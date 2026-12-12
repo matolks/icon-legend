@@ -292,9 +292,13 @@ The panel on the right changes with what's selected. It can **combine** shapes, 
 
 **Ask Claude** has three modes: **Refine** cleans up what's there (or just the selected shapes), **Generate new** draws it fresh from its name, and **Style tips** says what's off against the library and can redraw it to fit. A direction ("make it rounder") is optional.
 
-**Refine** on a whole icon goes as far as you pick: **Tidy** keeps every shape and only snaps it to the grid and fixes padding and size, **Clean up** keeps the silhouette but traces messy paths more simply and fixes thin bits and gaps, and **Redraw** draws the idea again. Tidy and Clean up are checked against your drawing, and a version that loses its shape is sent back, then left out.
+**Refine** on a whole icon goes as far as you pick: **Tidy** keeps every shape and only snaps it to the grid and fixes padding and size, **Clean up** keeps the silhouette but traces messy paths more simply and fixes thin bits and gaps, and **Redraw** draws the idea again. Tidy and Clean up are checked against your drawing, and a version that loses its shape is sent back, then left out. Parts drawn as separate shapes keep the gaps between them, so a 16 px icon built from stacked layers keeps its layers.
 
-**Drawn as** sets an icon to **Outline** or **Filled**. It's read from the drawing unless you pick one, so a filled icon in an outline library stays filled. Filled icons are drawn as solid silhouettes, with details cut out and gaps at least 1.5 px at 24. Filled isn't an outline icon filled in: the outer edge becomes the solid and the lines inside it become cut-outs. Switching an outline icon or library to Filled converts it that way, and a filled draft from Claude that loses the detail its source had is sent back as a blob. Claude gets the shapes, the same drawing as SVG, and a picture of it, including through Claude Code and Codex.
+The three options show under the preview. **Keep this one** puts the picked option in your drawing (⌘Z undoes it), **Try again** draws new options in place of the ones you haven't pinned, **Save as new icon** adds it as a variation, and **Close without saving** leaves the drawing as it was.
+
+**Refine several…** on the library page refines up to 12 icons together. Each one sees the others, so they come back matching in stroke, corners, size and detail. Pick one option per icon or leave it as it is; **Keep** applies them all as one undo step.
+
+**Drawn as** sets an icon to **Outline** or **Filled**. It's read from the drawing unless you pick one, so a filled icon in an outline library stays filled. Filled icons are drawn as solid silhouettes, with details cut out and gaps at least 1.5 px at 24. Separate things that touch, like an arm against a boulder, keep a gap round the one in front. Filled isn't an outline icon filled in: the outer edge becomes the solid and the lines inside it become cut-outs. Switching an outline icon or library to Filled converts it that way, and a filled draft from Claude that loses the detail its source had is sent back as a blob. Claude gets the shapes, the same drawing as SVG, and a picture of it, including through Claude Code and Codex.
 
 You always get three options to step through beside **Current**, your drawing, which always stays. Press **Keep** under the ones you like and ask again: only the others are redrawn. Nothing changes until you press **Use this** (one undo step) or **Keep as new icon**, which adds it as a variation.
 
@@ -481,7 +485,7 @@ scripts/        dev runner and one-off tools
 docs/mark/      the app mark as SVG and as a library file
 ```
 
-Claude's answers are lists of JSON edit ops (`src/core/ops.ts`), applied with the editor's own geometry and checked before you see them. The MCP tools use the same ops.
+Claude's answers are lists of JSON edit ops (`src/core/ops.ts`), applied with the editor's own geometry and checked before you see them. The MCP tools use the same ops. People come from the `figure` shape, filled or as a stick figure, in poses like walk, push and sit, and the `separate` op cuts a gap round a part that sits in front of another.
 
 ## License
 

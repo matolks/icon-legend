@@ -54,7 +54,7 @@ export function paintRules(paint: IconPaint | undefined, size: number): string {
       'Draw the silhouette first: it has to read as a black shape at real size.',
       'Filled is NOT an outline icon filled in: that makes a blob and throws the detail away. Use the negative space instead: the outline drawing\'s outer edge becomes the solid, and every line or shape that sat inside it becomes a cut-out in that solid (a door, a lens, a divider line, dots).',
       `Cut inner detail out of the solid (combine with "subtract"), never draw lines on top. Cut-outs (counters) and gaps between parts are at least ${gap} px wide, or they close up. If yours has no cut-outs at all, make sure the idea really is that plain (a heart, a dot); most icons aren't.`,
-      'Keep parts that touch joined into one solid, and parts that should stay apart clearly apart.',
+      `Parts of one thing join into one solid. Separate things that touch or overlap (a limb against an object, a figure against a prop, one person in front of another) keep a gap of at least ${Math.max(1, Math.round((size / 24) * 4) / 4)} px round the front one, so both read: use the separate op, back shape first.`,
     ].join(' ')
   }
   if (paint === 'outline') return 'This icon is drawn in OUTLINES: stroked shapes at the stroke width, filled only for small dots.'
@@ -72,20 +72,39 @@ export const REFINE_LEVELS: { id: RefineLevel; label: string; hint: string }[] =
 export const KEEP: Record<RefineLevel, number> = { tidy: 0.85, clean: 0.7, redraw: 0 }
 
 /**
- * How alike two drawings' silhouettes are: shared ink over all ink (intersection over union),
- * from 0 (nothing in common) to 1 (the same). Rendered small, so it's quick and forgiving of
- * tiny shifts.
+ * How alike two drawings' silhouettes are, from 0 (nothing in common) to 1 (the same): shared
+ * ink over all ink, where ink counts as shared when the other drawing has ink within half a pixel. The half pixel matters on
+ * small, thin icons: snapping a 16 px icon to the grid shifts edges by up to a quarter pixel,
+ * which a plain overlap count reads as a quarter of a thin part gone.
  */
 export function overlap(a: Shape[], b: Shape[], size: number, strokeWidth: number, scale = 4): number {
   const ra = rasterize(a.filter((s) => !s.hidden), size, strokeWidth, scale, 1)
   const rb = rasterize(b.filter((s) => !s.hidden), size, strokeWidth, scale, 1)
-  let both = 0
-  let any = 0
-  for (let i = 0; i < ra.ink.length; i++) {
-    const x = ra.ink[i] > 127
-    const y = rb.ink[i] > 127
-    if (x && y) both++
-    if (x || y) any++
+  const w = ra.w
+  const h = ra.h
+  const r = Math.max(1, Math.round(scale / 2))
+  const near = (ink: Uint8Array | Uint8ClampedArray | number[], x: number, y: number) => {
+    for (let dy = -r; dy <= r; dy++)
+      for (let dx = -r; dx <= r; dx++) {
+        if (dx * dx + dy * dy > r * r) continue
+        const X = x + dx
+        const Y = y + dy
+        if (X >= 0 && Y >= 0 && X < w && Y < h && ink[Y * w + X] > 127) return true
+      }
+    return false
   }
+  // Shared ink over all ink, as before, but a pixel counts as shared when both drawings have ink
+  // within the half pixel of it.
+  let any = 0
+  let both = 0
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x
+      const inA = ra.ink[i] > 127
+      const inB = rb.ink[i] > 127
+      if (!inA && !inB) continue
+      any++
+      if ((inA || near(ra.ink, x, y)) && (inB || near(rb.ink, x, y))) both++
+    }
   return any ? both / any : 1
 }
