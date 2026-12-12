@@ -34,6 +34,7 @@ Everything is saved in your browser. A database and Claude are optional.
 | **A drawing per size** | Start at 24 px, then tune the 16 px version so it stays sharp. Keylines and warnings catch soft edges and thin strokes. |
 | **Add icons with Claude** | Pick names from 19 starter sets or type your own. Claude draws the first 4 in your style, you keep what's right, then it draws the rest to match. |
 | **No repeats, on purpose variations** | Same, near or look-alike names are caught before anything is drawn. Variations like Bell off sit under the original. |
+| **Copy between libraries** | ⌘C and ⌘V across libraries, or Copy and Move to library. Repeats are caught and you choose to match the new look or keep the old one. |
 | **Style check** | Every icon that's off, furthest first: stroke, corners, edge space, weight, busyness. Fix one or all in one undo step. |
 | **Theme from your code** | Drop your CSS, Tailwind config or tokens file, or let your agent fill `theme.json`. Preview icons in your own colours, light and dark. |
 | **Where icons go** | Which size goes in buttons, tabs and list rows, plus tap area and spacing rules. Ships with every export and over MCP. |
@@ -227,6 +228,8 @@ A library is a set of icons that belong together, like everything for one app. "
 - The menu next to a library's name renames, duplicates or deletes it, and sets the sizes new icons start with.
 - **Delete** is on each library card (the × on hover) and in that menu. A library only in this browser goes after one confirm. One in the database asks whether to **Remove from this browser only** (the database keeps it) or **Delete everywhere**, which needs the library's name typed. "My icons" can't be deleted.
 - **Load file…** inside a library brings icons in from a library file. You see what's in it and which are already here, and choose whether those get replaced.
+- **Copy and paste between libraries.** ⌘C copies the icon you're on (or the selected shapes in the editor), switch library, ⌘V pastes. Icons from another library get the repeat check first (a clash is renamed, or untick it to skip), and you choose **Match** the new library's look or **Keep as drawn**. Shapes pasted on the icon list become a new icon. A copy also goes to the system clipboard as SVG, for other apps.
+- **Copy to library…** and **Move to library…** are in each icon's **⋯** menu (on the card and in the editor's list), with the same check. A move takes the icon out of this library (⌘Z brings it back here); the database copy stays until you delete it.
 
 </details>
 
@@ -253,7 +256,7 @@ Each new icon is checked against the library's style and drawn once more if it c
 
 Before anything is drawn, Add icons checks each name against the library: the same name, a near one (trash and delete, settings and gear, a typo), or, once drawn, a drawing that looks almost the same. You see what you already have, with **Skip** or **Make anyway**. Agents get the same check over MCP.
 
-To make a variation on purpose, like Bell off or Bell filled, use the branch button next to an icon in the editor's list. Claude draws three to pick from, or it starts as a copy. Variations are grouped under the original and the repeat check leaves them alone.
+To make a variation on purpose, like Bell off or Bell filled, pick **Make variation…** in an icon's **⋯** menu. Claude draws three to pick from, or it starts as a copy. Variations are grouped under the original and the repeat check leaves them alone.
 
 </details>
 

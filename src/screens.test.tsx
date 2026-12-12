@@ -280,4 +280,26 @@ describe('screens', () => {
     expect(html).toContain('Tab bar')
     expect(html).toContain('Dark · Box')
   })
+  it('pastes into another library with a repeat check and a look choice', async () => {
+    const { TransferDialog } = await import('./TransferDialog')
+    const { IconMenu } = await import('./IconMenu')
+    const { newIcon } = await import('./core/model')
+    const { makeRect } = await import('./core/geometry')
+    const bell = newIcon('Bell')
+    bell.variants[bell.source].shapes = [makeRect({ x: 4, y: 4, w: 16, h: 16 })]
+    const target = { id: 'shop', name: 'Shop', icons: [newIcon('Bell')], style: { corner: 4 } }
+    const html = renderToStaticMarkup(
+      <TransferDialog incoming={{ icons: [bell], from: { id: 'default', name: 'My icons' } }} target={target} verb="Paste" onDone={() => {}} onClose={() => {}} />,
+    )
+    expect(html).toContain('Paste Bell to Shop')
+    expect(html).toContain('Renamed to Bell 2')
+    expect(html).toContain('Match Shop')
+    expect(html).toContain('Keep as drawn')
+    expect(html).toContain('Paste 1 icon')
+    // Without a target it asks where to first.
+    const pick = renderToStaticMarkup(<TransferDialog incoming={{ icons: [bell], from: { id: 'shop', name: 'Shop' } }} verb="Move" onDone={() => {}} onClose={() => {}} />)
+    expect(pick).toContain('Move Bell to…')
+    expect(pick).toContain('My icons')
+    expect(renderToStaticMarkup(<IconMenu name="Bell" items={[]} className="lib-x" />)).toContain('More for Bell')
+  })
 })

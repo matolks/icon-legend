@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { DEFAULT_ID } from './libraries'
 import { databaseReady, listSaved, saveIcons, statusOf, type SavedIcon } from './database'
 import { TagHelp } from './TagHelp'
@@ -14,7 +14,7 @@ import { LibraryMenu, type LibraryControls } from './LibraryMenu'
 import { Glyph } from './ProofStrip'
 import type { Editor } from './store'
 
-type Props = { ed: Editor; libraries: LibraryControls; onOpen: (id: string) => void; onNew: () => void; onDelete: (id: string) => void; dbVersion: number }
+type Props = { ed: Editor; libraries: LibraryControls; onOpen: (id: string) => void; onNew: () => void; onDelete: (id: string) => void; dbVersion: number; iconMenu?: (icon: Icon) => ReactNode }
 
 /** The bytes the exported SVGs of every size take up together. */
 export function fileBytes(icon: Icon, style?: LibraryStyle): number {
@@ -52,7 +52,7 @@ function TextPick<T extends string>({ label, value, set, options }: { label: str
 }
 
 /** Every icon in the library at a glance, filterable by tag and file size. Clicking one opens it. */
-export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Props) {
+export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion, iconMenu }: Props) {
   const [query, setQuery] = useState('')
   const [tags, setTags] = useState<string[]>([])
   // With several tags picked: show icons that have every one of them, or any of them.
@@ -470,11 +470,14 @@ export function Home({ ed, libraries, onOpen, onNew, onDelete, dbVersion }: Prop
                   <span className="home-kb" title="The exported SVGs, every size together">{fmtBytes(bytes.get(i.id) ?? 0)}</span>
                 </span>
               </button>
-              {!tagging && (
-                <button className="home-x" aria-label={`Delete ${i.name || 'Untitled'}`} onClick={() => onDelete(i.id)}>
-                  ×
-                </button>
-              )}
+              {!tagging &&
+                (iconMenu ? (
+                  iconMenu(i)
+                ) : (
+                  <button className="home-x" aria-label={`Delete ${i.name || 'Untitled'}`} onClick={() => onDelete(i.id)}>
+                    ×
+                  </button>
+                ))}
             </li>
           )
         })}
