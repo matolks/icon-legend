@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { addUsage, AgentError, askEdit, askMake, askRefine, health, NO_USAGE, usageText, type Draft, type Usage } from './agentClient'
+import { addUsage, AgentError, askEdit, askMake, askParts, askRefine, health, NO_USAGE, usageText, type Draft, type Usage } from './agentClient'
 import type { Selection } from './Canvas'
 import { lookHint, lookOfIcon, notesHint } from './core/look'
 import type { Shape } from './core/model'
@@ -56,6 +56,9 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
   const [styling, setStyling] = useState(false)
   // How far a whole-icon Refine may go, from tidying to redrawing.
   const [level, setLevel] = useState<RefineLevel>('clean')
+  // Parts to refine one at a time, the rest held still. Empty: the whole icon.
+  const [parts, setParts] = useState<string[]>([])
+  const [naming, setNaming] = useState(false)
   const base = useRef<{ shapes: Shape[]; iconId: string; size: number } | null>(null)
   const abort = useRef<AbortController | null>(null)
   const strip = useRef<HTMLDivElement>(null)
@@ -80,7 +83,25 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
     setOptions(null)
     setBusy(null)
     setOffer(false)
+    setParts([])
   }, [icon.id, size])
+
+  const shown = shapes.filter((s) => !s.hidden)
+  const picked = parts.filter((id) => shown.some((s) => s.id === id))
+  const togglePart = (id: string) => setParts(picked.includes(id) ? picked.filter((p) => p !== id) : [...picked, id])
+  const nameParts = async () => {
+    if (naming) return
+    setNaming(true)
+    setError('')
+    try {
+      const { labels } = await askParts({ name: icon.name || 'Untitled', shapes: shown, size, strokeWidth: variant.strokeWidth })
+      ed.editShapes((all) => all.map((s) => (labels[s.id] ? { ...s, label: labels[s.id] } : s)))
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setNaming(false)
+    }
+  }
 
   const run = async (mode: Mode, hint = '') => {
     if (busy) return
@@ -118,7 +139,8 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
         // The whole icon: edited in place and held to its silhouette, unless it may be redrawn.
         const siblings = pickSiblings(ed.library, size, icon.id, icon.tags)
         const ask = [said, lookHint({ ...ed.library.style, paint: undefined }, size)].filter(Boolean).join(' ')
-        const m = await askRefine({ name: icon.name || 'Untitled', shapes, size, strokeWidth: variant.strokeWidth, level, paint, ask: ask || undefined, siblings, count }, signal)
+        const byPart = level !== 'redraw' && picked.length ? picked : undefined
+        const m = await askRefine({ name: icon.name || 'Untitled', shapes, size, strokeWidth: variant.strokeWidth, level, paint, ask: ask || undefined, siblings, count, parts: byPart }, signal)
         versions = m.versions
         usage = m.usage
         if (m.strayed) say(m.strayed === 1 ? 'One version lost the icon’s shape, so it was left out.' : `${m.strayed} versions lost the icon’s shape, so they were left out.`)
@@ -228,11 +250,31 @@ export function AskPanel({ ed, sel, setSel, say }: { ed: Editor; sel: Selection;
               ))}
             </div>
           )}
+          {!selected && shown.length > 1 && level !== 'redraw' && !options && (
+            <div className="ask-parts" role="group" aria-label="Parts to refine">
+              <span className="hint" title="Refine picked parts one at a time while the rest stay as they are">
+                Parts
+              </span>
+              <button className={picked.length ? 'chip' : 'chip on'} aria-pressed={!picked.length} onClick={() => setParts([])} title="Refine the whole icon at once">
+                All
+              </button>
+              {shown.map((s, n) => (
+                <button key={s.id} className={picked.includes(s.id) ? 'chip on' : 'chip'} aria-pressed={picked.includes(s.id)} onClick={() => togglePart(s.id)} title={picked.includes(s.id) ? 'Picked: refined on its own, in the order picked' : 'Refine this part on its own; the others stay put'}>
+                  {s.label ?? `Part ${n + 1}`}
+                </button>
+              ))}
+              {shown.some((s) => !s.label) && (
+                <button className="link" disabled={naming} onClick={nameParts} title="Claude names each part by what it draws, like “top bun” or “lettuce”">
+                  {naming ? 'Naming…' : 'Name parts'}
+                </button>
+              )}
+            </div>
+          )}
           {!options && <div className="ask-modes">
             <button
               disabled={!shapes.length}
               onClick={() => run('refine')}
-              title={selected ? `Claude changes the ${selected === 1 ? 'selected shape' : `${selected} selected shapes`} three ways` : shapes.length ? `${REFINE_LEVELS.find((l) => l.id === level)!.hint}, three ways` : 'Draw or sketch something first'}
+              title={selected ? `Claude changes the ${selected === 1 ? 'selected shape' : `${selected} selected shapes`} three ways` : shapes.length ? `${REFINE_LEVELS.find((l) => l.id === level)!.hint}${picked.length && level !== 'redraw' ? `, ${picked.length === 1 ? 'one part' : `${picked.length} parts one at a time`}` : ''}, three ways` : 'Draw or sketch something first'}
             >
               Refine
             </button>

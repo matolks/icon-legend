@@ -31,7 +31,8 @@ export type ShapeTurn = { angle: number; x: number; y: number }
  * `hidden` shapes aren't drawn on the canvas and can't be touched or snapped to, but still
  * export and preview: hiding is a way to work around them, not to leave them out.
  */
-export type Shape = { id: string; contours: Contour[]; fill: boolean; stroke: boolean; gen?: ShapeGen; bool?: ShapeBool; turn?: ShapeTurn; locked?: boolean; hidden?: boolean }
+/** `label` names the part the shape draws (top bun, lettuce), for refining part by part. */
+export type Shape = { id: string; contours: Contour[]; fill: boolean; stroke: boolean; gen?: ShapeGen; bool?: ShapeBool; turn?: ShapeTurn; locked?: boolean; hidden?: boolean; label?: string }
 
 /** `shapes: null` means this size follows the source size automatically. */
 export type Variant = { strokeWidth: number; shapes: Shape[] | null }

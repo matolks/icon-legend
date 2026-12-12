@@ -72,9 +72,12 @@ export type StyleIcon = { name: string; shapes: Shape[] }
 export type MakeAsk = { name: string; size: number; strokeWidth: number; ask?: string; current?: Shape[]; siblings?: StyleIcon[]; count?: number; sketch?: boolean; paint?: IconPaint }
 export type Made = { versions: Draft[]; failed: string[]; usage: Usage }
 export const askMake = (ask: MakeAsk, signal?: AbortSignal) => call<Made>('/api/make', ask, signal)
-export type RefineAsk = { name: string; shapes: Shape[]; size: number; strokeWidth: number; level: RefineLevel; paint?: IconPaint; ask?: string; siblings?: StyleIcon[]; count?: number }
+/** `parts`: shape ids to refine one at a time while the rest stay put. */
+export type RefineAsk = { name: string; shapes: Shape[]; size: number; strokeWidth: number; level: RefineLevel; paint?: IconPaint; ask?: string; siblings?: StyleIcon[]; count?: number; parts?: string[] }
 export type Refined = Made & { strayed: number }
 export const askRefine = (ask: RefineAsk, signal?: AbortSignal) => call<Refined>('/api/refine', ask, signal)
+/** A plain name for each shape ("top bun", "lettuce"), keyed by shape id. */
+export const askParts = (ask: { name: string; shapes: Shape[]; size: number; strokeWidth: number }, signal?: AbortSignal) => call<{ labels: Record<string, string>; usage: Usage }>('/api/parts', ask, signal)
 /** Several icons refined as one set, each seeing the others, so they come back matching. */
 export type SetAsk = { icons: { id: string; name: string; shapes: Shape[]; paint?: IconPaint; strokeWidth?: number }[]; size: number; strokeWidth: number; level: RefineLevel; ask?: string; siblings?: StyleIcon[]; count?: number }
 export type SetResult = { id: string; versions: Draft[]; failed: string[]; strayed: number; error?: string }

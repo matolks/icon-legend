@@ -5,7 +5,7 @@ import { markedFine, styleFit } from '../../src/core/fit'
 import { lookHint, mergeLook, notesHint, restyleLibrary, type LookField } from '../../src/core/look'
 import { referencesOf } from '../../src/core/siblings'
 import { findRepeat, grouped, lookAlike, rootId } from '../../src/core/repeats'
-import { applyOps, describeShapes, OP_NAMES, type Op } from '../../src/core/ops'
+import { applyOps, describeShapes, OP_NAMES, withStroke, type Op } from '../../src/core/ops'
 import { rasterize, toPng } from '../../src/core/render'
 import { SPECS } from '../../src/core/shapes'
 import { checkTheme, COLOR_FIELDS, newThemeId, ROLE_USE, SIZE_ROLES, themesOf, type Theme } from '../../src/core/theme'
@@ -274,7 +274,7 @@ export function makeTools(deflate: Deflate, launch?: Launch): Tool[] {
         const size = num(a.size) ?? icon.source
         if (!icon.variants[size]) icon = { ...icon, variants: { ...icon.variants, [size]: { strokeWidth: styleStroke(lib.style, size), shapes: null } } }
         const ops = Array.isArray(a.ops) ? (a.ops as Op[]) : []
-        const res = applyOps([], ops.map((o) => ((o.op === 'grid' || o.op === 'separate') && o.stroke === undefined ? { ...o, stroke: icon.variants[size].strokeWidth } : o)), size)
+        const res = applyOps([], withStroke(ops, icon.variants[size].strokeWidth), size)
         if (res.errors.length) return oops(`Nothing was added:\n- ${res.errors.join('\n- ')}`)
         const twin = anyway || !res.shapes.length ? null : lookAlike(res.shapes, size, icon.variants[size].strokeWidth, { ...lib, icons: drawn }, { variantOf: parent?.id })
         if (twin) return oops(`Nothing was added: ${twin.why} (${twin.icon.id}). Draw it differently, pass variant_of: "${twin.icon.id}" for a variation of it, or make_anyway: true.`)
@@ -312,7 +312,7 @@ export function makeTools(deflate: Deflate, launch?: Launch): Tool[] {
         const size = sizeOf(icon, a.size)
         if (!Array.isArray(a.ops) || !a.ops.length) return oops('Send at least one op.')
         const sw = icon.variants[size].strokeWidth
-        const res = applyOps(shapesFor(icon, size), (a.ops as Op[]).map((o) => ((o.op === 'grid' || o.op === 'separate') && o.stroke === undefined ? { ...o, stroke: sw } : o)), size)
+        const res = applyOps(shapesFor(icon, size), withStroke(a.ops as Op[], sw), size)
         if (res.errors.length) return oops(`Nothing was saved:\n- ${res.errors.join('\n- ')}`)
         const next = withShapes(icon, size, res.shapes)
         store.save({ ...lib, icons: lib.icons.map((i) => (i.id === icon.id ? next : i)) })

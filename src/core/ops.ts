@@ -1,4 +1,5 @@
 import { combine, outlineStroke } from './boolean'
+import { knockout, offsetShape, wavyEdge, type Side } from './detail'
 import { alignShapes, boundsOf, flipShapes, gridShapes, makeEllipse, makeLine, makeRect, mapPoints, pivotFor, rotateShapes, scaleAbout, shapeD, snapShapes, type Align, type Box } from './geometry'
 import { uid, type Contour, type PathNode, type Shape } from './model'
 import { makeFigure, makeStick, POSES, type Pose } from './figure'
@@ -43,8 +44,16 @@ export type Op =
   | { op: 'grid'; ids?: string[]; step?: number; stroke?: number }
   | { op: 'order'; ids: string[]; to: 'front' | 'back' }
   | { op: 'separate'; ids: string[]; gap?: number; stroke?: number }
+  | { op: 'wave'; ids: string[]; side?: Side; waves?: number; depth?: number }
+  | { op: 'offset'; ids: string[]; by: number; stroke?: number }
+  | { op: 'knockout'; ids: string[]; gap?: number; keep?: boolean; stroke?: number }
+  | { op: 'label'; ids: string[]; label: string }
 
-export const OP_NAMES = ['add', 'delete', 'move', 'fit', 'scale', 'rotate', 'flip', 'paint', 'radius', 'combine', 'align', 'mirror', 'snap', 'grid', 'order', 'separate'] as const
+export const OP_NAMES = ['add', 'delete', 'move', 'fit', 'scale', 'rotate', 'flip', 'paint', 'radius', 'combine', 'align', 'mirror', 'snap', 'grid', 'order', 'separate', 'wave', 'offset', 'knockout', 'label'] as const
+
+/** Ops that need the stroke width to find a stroked line's ink; callers fill it in when the op leaves it out. */
+export const withStroke = (ops: Op[], stroke: number): Op[] =>
+  ops.map((o) => ((o.op === 'grid' || o.op === 'separate' || o.op === 'offset' || o.op === 'knockout') && o.stroke === undefined ? { ...o, stroke } : o))
 
 export type OpsResult = { shapes: Shape[]; added: string[]; errors: string[] }
 
@@ -197,6 +206,36 @@ export function applyOps(start: Shape[], ops: Op[], size: number, only?: string[
           if (!cut) return fail('nothing was left of the back shape')
           return swap([{ ...cut, id: back.id, fill: true, stroke: false }])
         }
+        case 'label': {
+          const label = typeof o.label === 'string' ? o.label.trim().slice(0, 40) : ''
+          return swap(mine.map((s) => (label ? { ...s, label } : (({ label: _l, ...rest }) => rest)(s))))
+        }
+        case 'wave': {
+          try {
+            return swap(mine.map((s) => wavyEdge(s, { side: o.side, waves: o.waves, depth: o.depth })))
+          } catch (e) {
+            return fail((e as Error).message)
+          }
+        }
+        case 'offset': {
+          if (!Number.isFinite(o.by) || Math.abs(o.by) > size / 2) return fail('by must be a number of px, like 0.5 or -0.5')
+          const made = mine.map((s) => offsetShape(s, o.by, o.stroke ?? 0))
+          if (made.some((m) => !m)) return fail('nothing was left after shrinking')
+          return swap(made as Shape[])
+        }
+        case 'knockout': {
+          // ids: the shape to cut first, then the shapes to cut out of it.
+          if (mine.length < 2) return fail('knockout needs the shape to cut and at least one shape to cut out')
+          const gap = o.gap ?? 0
+          if (!(gap >= 0)) return fail('gap must be 0 or more')
+          const [target, ...cutters] = mine
+          const made = knockout(target, cutters, gap, o.stroke ?? 0)
+          if (!made) return fail('nothing was left of the shape')
+          if (o.keep) return swap([made])
+          swap([made])
+          shapes = shapes.filter((s) => !cutters.some((c) => c.id === s.id))
+          return
+        }
         case 'combine': {
           if (mine.length < 2) return fail('combine needs two or more shapes')
           // Listed order is bottom to top, as the editor draws them.
@@ -239,9 +278,10 @@ export function applyOps(start: Shape[], ops: Op[], size: number, only?: string[
 }
 
 /** What a shape is, in a line a model can read: kind, box, paint and its outline. */
-export function describeShapes(shapes: Shape[]): { id: string; kind: string; box: Box | null; fill: boolean; stroke: boolean; d: string }[] {
+export function describeShapes(shapes: Shape[]): { id: string; label?: string; kind: string; box: Box | null; fill: boolean; stroke: boolean; d: string }[] {
   return shapes.map((s) => ({
     id: s.id,
+    ...(s.label ? { label: s.label } : {}),
     kind: s.bool ? `combined (${s.bool.op})` : s.gen ? `recipe:${s.gen.type}` : s.contours.every((c) => c.closed) ? 'closed path' : 'open path',
     box: boundsOf([s]) && (Object.fromEntries(Object.entries(boundsOf([s])!).map(([k, v]) => [k, r3(v)])) as Box),
     fill: s.fill,
